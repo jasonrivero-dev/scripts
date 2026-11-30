@@ -128,6 +128,12 @@ file watchers) are the three kernel limits `setup-host.sh` persists via `/etc/sy
 `max_user_instances` is the one that actually caused `EMFILE` crashes here — a different limit
 from `max_user_watches`, and easy to miss.
 
+## npm audit report
+
+`start` and `status` run `npm audit` (read-only; nothing is installed, fixed or edited) in the NovApi checkout, the NovApp checkout and `.cache/perf-tools`, and print one line each: advisories by severity across all dependencies, since the dev servers run the dev dependencies too. A checkout without `package.json` is skipped; an audit that cannot complete (no lockfile, no network, 30 s timeout) is reported as `unknown`, never as clean. The report never stops a start.
+
+An advisory accepted on purpose goes in `npm-audit-accepted.txt` as `<GHSA id> <reason>`; it is then counted as `accepted`, not hidden.
+
 ## The four secrets
 
 Each is prompted once, only for the step that still needs it, read with no echo, and never

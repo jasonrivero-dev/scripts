@@ -16,6 +16,7 @@ source "$SCRIPT_DIR/steps/plcsim.sh"
 source "$SCRIPT_DIR/steps/plcnode.sh"
 source "$SCRIPT_DIR/steps/luna.sh"
 source "$SCRIPT_DIR/steps/sync.sh"
+source "$SCRIPT_DIR/steps/npm_audit.sh"
 
 ORDERED_STEPS=(opensearch novdata novapi novapp plcsim plcnode luna)
 ALL_COMPONENTS=("${ORDERED_STEPS[@]}" sync)
@@ -55,6 +56,7 @@ USAGE
 
 cmd_up() {
   prereqs_check || return $?
+  npm_audit_report
   local name rc
   for name in "${ORDERED_STEPS[@]}"; do
     if "${name}_up"; then
@@ -69,6 +71,7 @@ cmd_up() {
 
 cmd_status() {
   prereqs_check || true
+  npm_audit_report
   local name
   for name in "${ORDERED_STEPS[@]}"; do
     "${name}_check" || true

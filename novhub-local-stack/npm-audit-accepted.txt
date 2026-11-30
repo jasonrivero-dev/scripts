@@ -1,0 +1,2 @@
+# Accepted npm advisories, one per line: <GHSA id> <reason>.
+# Listed ids are counted separately by the npm audit report, never hidden.
