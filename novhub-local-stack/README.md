@@ -49,6 +49,8 @@ desktop display, which nothing running non-interactively can check or start.
 | `cloud-local.sh` | HUB-106: starts/stops this checkout's NovApi and NovApp against dev Postgres/OpenSearch through already-open tunnels |
 | `cloud-check.sh` | HUB-106: read-only credential check for one environment through its tunnel - DB `SELECT 1` + robot count, OpenSearch health + count tried via basic auth and AWS SigV4 |
 | `cloud-check.py` | The actual check logic `cloud-check.sh` calls — not run directly |
+| `cloud-eb-capacity.sh` | Read-only: NovApi's Elastic Beanstalk instance count/health, ASG Min/Max/Desired, instance type, and load-balancer presence per environment - for sizing the shared OpenSearch cluster's per-instance search-concurrency budget |
+| `cloud-eb-capacity.py` | The actual EB/ASG lookup logic `cloud-eb-capacity.sh` calls — not run directly |
 | `cloud-bastion-check.sh` | HUB-106: plain TCP reachability check from the cat-dev bastion to one environment's DB/OpenSearch hosts, via `exec_ubuntu` |
 | `perf-report.sh` | HUB-106: ONE zero-install `report.html` from any combination of a NovApi log slice, a HAR, a Performance trace, and OpenSearch/Postgres slow logs — or, with `--compare`, a BEFORE-vs-AFTER comparison report from the same inputs on both sides |
 | `perf-report.py` | The actual report-building logic `perf-report.sh` calls — not run directly |
@@ -127,6 +129,12 @@ just that check on its own.
 file watchers) are the three kernel limits `setup-host.sh` persists via `/etc/sysctl.d/`.
 `max_user_instances` is the one that actually caused `EMFILE` crashes here — a different limit
 from `max_user_watches`, and easy to miss.
+
+## npm audit report
+
+`start` and `status` run `npm audit` (read-only; nothing is installed, fixed or edited) in the NovApi checkout, the NovApp checkout and `.cache/perf-tools`, and print one line each: advisories by severity across all dependencies, since the dev servers run the dev dependencies too. A checkout without `package.json` is skipped; an audit that cannot complete (no lockfile, no network, 30 s timeout) is reported as `unknown`, never as clean. The report never stops a start.
+
+An advisory accepted on purpose goes in `npm-audit-accepted.txt` as `<GHSA id> <reason>`; it is then counted as `accepted`, not hidden.
 
 ## The four secrets
 

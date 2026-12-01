@@ -146,3 +146,5 @@ export PATH="$(npm prefix -g)/bin:$PATH"
 alias lictl='nocorrect lictl'
 alias h='history'
 export PATH="$HOME/flutter/bin:$PATH"
+export PATH="$PATH:$HOME/.pub-cache/bin"
+
