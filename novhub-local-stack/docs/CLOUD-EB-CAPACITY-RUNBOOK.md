@@ -21,7 +21,8 @@ unchanged.
 | 3 | Read the per-target match status | (read the saved log) |
 | 4 | Region-miss check for any "no environments found" result | `./cloud-eb-capacity.sh --region us-east-1` |
 | 5 | Check the full JSON report | (read the saved JSON) |
-| 6 | Record results | this document |
+| 6 | Check the test environment's load balancer idle timeout | (read the saved log) |
+| 7 | Record results | this document |
 
 ## Before you start
 
@@ -128,7 +129,27 @@ cat .state/eb-capacity/report.json
 `unmatched`. Every one of the six targets appears exactly once, either under `matched` or
 `unmatched`, or with an `"error"` key.
 
-## Step 6 - Results log
+## Step 6 - Check the test environment's load balancer idle timeout
+
+`cloud-eb-capacity.py` reports each environment's load balancer idle timeout in seconds,
+alongside the existing Auto Scaling data. A report saved before this column existed has no
+`lb_idle_timeout_s`/`lb_idle_timeout_error` field; re-run step 2 first if so.
+
+```bash
+grep -A 10 'Every reachable EB environment' .state/eb-capacity/report.log
+```
+
+**Expected:** `swr-test` and `novai-test` (the two test-tier targets) both show `behind LB` =
+`yes` and a number under `idle timeout(s)`.
+
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `idle timeout(s)` is below 90 | a slow request (about 90s: 30s wait + 30s search + 30s retry) can outlive the load balancer's idle timeout | lower `WELD_STATS_QUEUE_WAIT_TIMEOUT_MS` to about 15000 (15s), per the PR comment's own suggested fix |
+| `idle timeout(s)` is 90 or higher | the load balancer will not time out before the worst case completes | no timeout-related change needed |
+| `behind LB` is `no` and `idle timeout(s)` is `-` | this environment has no load balancer | not expected for `swr-test`/`novai-test`; report it |
+| `idle timeout(s)` names an error (for example `AccessDenied`) | the profile's role cannot read ELB/ALB attributes | compare against the role list in `aws-profiles.conf`; report it - this needs a permission change, not a code change |
+
+## Step 7 - Results log
 
 Fill one line per step when you run it.
 
@@ -139,6 +160,7 @@ Fill one line per step when you run it.
 | 3 |  |  |  |
 | 4 |  |  |  |
 | 5 |  |  |  |
+| 6 |  |  |  |
 
 ## Not decided here
 

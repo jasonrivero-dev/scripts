@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Read-only report of each NovApi Elastic Beanstalk environment's current and possible
-instance count - for sizing the shared OpenSearch cluster's concurrency budget (instances x
-the per-instance search limiter). Never writes to AWS. The six target environment names come
-from NovApi's own deploy workflow; this repo cannot read the GitHub variable that sets their
-real names, so each is matched against what describe-environments actually returns.
+instance count, its load balancer's idle timeout, and its platform (Node.js version) - for
+sizing the shared OpenSearch cluster's concurrency budget (instances x the per-instance
+search limiter), checking whether a slow request outlives the load balancer before the app
+returns, and checking the server's Node.js version against what the app code requires. Never
+writes to AWS. The six target environment names come from NovApi's own deploy workflow; this
+repo cannot read the GitHub variable that sets their real names, so each is matched against
+what describe-environments actually returns.
 
 Each target's AWS profile is fixed in TARGET_PROFILE below, read from aws-profiles.conf.
 Targets sharing a profile are listed and described once.
@@ -71,6 +74,26 @@ def instance_type_from_settings(option_settings):
     return types[0] + (" (+ more)" if len(types) > 1 else "")
 
 
+def load_balancer_idle_timeout(session, region, lb_names):
+    """Returns (idle_timeout_seconds, error) for lb_names[0] - never raises, and assumes
+    lb_names is non-empty. An ARN identifies an ALB/NLB (elbv2); a plain name a Classic ELB (elb).
+    """
+    identifier = lb_names[0]
+    try:
+        if identifier.startswith("arn:"):
+            elbv2 = session.create_client("elbv2", region_name=region)
+            attrs = elbv2.describe_load_balancer_attributes(LoadBalancerArn=identifier)["Attributes"]
+            for a in attrs:
+                if a["Key"] == "idle_timeout.timeout_seconds":
+                    return int(a["Value"]), None
+            return None, "idle_timeout.timeout_seconds not reported (Network Load Balancers have none)"
+        elb = session.create_client("elb", region_name=region)
+        attrs = elb.describe_load_balancer_attributes(LoadBalancerName=identifier)["LoadBalancerAttributes"]
+        return attrs["ConnectionSettings"]["IdleTimeout"], None
+    except Exception as e:
+        return None, f"{type(e).__name__}: {e}"
+
+
 def describe_one(session, region, env):
     name = env["EnvironmentName"]
     application_name = env["ApplicationName"]
@@ -80,17 +103,27 @@ def describe_one(session, region, env):
         "cname": env.get("CNAME"),
         "health": env.get("Health"),
         "health_status": env.get("HealthStatus"),
+        "platform": env.get("PlatformArn") or env.get("SolutionStackName") or "unknown",
     }
     eb = session.create_client("elasticbeanstalk", region_name=region)
 
     asg_names = []
+    lb_names = []
     try:
         resources = eb.describe_environment_resources(EnvironmentName=name)["EnvironmentResources"]
         row["instance_count"] = len(resources.get("Instances", []))
-        row["behind_load_balancer"] = bool(resources.get("LoadBalancers"))
+        lb_names = [lb["Name"] for lb in resources.get("LoadBalancers", [])]
+        row["behind_load_balancer"] = bool(lb_names)
         asg_names = [a["Name"] for a in resources.get("AutoScalingGroups", [])]
     except Exception as e:
         row["instance_count_error"] = f"{type(e).__name__}: {e}"
+
+    if lb_names:
+        idle_timeout, lb_error = load_balancer_idle_timeout(session, region, lb_names)
+        if lb_error:
+            row["lb_idle_timeout_error"] = lb_error
+        else:
+            row["lb_idle_timeout_s"] = idle_timeout
 
     if asg_names:
         try:
@@ -189,13 +222,22 @@ def main():
     print("\n[RESULT] Every reachable EB environment (target is this script's own guess, '-' if none matched):",
           file=sys.stderr)
     print(f"{'tier':<6} {'target':<12} {'name':<28} {'cname':<40} {'health':<9} "
-          f"{'instances':>9} {'asg min/max/desired':>20}  {'type':<16} {'behind LB'}", file=sys.stderr)
+          f"{'instances':>9} {'asg min/max/desired':>20}  {'type':<16} {'behind LB':<9} "
+          f"{'idle timeout(s)':<16} {'platform'}",
+          file=sys.stderr)
     for row in report["environments"]:
         asg = f"{row.get('asg_min', '?')}/{row.get('asg_max', '?')}/{row.get('asg_desired', '?')}"
         lb = "yes" if row.get("behind_load_balancer") else "no" if "behind_load_balancer" in row else "?"
+        if "lb_idle_timeout_s" in row:
+            idle_timeout = str(row["lb_idle_timeout_s"])
+        elif "lb_idle_timeout_error" in row:
+            idle_timeout = row["lb_idle_timeout_error"]
+        else:
+            idle_timeout = "-"
         print(f"{row['tier']:<6} {row['target']:<12} {row.get('environment_name', '?'):<28} "
               f"{row.get('cname') or '?':<40} {row.get('health') or '?':<9} "
-              f"{row.get('instance_count', '?'):>9} {asg:>20}  {row.get('instance_type', '?'):<16} {lb}",
+              f"{row.get('instance_count', '?'):>9} {asg:>20}  {row.get('instance_type', '?'):<16} {lb:<9} "
+              f"{idle_timeout:<16} {row.get('platform', '?')}",
               file=sys.stderr)
 
     print("\n[RESULT] Target match status:", file=sys.stderr)

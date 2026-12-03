@@ -10,9 +10,13 @@ Usage: cloud-eb-capacity.sh [--region REGION]
 
 Read-only: reports each NovApi Elastic Beanstalk environment's current and
 possible instance count (health, instance count, Auto Scaling group
-Min/Max/Desired, instance type, whether it sits behind a load balancer) -
-for sizing the shared OpenSearch cluster's concurrency budget (instances x
-the per-instance search limiter). Never writes to AWS or anything else.
+Min/Max/Desired, instance type, whether it sits behind a load balancer, that
+load balancer's idle timeout in seconds, and its platform/solution stack, for
+example "Node.js 18 running on 64bit Amazon Linux 2023") - for sizing the
+shared OpenSearch cluster's concurrency budget (instances x the per-instance
+search limiter), checking whether a slow request outlives the load balancer,
+and checking the server's Node.js version against what the app code requires.
+Never writes to AWS or anything else.
 
 Prints a row for EVERY EB environment visible to whichever target profile
 can reach them - capacity numbers never depend on guessing a name right.
