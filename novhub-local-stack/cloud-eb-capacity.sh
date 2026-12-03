@@ -67,11 +67,11 @@ export CLOUD_EB_CAPACITY_REGION
 
 VENV_DIR="$NOVHUB_ROOT/.venv"
 if [ -d "$VENV_DIR" ]; then
-  log "already exists: $VENV_DIR"
+  log "already exists: $VENV_DIR" >&2
 else
   python3 -m venv "$VENV_DIR"
-  log "created: $VENV_DIR"
+  log "created: $VENV_DIR" >&2
 fi
-"$VENV_DIR/bin/pip" install -q -r "$NOVHUB_ROOT/requirements.txt"
+"$VENV_DIR/bin/pip" install -q -r "$NOVHUB_ROOT/requirements.txt" >&2
 
 exec "$VENV_DIR/bin/python" "$NOVHUB_ROOT/cloud-eb-capacity.py"
