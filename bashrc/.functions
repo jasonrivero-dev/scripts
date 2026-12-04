@@ -463,5 +463,7 @@ random_dark_bg() {
     # Send the escape sequence to the terminal to change the background color dynamically
     echo -ne "\e]11;${chosen_color}\a"
 }
-
+incog() {
+  google-chrome --incognito "$@"
+}
 echo "Functions loaded"
