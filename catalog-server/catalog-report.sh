@@ -6,6 +6,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
+source "$SCRIPT_DIR/protected-lib.sh"
 
 DB_CONF="$SCRIPT_DIR/database.conf"
 REPORT_CONF="$SCRIPT_DIR/report.conf"
@@ -58,11 +59,11 @@ load_conf() {
 cleanup() { [ -n "$PGPASS" ] && rm -f "$PGPASS"; return 0; }
 
 read_password() {
-  local file="$REPO_ROOT/$SECRETS_FILE" line
-  [ -f "$file" ] || { error "secrets file not found: run setup-database.sh first"; return 1; }
+  local line
+  prv_test -f "$SECRETS_FILE" || { error "secrets file not found: run setup-database.sh first"; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in CATALOG_DB_PASSWORD=*) PASSWORD="${line#*=}" ;; esac
-  done <"$file"
+  done < <(prv_read "$SECRETS_FILE")
   [ -n "$PASSWORD" ] || { error "no CATALOG_DB_PASSWORD in the secrets file: run setup-database.sh"; return 1; }
 }
 

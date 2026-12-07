@@ -37,6 +37,7 @@ for p in "$@"; do case "$p" in -*|install|update) continue ;; esac
     build-essential) printf '#!/bin/sh\necho "cc (Ubuntu 11.4.0-1) 11.4.0"\n' >"$BIN/cc"; chmod +x "$BIN/cc" ;;
     cmake) printf '#!/bin/sh\necho "cmake version 3.22.1"\n' >"$BIN/cmake"; chmod +x "$BIN/cmake" ;;
     pkg-config) printf '#!/bin/sh\necho 0.29.2\n' >"$BIN/pkg-config"; chmod +x "$BIN/pkg-config" ;;
+    acl) printf '#!/bin/sh\necho "getfacl 2.3.1"\n' >"$BIN/getfacl"; chmod +x "$BIN/getfacl" ;;
     postgresql) echo "16+257" >"$FAKE/pkgver/postgresql"
       printf '#!/bin/sh\necho "psql (PostgreSQL) 16.4"\n' >"$BIN/psql"
       printf '#!/bin/sh\n[ -f "$FAKE/pg_up" ]\n' >"$BIN/pg_isready"; chmod +x "$BIN/psql" "$BIN/pg_isready" ;;
@@ -76,7 +77,8 @@ case "$1" in
   --version) echo "cargo 1.85.0" ;;
   fmt) [ -f "$FAKE/comp/rustfmt" ] && echo "rustfmt 1.8.0-stable" || exit 1 ;;
   clippy) [ -f "$FAKE/comp/clippy" ] && echo "clippy 0.1.85" || exit 1 ;;
-  install) printf '#!/bin/sh\necho "sqlx-cli 0.8.2"\n' >"$HOME/.cargo/bin/sqlx"; chmod +x "$HOME/.cargo/bin/sqlx" ;;
+  deb) [ -f "$HOME/.cargo/bin/.cargo-deb" ] && echo "cargo-deb 3.7.0" || exit 1 ;;
+  install) touch "$HOME/.cargo/bin/.$2"; [ "$2" = sqlx-cli ] && printf '#!/bin/sh\necho "sqlx-cli 0.8.2"\n' >"$HOME/.cargo/bin/sqlx"; [ -f "$HOME/.cargo/bin/sqlx" ] && chmod +x "$HOME/.cargo/bin/sqlx" ;;
 esac
 E
 cat >"$HOME/.cargo/bin/rustup" <<'E'
@@ -103,7 +105,7 @@ export PATH="$BIN"
 run() { bash "$S" "$@" >"$TMP/out" 2>&1; RC=$?; }
 reset_world() {
   local t
-  for t in cc cmake pkg-config psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
+  for t in cc cmake pkg-config getfacl psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
   rm -rf "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp" "$HOMEDIR/.cargo" "$FAKE/pg_up" "$FAKE/calls.log"
   mkdir -p "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp"; echo 16+257 >"$FAKE/cand"
 }
@@ -171,7 +173,7 @@ run
 check "manifest: created by the first run" test -f "$MAN"
 check "manifest: mode 600" test "$(stat -c %a "$MAN")" = 600
 check "manifest: directory mode 700" test "$(stat -c %a "$(dirname "$MAN")")" = 700
-for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "awscli	/usr/local/aws-cli" "service	postgresql"; do
+for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	acl" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "cargo	cargo-deb" "awscli	/usr/local/aws-cli" "service	postgresql"; do
   check "manifest records: ${row//$'\t'/ }" grep -qxF "$row" "$MAN"
 done
 check "manifest: a tool that was already ok is not recorded (cargo)" bash -c "! grep -qx 'rustup-component	cargo' '$MAN'"
@@ -180,13 +182,13 @@ run
 check "manifest: second run adds nothing" test "$(wc -l <"$MAN")" = "$LINES"
 
 reset_world; rm -rf "$TMP/repo/novhub-local-stack"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 touch "$FAKE/pkgs/curl" "$FAKE/pkgs/ca-certificates" "$FAKE/pkgs/unzip"
 mkdir -p "$HOMEDIR/.cargo/bin"
 printf '#!/bin/sh\necho "rustc 1.90.0"\n' >"$HOMEDIR/.cargo/bin/rustc"
-printf '#!/bin/bash\ncase "$1" in --version) echo "cargo 1.90.0" ;; fmt) echo "rustfmt 1.8.0" ;; clippy) echo "clippy 0.1.90" ;; esac\n' >"$HOMEDIR/.cargo/bin/cargo"
+printf '#!/bin/bash\ncase "$1" in --version) echo "cargo 1.90.0" ;; fmt) echo "rustfmt 1.8.0" ;; clippy) echo "clippy 0.1.90" ;; deb) echo "cargo-deb 3.7.0" ;; esac\n' >"$HOMEDIR/.cargo/bin/cargo"
 printf '#!/bin/sh\necho "sqlx-cli 0.8.2"\n' >"$HOMEDIR/.cargo/bin/sqlx"; chmod +x "$HOMEDIR/.cargo/bin/"*
 run
 check "everything pre-installed: exit 0" test "$RC" -eq 0
@@ -196,7 +198,7 @@ rm -rf "$HOMEDIR/.cargo"
 
 SCR="$TMP/scratch"
 reset_world; rm -rf "$TMP/repo/novhub-local-stack" "$SCR"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 run --scratch-home "$SCR"

@@ -1,0 +1,556 @@
+#!/usr/bin/env bash
+# Builds, tests, starts and inspects catalog-sync on this machine, one idempotent subcommand at a time.
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$REPO_ROOT/lib/dev-log-lib"
+source "$SCRIPT_DIR/protected-lib.sh"
+
+CONF="$SCRIPT_DIR/build.conf"
+DB_CONF="$SCRIPT_DIR/database.conf"
+CATALOG_REPO=""; TEST_URL_VAR=""; SERVICE_USER=""
+DB_TEST_NAME=""; SERVICE_GROUP=""; CONF_DIR=""; CONF_DIR_MODE=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; FILE_MODE=""
+MIGRATIONS_DIR=""; SYNC_CONFIG=""; SYNC_BINARY=""; DEB_PACKAGE=""; PACKAGE_NAME=""; DEB_DIR=""; LOCAL_LOG_DIR=""; LOG_FILE_PREFIX=""
+RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""
+NOVARC_HOME=""; NOVARC_AWS_DIR=""; AWS_DIR_MODE=""; AWS_FILE_MODE=""; SSO_SESSION=""; OWNER_AWS_CONFIG=""
+UNIT=""; TIMER=""; SYSTEM_LOG_DIR=""; DROPIN_DIR=""; DROPIN_FILE=""; INTERVALS=""; LOG_LINES=""; AWS_UNSET=""
+UNSET_ARGS=()
+TMPFILES=(); CHILDREN=()
+SUDO=()
+
+usage() {
+  cat <<USAGE
+Usage: $(basename "$0") <command> [options]
+
+  init                     install prerequisites, set up the database, check the novarc group and file access, apply the migrations, log in to AWS
+  access                   check the novarc group, the owner's membership and the modes and ACLs of the novarc files
+  migrate                  apply the pending migrations (sqlx migrate run) with the URL from the env file
+  aws                      create $NOVARC_HOME/$NOVARC_AWS_DIR with the profiles, then the device-code login as $SERVICE_USER
+  config                   add the aws_profile lines of the repo's sync config to the installed $RUN_CONFIG (laptop; backup first)
+  install                  install the package built by build --deb (sudo apt-get install; reinstalls when the binary differs)
+  build [--deb]            cargo build --workspace --release; --deb also builds the package (cargo deb)
+  test [--stage S]         lint, unit and integration tests (S = lint, unit or integration, repeatable); one PASS/FAIL table; exit 1 if any row failed
+  status                   binary, database, migrations, systemd service and timer, AWS login per profile
+  start [--interval V]     AWS login as $SERVICE_USER, then enable and start the timer; V is ${INTERVALS//,/, } or default
+  stop                     disable and stop the timer and the service
+  run [--force] [--source KEY]
+                           one-off sync as $SERVICE_USER (HOME=$NOVARC_HOME, the variables of $ENV_FILE, nothing else): $RUN_BINARY --config $RUN_CONFIG
+  logs [--lines N] [--follow] [--files-only | --journal-only]
+                           newest spdlog file(s) and the journal of the service
+  deploy                   on hold
+  -h, --help
+
+Every command prints one line per step (already ..., created, failed) and can be run again. The database URL is read from
+the ENV_FILE of database.conf ($ENV_FILE) and reaches child processes through their environment only; it is never printed.
+AWS keys in the shell are ignored: ${AWS_UNSET//,/, } are unset for every aws, cargo and sqlx call.
+Settings: $(basename "$CONF").
+USAGE
+}
+
+cleanup() {
+  local f p
+  for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -rf "$f"; done
+  for p in ${CHILDREN[@]+"${CHILDREN[@]}"}; do kill "$p" 2>/dev/null; done
+  return 0
+}
+
+load_conf() {
+  local line key val k
+  [ -f "$CONF" ] || { error "missing $CONF"; exit 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    case "$key" in
+      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET)
+        printf -v "$key" '%s' "$val" ;;
+    esac
+  done <"$CONF"
+  [ -f "$DB_CONF" ] || { error "missing $DB_CONF"; exit 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    case "$key" in DB_TEST_NAME|SERVICE_GROUP|CONF_DIR|CONF_DIR_MODE|SECRETS_FILE|ENV_FILE|ENV_KEY|FILE_MODE) printf -v "$key" '%s' "$val" ;; esac
+  done <"$DB_CONF"
+  for k in SERVICE_GROUP CONF_DIR CONF_DIR_MODE SECRETS_FILE ENV_FILE ENV_KEY FILE_MODE; do
+    [ -n "${!k}" ] || { error "$k is missing from $(basename "$DB_CONF")"; exit 1; }
+  done
+  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET; do
+    [ -n "${!k}" ] || { error "$k is missing from $(basename "$CONF")"; exit 1; }
+  done
+  [[ "$LOG_LINES" =~ ^[0-9]+$ ]] || { error "LOG_LINES must be a whole number"; exit 1; }
+  [ -z "$DB_TEST_NAME" ] || [[ "$DB_TEST_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_TEST_NAME must be a plain lowercase identifier"; exit 1; }
+  CATALOG_REPO="${CATALOG_REPO/#\$HOME/$HOME}"; OWNER_AWS_CONFIG="${OWNER_AWS_CONFIG/#\$HOME/$HOME}"
+  [[ "$AWS_DIR_MODE" =~ ^[0-7]{3,4}$ && "$AWS_FILE_MODE" =~ ^[0-7]{3,4}$ && "$NOVARC_AWS_DIR" =~ ^[.A-Za-z0-9_-]+$ && "$NOVARC_AWS_DIR" != . && "$NOVARC_AWS_DIR" != .. ]] || { error "AWS_DIR_MODE, AWS_FILE_MODE or NOVARC_AWS_DIR in $(basename "$CONF") are not valid"; exit 1; }
+  local v; IFS=',' read -ra v <<<"$AWS_UNSET"
+  for k in "${v[@]}"; do UNSET_ARGS+=(-u "$k"); done
+  export PATH="$HOME/.cargo/bin:$PATH"
+}
+
+PRIVATE_TMP=""
+private_tmp() { PRIVATE_TMP="$(umask 077; mktemp)" || return 1; TMPFILES+=("$PRIVATE_TMP"); }
+
+clean_env() { env "${UNSET_ARGS[@]}" "$@"; }
+need_repo() { [ -d "$CATALOG_REPO/.git" ] || { error "catalog-server repository not found at $CATALOG_REPO"; return 1; }; }
+need_sudo() { [ "$(id -u)" -eq 0 ] && return 0; command -v sudo >/dev/null 2>&1 || { error "sudo is needed and not installed"; return 1; }; SUDO=(sudo); }
+
+env_get() { # file key -> value of the last KEY= line, optional quotes stripped; the file is read with sudo when needed
+  local line val=""
+  while IFS= read -r line || [ -n "$line" ]; do case "$line" in "$2="*) val="${line#*=}" ;; esac; done < <(prv_read "$1")
+  val="${val#\"}"; val="${val%\"}"; val="${val#\'}"; val="${val%\'}"
+  [ -n "$val" ] || return 1
+  printf '%s' "$val"
+}
+
+db_url() { env_get "$ENV_FILE" "$ENV_KEY"; }
+
+test_url() { # the URL with DB_TEST_NAME swapped in; fails when no test database is configured
+  local url head query=""
+  [ -n "$DB_TEST_NAME" ] || return 1
+  url="$(db_url)" || return 1
+  head="${url%%\?*}"
+  [ "$head" = "$url" ] || query="?${url#*\?}"
+  printf '%s/%s%s' "${head%/*}" "$DB_TEST_NAME" "$query"
+}
+
+sync_profiles() { # distinct aws_profile values of the sync config
+  local f="$CATALOG_REPO/$SYNC_CONFIG" line seen=" " p
+  [ -f "$f" ] || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      aws_profile*=*) p="${line#*=}"; p="${p//[ \"\']/}"; case "$seen" in *" $p "*) ;; *) seen="$seen$p "; echo "$p" ;; esac ;;
+    esac
+  done <"$f"
+}
+
+service_user_exists() { getent passwd "$SERVICE_USER" >/dev/null 2>&1; }
+
+as_service() { # runs a command as the service user
+  if [ "$(id -u)" -eq 0 ]; then runuser -u "$SERVICE_USER" -- "$@"; else need_sudo && "${SUDO[@]}" -u "$SERVICE_USER" "$@"; fi
+}
+
+# AWS calls of the product run as the service user, with its own home and credentials; the shell's AWS keys are unset.
+service_aws() { as_service env "${UNSET_ARGS[@]}" HOME="$NOVARC_HOME" aws "$@"; }
+
+aws_logged_in() { service_aws sts get-caller-identity --profile "$1" --query Account --output text >/dev/null 2>&1; }
+
+aws_login_all() { # device-code login as the service user for each profile whose token is missing or expired
+  local p profiles rc=0
+  service_user_exists || { error "aws: user $SERVICE_USER does not exist yet (the package creates it)"; return 1; }
+  profiles="$(sync_profiles)" || { error "cannot read the AWS profiles from $CATALOG_REPO/$SYNC_CONFIG"; return 1; }
+  for p in $profiles; do
+    if aws_logged_in "$p"; then log "aws $p: already logged in as $SERVICE_USER"; continue; fi
+    log "aws $p: $SERVICE_USER is not logged in; confirm the code shown below in your browser"
+    service_aws sso login --use-device-code --no-browser --profile "$p" >&2
+    if aws_logged_in "$p"; then log "aws $p: logged in as $SERVICE_USER"; else error "aws $p: login failed"; rc=1; fi
+  done
+  return $rc
+}
+
+trav_ok() { # mode owner group who(service|member): can the account traverse a directory with this mode and ownership
+  local m="$1" ou="$2" og="$3" who="$4" u g o
+  u="${m: -3:1}"; g="${m: -2:1}"; o="${m: -1:1}"
+  (( o & 1 )) && return 0
+  [ "$og" = "$SERVICE_GROUP" ] && (( g & 1 )) && return 0
+  [ "$who" = service ] && [ "$ou" = "$SERVICE_USER" ] && (( u & 1 )) && return 0
+  [ "$who" = member ] && [ "$ou" = "$(id -un)" ] && (( u & 1 )) && return 0
+  return 1
+}
+
+owner_block() { # header -> the block of that header in the owner's AWS config, trailing blank lines removed
+  awk -v h="$1" '/^\[/ { p = ($0 == h) } p { buf[++n] = $0 } END { while (n > 0 && buf[n] == "") n--; for (i = 1; i <= n; i++) print buf[i] }' "$OWNER_AWS_CONFIG"
+}
+
+desired_aws_config() { # prints the novarc config: the SSO session and one block per profile, copied from the owner's config
+  local h b p first=1 profiles
+  profiles="$(sync_profiles)" || return 1
+  for h in "[sso-session $SSO_SESSION]" $(for p in $profiles; do printf '%s\n' "[profile $p]"; done | tr ' ' '#'); do
+    h="${h//#/ }"
+    b="$(owner_block "$h")"
+    [ -n "$b" ] || { error "aws: $h is not in $OWNER_AWS_CONFIG (run novhub-local-stack/aws-profiles-setup.sh first)" >&2; return 1; }
+    [ "$first" -eq 1 ] || printf '\n'
+    first=0; printf '%s\n' "$b"
+  done
+}
+
+step_aws_setup() { # creates only NOVARC_HOME/NOVARC_AWS_DIR and its config; nothing else in NOVARC_HOME is touched
+  local dir="$NOVARC_HOME/$NOVARC_AWS_DIR" cfg st m own want have rc=0 me
+  me="$(id -un)"
+  service_user_exists || { warn "aws: user $SERVICE_USER does not exist yet (the package creates it): credentials setup and login are deferred"; return 0; }
+  prv_test -d "$NOVARC_HOME" || { error "aws: $NOVARC_HOME does not exist; it is not created by this script"; return 1; }
+  st="$(prv_stat "$NOVARC_HOME")"; m="${st%% *}"; own="${st#* }"
+  if trav_ok "$m" "${own%%:*}" "${own##*:}" service; then log "aws: $SERVICE_USER can traverse $NOVARC_HOME ($st)"
+  else error "aws: $SERVICE_USER cannot traverse $NOVARC_HOME ($st); not changed by this script"; rc=1; fi
+  if trav_ok "$m" "${own%%:*}" "${own##*:}" member; then log "aws: $me can traverse $NOVARC_HOME through the group"
+  else error "aws: $me cannot traverse $NOVARC_HOME ($st); not changed by this script"; rc=1; fi
+  [ "$rc" -eq 0 ] || return 1
+  want="$(desired_aws_config)" || return 1
+  if prv_test -L "$dir"; then error "aws: refusing: $dir is a symbolic link"; return 1; fi
+  if prv_test -d "$dir"; then log "aws: $dir: already exists"
+  else
+    prv install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m "$AWS_DIR_MODE" "$dir" || { error "aws: cannot create $dir"; return 1; }
+    log "aws: $dir: created ($SERVICE_USER:$SERVICE_GROUP, mode $AWS_DIR_MODE)"
+  fi
+  cfg="$dir/config"
+  have=""; prv_test -f "$cfg" && have="$(prv_read "$cfg")"
+  if [ "$have" = "$want" ]; then log "aws: $cfg: already has the profiles"
+  else
+    private_tmp || return 1
+    printf '%s\n' "$want" >"$PRIVATE_TMP"
+    [ -z "$have" ] || prv install -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m "$AWS_FILE_MODE" "$cfg" "$cfg.bak-$(date -u +%Y%m%d%H%M%S)"
+    prv install -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m "$AWS_FILE_MODE" "$PRIVATE_TMP" "$cfg" || { error "aws: cannot write $cfg"; return 1; }
+    log "aws: $cfg: created ($(printf '%s\n' "$want" | grep -c '^\[') blocks copied from $OWNER_AWS_CONFIG)"
+  fi
+  access_item "aws directory" "$dir" "$AWS_DIR_MODE" "$SERVICE_USER" || rc=1
+  access_item "aws config" "$cfg" "$AWS_FILE_MODE" "$SERVICE_USER" || rc=1
+  return $rc
+}
+
+step_sync_profiles() { # adds the repo config's aws_profile lines to the installed config; every other line stays as it is
+  local repo="$CATALOG_REPO/$SYNC_CONFIG" awk_file="$SCRIPT_DIR/sync-profiles.awk" want plan add differs line backup
+  [ -f "$repo" ] || { error "sync config: $repo not found"; return 1; }
+  prv_test -f "$RUN_CONFIG" || { warn "sync config: $RUN_CONFIG is not installed yet (the package creates it): deferred"; return 0; }
+  want="$(awk -v mode=map -f "$awk_file" "$repo")"
+  [ -n "$want" ] || { error "sync config: no aws_profile lines in $repo"; return 1; }
+  plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="$want" -f "$awk_file")"
+  differs="$(printf '%s\n' "$plan" | grep '^differs ')"
+  while IFS= read -r line; do [ -n "$line" ] && warn "sync config: ${line#differs } (profile in the installed file, profile in the repo): left as it is"; done <<<"$differs"
+  printf '%s\n' "$plan" | grep -q '^seen ' || { error "sync config: $RUN_CONFIG has no source or artifacts table"; return 1; }
+  add="$(printf '%s\n' "$plan" | grep -c '^add ')"
+  if [ "$add" -eq 0 ]; then log "sync config: $RUN_CONFIG already has the aws_profile lines"; return 0; fi
+  private_tmp || return 1
+  prv_read "$RUN_CONFIG" | awk -v mode=apply -v want="$want" -f "$awk_file" >"$PRIVATE_TMP"
+  backup="$RUN_CONFIG.bak-$(date -u +%Y%m%d%H%M%S)"
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$RUN_CONFIG" "$backup" || { error "sync config: cannot back up $RUN_CONFIG"; return 1; }
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PRIVATE_TMP" "$RUN_CONFIG" || { error "sync config: cannot write $RUN_CONFIG"; return 1; }
+  plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="$want" -f "$awk_file" | grep -c '^add ')"
+  [ "$plan" -eq 0 ] || { error "sync config: $plan aws_profile line(s) still missing after the write"; return 1; }
+  log "sync config: $add aws_profile line(s) added to $RUN_CONFIG (created; backup $backup)"
+}
+
+cmd_config() { need_repo || return 1; step_sync_profiles; }
+
+ensure_service_aws() { step_sync_profiles && step_aws_setup && { ! service_user_exists || aws_login_all; }; }
+
+migrations_pending() { # prints the number of pending migrations
+  local url out
+  url="$(db_url)" || { error "$ENV_KEY is not set in $ENV_FILE: run setup-database.sh" >&2; return 1; }
+  out="$(cd "$CATALOG_REPO" && DATABASE_URL="$url" clean_env sqlx migrate info --source "$MIGRATIONS_DIR" 2>&1)" \
+    || { error "cannot read the migration state (is PostgreSQL running and the login valid?)" >&2; return 1; }
+  printf '%s\n' "$out" | grep -c 'pending'
+  return 0
+}
+
+step_migrations() {
+  local pending total url
+  pending="$(migrations_pending)" || return 1
+  if [ "$pending" -eq 0 ]; then log "migrations: already applied"; return 0; fi
+  url="$(db_url)"
+  (cd "$CATALOG_REPO" && DATABASE_URL="$url" clean_env sqlx migrate run --source "$MIGRATIONS_DIR" >/dev/null 2>&1) \
+    || { error "sqlx migrate run failed"; return 1; }
+  pending="$(migrations_pending)" || return 1
+  [ "$pending" -eq 0 ] && log "migrations: applied (created)" || { error "migrations: $pending still pending"; return 1; }
+}
+
+access_item() { # label path expected-mode [owner]; reports owner, group, mode and ACLs of a path
+  local label="$1" path="$2" want="$3" owner="${4:-root}" st acl eff rc=0
+  prv_test -e "$path" || { warn "access: $label $path: missing"; return 1; }
+  st="$(prv_stat "$path")"
+  if [ "$st" = "$want $owner:$SERVICE_GROUP" ]; then log "access: $label: already $owner:$SERVICE_GROUP mode $want"
+  else warn "access: $label: is $st, expected $want $owner:$SERVICE_GROUP (not changed by this script)"; rc=1; fi
+  command -v getfacl >/dev/null 2>&1 || { warn "access: getfacl missing (acl package; install-prerequisites.sh installs it)"; return 1; }
+  acl="$(prv getfacl -p "$path" 2>/dev/null)" || { warn "access: cannot read the ACL of $path"; return 1; }
+  if printf '%s\n' "$acl" | grep -qE '^(mask|default:|user:[^:]|group:[^:])'; then
+    eff="$(printf '%s\n' "$acl" | grep -E '^group::' | head -1)"
+    warn "access: $label: extended ACL present ($(printf '%s\n' "$acl" | grep -E '^(mask|default:|user:[^:]|group:[^:])' | tr '\n' ' '))"
+    case "$eff" in *"#effective:"*) case "${eff##*#effective:}" in r*) ;; *) warn "access: $label: the ACL mask removes group read"; rc=1 ;; esac ;; esac
+  else log "access: $label: no extended ACL"; fi
+  return $rc
+}
+
+step_novarc_access() {
+  local me members rc=0 session
+  me="$(id -un)"
+  if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then log "access: user $SERVICE_USER: already exists"
+  else log "access: user $SERVICE_USER: not yet (the package creates it)"; fi
+  if getent group "$SERVICE_GROUP" >/dev/null 2>&1; then log "access: group $SERVICE_GROUP: already exists"
+  else error "access: group $SERVICE_GROUP is missing (setup-database.sh creates it)"; return 1; fi
+  if [ "$(id -u)" -ne 0 ]; then
+    members="$(getent group "$SERVICE_GROUP" | cut -d: -f4)"
+    case ",$members," in
+      *",$me,"*) log "access: $me: already a member of $SERVICE_GROUP" ;;
+      *) prv usermod -aG "$SERVICE_GROUP" "$me" || { error "access: cannot add $me to $SERVICE_GROUP"; return 1; }
+         log "access: $me: added to $SERVICE_GROUP (created)" ;;
+    esac
+    session=" $(id -nG) "
+    case "$session" in
+      *" $SERVICE_GROUP "*) log "access: $me: $SERVICE_GROUP is active in this session" ;;
+      *) warn "access: $me: member, new login needed for the group to apply in this session (files are read through sudo until then)" ;;
+    esac
+  fi
+  access_item "directory" "$CONF_DIR" "$CONF_DIR_MODE" || rc=1
+  access_item "secrets file" "$SECRETS_FILE" "$FILE_MODE" || rc=1
+  access_item "env file" "$ENV_FILE" "$FILE_MODE" || rc=1
+  return $rc
+}
+
+cmd_init() {
+  need_repo || return 1
+  "$SCRIPT_DIR/install-prerequisites.sh" || { error "install-prerequisites.sh failed"; return 1; }
+  "$SCRIPT_DIR/setup-database.sh" || { error "setup-database.sh failed"; return 1; }
+  step_novarc_access || { error "novarc access check failed"; return 1; }
+  step_migrations || return 1
+  ensure_service_aws || { error "novarc AWS setup failed"; return 1; }
+  log "init: done"
+}
+
+cmd_access() { step_novarc_access; }
+cmd_migrate() { need_repo || return 1; step_migrations; }
+cmd_aws() { ensure_service_aws; }
+
+cmd_install() { # installs the newest built package; reinstalls when the installed binary differs from the built one
+  need_repo || return 1
+  local deb want have built installed reinst=()
+  deb="$(ls -t "$CATALOG_REPO/$DEB_DIR"/*.deb 2>/dev/null | head -1)"
+  [ -n "$deb" ] || { error "install: no package in $CATALOG_REPO/$DEB_DIR (run: $(basename "$0") build --deb)"; return 1; }
+  want="$(dpkg-deb -f "$deb" Version 2>/dev/null)" || { error "install: cannot read $deb"; return 1; }
+  have="$(dpkg-query -W -f='${Version}' "$PACKAGE_NAME" 2>/dev/null)"
+  if [ "$have" = "$want" ]; then
+    built="$(sha256sum "$CATALOG_REPO/$SYNC_BINARY" 2>/dev/null | cut -d' ' -f1)"; installed="$(sha256sum "$RUN_BINARY" 2>/dev/null | cut -d' ' -f1)"
+    if [ -n "$built" ] && [ "$built" = "$installed" ]; then log "package: already installed ($PACKAGE_NAME $have)"; return 0; fi
+    reinst=(--reinstall)
+  fi
+  need_sudo || return 1
+  "${SUDO[@]}" apt-get install -y ${reinst[@]+"${reinst[@]}"} "$deb" >/dev/null || { error "install: apt-get install failed for $deb"; return 1; }
+  [ "$(dpkg-query -W -f='${Version}' "$PACKAGE_NAME" 2>/dev/null)" = "$want" ] || { error "install: $PACKAGE_NAME $want is not installed after the install"; return 1; }
+  log "package: installed $PACKAGE_NAME $want (created)"
+}
+
+cmd_build() {
+  local deb=0 before after bin
+  while [ "$#" -gt 0 ]; do case "$1" in --deb) deb=1; shift ;; *) error "build: unknown option $1"; return 2 ;; esac; done
+  need_repo || return 1
+  bin="$CATALOG_REPO/$SYNC_BINARY"
+  before="$(stat -c %Y "$bin" 2>/dev/null || echo none)"
+  (cd "$CATALOG_REPO" && clean_env cargo build --workspace --release) || { error "build failed"; return 1; }
+  after="$(stat -c %Y "$bin" 2>/dev/null || echo none)"
+  [ -f "$bin" ] || { error "build finished but $bin is missing"; return 1; }
+  if [ "$before" = "$after" ]; then log "binary: already up to date ($bin)"; else log "binary: built ($bin)"; fi
+  [ "$deb" -eq 1 ] || return 0
+  (cd "$CATALOG_REPO" && clean_env cargo deb -p "$DEB_PACKAGE") || { error "cargo deb failed"; return 1; }
+  log "package: $(ls -t "$CATALOG_REPO/$DEB_DIR"/*.deb 2>/dev/null | head -1)"
+}
+
+sum_results() { # file -> "passed failed ignored" summed over every "test result" line
+  awk '/^test result:/ { for (i = 1; i <= NF; i++) { if ($(i+1) ~ /^passed/) p += $i; if ($(i+1) ~ /^failed/) f += $i; if ($(i+1) ~ /^ignored/) g += $i } } END { printf "%d %d %d", p, f, g }' "$1"
+}
+
+ROWS=(); STAGE_URL=""
+run_stage() { # name note command...; the database URL, when STAGE_URL is set, goes to the command through its environment only
+  local name="$1" note="$2" out p f g status; shift 2
+  out="$(mktemp)"; TMPFILES+=("$out")
+  log "test: $name"
+  (cd "$CATALOG_REPO" && { [ -z "$STAGE_URL" ] || export "$TEST_URL_VAR=$STAGE_URL"; } && "$@") >"$out" 2>&1; local rc=$?
+  read -r p f g <<<"$(sum_results "$out")"
+  if [ "$rc" -eq 0 ]; then status=PASS; else status=FAIL; fi
+  ROWS+=("$status|$name|$p|$f|$g|$note")
+  if [ "$rc" -ne 0 ]; then
+    grep -E '^test .* FAILED$|^error(\[|:)|^warning: unused|^  --> ' "$out" | head -40 >&2
+  fi
+  return 0
+}
+
+cmd_test() {
+  local url="" note="postgres tests skipped: no test database URL" row fails=0 s n p f g c stages=" "
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(lint|unit|integration)$ ]] || { error "test: --stage needs lint, unit or integration"; return 2; }
+               stages="$stages$2 "; shift 2 ;;
+      *) error "test: unknown option $1"; return 2 ;;
+    esac
+  done
+  [ "$stages" != " " ] || stages=" lint unit integration "
+  need_repo || return 1
+  if url="$(test_url)"; then note="postgres tests on (database $DB_TEST_NAME)"; fi
+  case "$stages" in *" lint "*) run_stage lint "-" clean_env cargo clippy --workspace --all-targets -- -D warnings ;; esac
+  case "$stages" in *" unit "*) run_stage unit "-" clean_env cargo test --workspace --lib --bins ;; esac
+  case "$stages" in *" integration "*) STAGE_URL="$url"; run_stage integration "$note" clean_env cargo test --workspace --test '*'; STAGE_URL="" ;; esac
+  printf '\n%-8s %-13s %7s %7s %8s  %s\n' RESULT STAGE PASSED FAILED IGNORED NOTE
+  for row in "${ROWS[@]}"; do
+    IFS='|' read -r s n p f g c <<<"$row"
+    printf '%-8s %-13s %7s %7s %8s  %s\n' "$s" "$n" "$p" "$f" "$g" "$c"
+    [ "$s" = PASS ] || fails=$((fails + 1))
+  done
+  [ "$fails" -eq 0 ] && { log "test: all stages passed"; return 0; }
+  error "test: $fails stage(s) failed"; return 1
+}
+
+unit_installed() { systemctl list-unit-files "$1" 2>/dev/null | grep -q "^$1"; }
+
+cmd_status() {
+  need_repo || return 1
+  local bin="$CATALOG_REPO/$SYNC_BINARY" pending p profiles state result
+  if [ -x "$bin" ]; then log "binary: built ($bin)"; else warn "binary: not built (run build)"; fi
+  if db_url >/dev/null; then
+    if pending="$(migrations_pending)"; then
+      [ "$pending" -eq 0 ] && log "database: reachable, migrations applied" || warn "database: reachable, $pending migration(s) pending (run init)"
+    fi
+  else warn "database: $ENV_KEY not set in $ENV_FILE (run init)"; fi
+  if unit_installed "$UNIT"; then
+    state="$(systemctl show "$UNIT" -p ActiveState --value 2>/dev/null)"; result="$(systemctl show "$UNIT" -p Result --value 2>/dev/null)"
+    if [ "$state" = failed ] || { [ -n "$result" ] && [ "$result" != success ]; }; then
+      warn "service: last run FAILED (state $state, result $result); see: $(basename "$0") logs"
+    else log "service: $state (last result ${result:-none})"; fi
+  else warn "service: not installed"; fi
+  if unit_installed "$TIMER"; then
+    log "timer: $(systemctl is-enabled "$TIMER" 2>/dev/null), $(systemctl is-active "$TIMER" 2>/dev/null); next: $(systemctl list-timers "$TIMER" --no-legend 2>/dev/null | awk '{print $1, $2, $3}')"
+    [ -f "$DROPIN_DIR/$DROPIN_FILE" ] && log "timer: development interval override active ($DROPIN_DIR/$DROPIN_FILE)"
+  else warn "timer: not installed"; fi
+  profiles="$(sync_profiles)" || { warn "aws: cannot read profiles from $SYNC_CONFIG"; return 0; }
+  service_user_exists || { warn "aws: user $SERVICE_USER does not exist yet (the package creates it)"; return 0; }
+  for p in $profiles; do if aws_logged_in "$p"; then log "aws $p: logged in as $SERVICE_USER"; else warn "aws $p: $SERVICE_USER is not logged in (init, start or run logs in)"; fi; done
+  return 0
+}
+
+interval_ok() { local i; IFS=',' read -ra i <<<"$INTERVALS"; for x in "${i[@]}" default; do [ "$1" = "$x" ] && return 0; done; return 1; }
+
+dropin_text() { printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=%s\nRandomizedDelaySec=0\n' "$1"; }
+
+apply_interval() { # value or default
+  local file="$DROPIN_DIR/$DROPIN_FILE" want
+  need_sudo || return 1
+  if [ "$1" = default ]; then
+    if [ -e "$file" ]; then
+      "${SUDO[@]}" rm -f "$file" && "${SUDO[@]}" rmdir "$DROPIN_DIR" 2>/dev/null
+      "${SUDO[@]}" systemctl daemon-reload && log "interval: back to the packaged default (created)"
+    else log "interval: already the packaged default"; fi
+    return 0
+  fi
+  want="$(dropin_text "$1")"
+  if [ -f "$file" ] && [ "$(cat "$file")" = "$want" ]; then log "interval: already $1"; return 0; fi
+  "${SUDO[@]}" mkdir -p "$DROPIN_DIR" && printf '%s\n' "$want" | "${SUDO[@]}" tee "$file" >/dev/null || { error "cannot write $file"; return 1; }
+  "${SUDO[@]}" systemctl daemon-reload && log "interval: $1 (created; cleared by a reboot)"
+}
+
+cmd_start() {
+  local interval="" interval_given=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --interval) [ "$#" -ge 2 ] || { error "--interval needs a value"; return 2; }; interval="$2"; interval_given=1; shift 2 ;;
+      *) error "start: unknown option $1"; return 2 ;;
+    esac
+  done
+  [ "$interval_given" -eq 0 ] || interval_ok "$interval" || { error "--interval must be one of: ${INTERVALS//,/, }, default"; return 2; }
+  need_repo || return 1
+  if ! unit_installed "$TIMER"; then warn "not installed: $TIMER (nothing to start)"; return 0; fi
+  ensure_service_aws || return 1
+  [ "$interval_given" -eq 0 ] || apply_interval "$interval" || return 1
+  need_sudo || return 1
+  if systemctl is-active --quiet "$TIMER"; then log "timer: already running"; return 0; fi
+  "${SUDO[@]}" systemctl enable --now "$TIMER" >/dev/null 2>&1 || { error "could not start $TIMER"; return 1; }
+  systemctl is-active --quiet "$TIMER" && log "timer: started (created)" || { error "timer did not become active"; return 1; }
+}
+
+cmd_stop() {
+  if ! unit_installed "$TIMER" && ! unit_installed "$UNIT"; then warn "not installed: $TIMER, $UNIT (nothing to stop)"; return 0; fi
+  need_sudo || return 1
+  if unit_installed "$TIMER"; then
+    if systemctl is-active --quiet "$TIMER" || systemctl is-enabled --quiet "$TIMER" 2>/dev/null; then
+      "${SUDO[@]}" systemctl disable --now "$TIMER" >/dev/null 2>&1 || { error "could not stop $TIMER"; return 1; }
+      log "timer: stopped (created)"
+    else log "timer: already stopped"; fi
+  fi
+  if unit_installed "$UNIT" && systemctl is-active --quiet "$UNIT"; then "${SUDO[@]}" systemctl stop "$UNIT" && log "service: stopped (created)"; fi
+  return 0
+}
+
+# Runs as the service user: exports the NAME=value lines of the env file (as systemd's EnvironmentFile does), then execs the command.
+LOAD_ENV='while IFS= read -r l || [ -n "$l" ]; do case "$l" in ""|"#"*) ;; [A-Za-z_]*=*) export "$l" ;; esac; done <"$1"; shift; exec "$@"'
+
+cmd_run() {
+  local -a args=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --force) args+=(--force); shift ;;
+      --source)
+        [ "$#" -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || { error "run: --source needs a source key (letters, digits, . _ -)"; return 2; }
+        args+=(--source "$2"); shift 2 ;;
+      *) error "run: unknown option $1 (only --force and --source KEY are passed through)"; return 2 ;;
+    esac
+  done
+  if [ ! -x "$RUN_BINARY" ]; then warn "not installed: $RUN_BINARY (build.sh build --deb, then install the package)"; return 1; fi
+  getent passwd "$SERVICE_USER" >/dev/null 2>&1 || { warn "not installed: user $SERVICE_USER (the package creates it)"; return 1; }
+  prv_test -f "$RUN_CONFIG" || { warn "not installed: $RUN_CONFIG (the package creates it)"; return 1; }
+  need_sudo || return 1
+  env_get "$ENV_FILE" "$ENV_KEY" >/dev/null || { error "run: $ENV_KEY is not set in $ENV_FILE: run setup-database.sh"; return 1; }
+  ensure_service_aws || return 1
+  log "run: as $SERVICE_USER: $RUN_BINARY --config $RUN_CONFIG ${args[*]-}"
+  as_service env -i HOME="$NOVARC_HOME" PATH="$RUN_PATH" bash -c "$LOAD_ENV" _ "$ENV_FILE" "$RUN_BINARY" --config "$RUN_CONFIG" ${args[@]+"${args[@]}"}
+  local rc=$?
+  if [ "$rc" -eq 0 ]; then log "run: finished (exit 0)"; else error "run: failed (exit $rc); see: $(basename "$0") logs"; fi
+  return $rc
+}
+
+newest_logs() { # prints the newest spdlog file of each log directory
+  local d f
+  for d in "$CATALOG_REPO/$LOCAL_LOG_DIR" "$SYSTEM_LOG_DIR"; do
+    [ -d "$d" ] || continue
+    f="$(ls -t "$d"/"$LOG_FILE_PREFIX"* 2>/dev/null | head -1)"; [ -n "$f" ] && echo "$f"
+  done
+}
+
+cmd_logs() {
+  local lines="$LOG_LINES" follow=0 files=1 journal=1 f
+  local -a found=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --lines) [ "$#" -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || { error "--lines needs a whole number"; return 2; }; lines="$2"; shift 2 ;;
+      --follow) follow=1; shift ;;
+      --files-only) journal=0; shift ;;
+      --journal-only) files=0; shift ;;
+      *) error "logs: unknown option $1"; return 2 ;;
+    esac
+  done
+  if [ "$files" -eq 1 ]; then
+    while IFS= read -r f; do [ -n "$f" ] && found+=("$f"); done <<<"$(newest_logs)"
+    [ "${#found[@]}" -gt 0 ] || warn "files: no $LOG_FILE_PREFIX log file in $CATALOG_REPO/$LOCAL_LOG_DIR or $SYSTEM_LOG_DIR"
+  fi
+  if [ "$journal" -eq 1 ] && ! unit_installed "$UNIT"; then warn "journal: not installed ($UNIT)"; journal=0; fi
+  if [ "$follow" -eq 1 ]; then
+    [ "$journal" -eq 1 ] && { journalctl -u "$UNIT" -n "$lines" -f --no-pager & CHILDREN+=("$!"); }
+    [ "${#found[@]}" -gt 0 ] && { tail -n "$lines" -F "${found[@]}" & CHILDREN+=("$!"); }
+    [ "${#CHILDREN[@]}" -gt 0 ] && wait
+    return 0
+  fi
+  for f in ${found[@]+"${found[@]}"}; do log "== $f (last $lines lines)"; tail -n "$lines" "$f"; done
+  if [ "$journal" -eq 1 ]; then log "== journal $UNIT (last $lines lines)"; journalctl -u "$UNIT" -n "$lines" --no-pager; fi
+  return 0
+}
+
+main() {
+  load_conf
+  trap cleanup EXIT
+  local cmd="${1:-}"; [ "$#" -gt 0 ] && shift
+  case "$cmd" in
+    init) cmd_init "$@" ;;
+    access) cmd_access "$@" ;;
+    migrate) cmd_migrate "$@" ;;
+    aws) cmd_aws "$@" ;;
+    install) cmd_install "$@" ;;
+    config) cmd_config "$@" ;;
+    build) cmd_build "$@" ;;
+    test) cmd_test "$@" ;;
+    status) cmd_status "$@" ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop "$@" ;;
+    logs) cmd_logs "$@" ;;
+    run) cmd_run "$@" ;;
+    deploy) log "deploy: on hold" ;;
+    -h|--help|help) usage ;;
+    '') usage; exit 2 ;;
+    *) error "unknown command: $cmd"; usage; exit 2 ;;
+  esac
+}
+
+main "$@"

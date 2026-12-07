@@ -16,11 +16,25 @@ R="$TMP/repo"
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC/catalog-report.sh" "$SRC/database.conf" "$SRC/report.conf" "$R/catalog-server/"
+cp "$SRC/catalog-report.sh" "$SRC/database.conf" "$SRC/report.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
 S="$R/catalog-server/catalog-report.sh"
+sed -i "s|^SECRETS_FILE=.*|SECRETS_FILE=$TMP/etc/catalog/DB.secrets|" "$R/catalog-server/database.conf"
 for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp chmod mv stat basename ls tail; do
   ln -s "$(command -v "$t")" "$BIN/$t"
 done
+rm -f "$BIN/cat"
+cat >"$BIN/cat" <<'X'
+#!/bin/sh
+case "$*" in *DB.secrets*) [ -f "$FAKE/deny" ] && [ -z "${SUDO_MARK-}" ] && { echo "cat: Permission denied" >&2; exit 1; } ;; esac
+exec /usr/bin/cat "$@"
+X
+chmod +x "$BIN/cat"
+cat >"$BIN/sudo" <<'X'
+#!/bin/sh
+echo "sudo $*" >>"$FAKE/sudo.log"
+SUDO_MARK=1 exec "$@"
+X
+chmod +x "$BIN/sudo"
 cat >"$BIN/psql" <<'X'
 #!/bin/bash
 echo "psql $*" >"$FAKE/args.log"
@@ -33,10 +47,10 @@ echo "== fake report output"
 X
 chmod +x "$BIN/psql"
 export PATH="$BIN"
-SECDIR="$R/novhub-local-stack/.state/secrets/catalog"
+SECDIR="$TMP/etc/catalog"
 SECRETS="$SECDIR/DB.secrets"
 PW="s3cr3t-Pw_0123456789"
-world() { rm -rf "$FAKE"/* "$R/novhub-local-stack"; mkdir -p "$SECDIR"; printf 'OTHER=1\nCATALOG_DB_PASSWORD=%s\n' "$PW" >"$SECRETS"; cp "$SRC/report.conf" "$R/catalog-server/report.conf"; }
+world() { rm -rf "${FAKE:?}"/* "${TMP:?}/etc"; mkdir -p "$SECDIR"; printf 'OTHER=1\nCATALOG_DB_PASSWORD=%s\n' "$PW" >"$SECRETS"; cp "$SRC/report.conf" "$R/catalog-server/report.conf"; }
 run() { bash "$S" "$@" >"$TMP/out" 2>&1; RC=$?; }
 
 check "help exits 0 and lists --limit" bash -c "bash '$S' --help | grep -q -- '--limit' && bash '$S' -h >/dev/null"
@@ -80,6 +94,11 @@ for bad in abc -1 "1;DROP TABLE bundle" "" 1.5; do
 done
 world; run --limit; check "--limit without a value: exit 2" test "$RC" -eq 2
 
+world; touch "$FAKE/deny"; run
+check "session not yet in the group: password read through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo cat $SECRETS' '$FAKE/sudo.log' && grep -q 'fake report output' '$TMP/out'"
+check "through sudo: password still not on the command line or screen" bash -c "! grep -q '$PW' '$FAKE/args.log' '$TMP/out'"
+world; run
+check "session in the group: no sudo call" bash -c "! test -e '$FAKE/sudo.log'"
 world; rm -f "$SECRETS"; run
 check "no secrets file: exit 1" test "$RC" -eq 1
 check "no secrets file: says to run setup-database.sh" has "setup-database.sh" "$TMP/out"

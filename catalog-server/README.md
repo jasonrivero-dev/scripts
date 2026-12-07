@@ -30,8 +30,11 @@ Tests: `bash tests/install-prerequisites.test.sh` (fake system tools on a privat
 ## setup-database.sh
 
 Creates the PostgreSQL role and database `catalog` on the host cluster (settings in `database.conf`), keeps the
-password in `novhub-local-stack/.state/secrets/catalog/DB.secrets` and writes `CATALOG_SYNC_DATABASE__URL` into
-the `.env` of the catalog-server repository. Needs the cluster running (`install-prerequisites.sh` first).
+password in `/etc/novarc/catalog/DB.secrets` and writes `CATALOG_SYNC_DATABASE__URL` into `/etc/novarc/catalog/catalog.env`.
+It also creates a second database `catalog_test` (same role, `DB_TEST_NAME`) for the PostgreSQL tests. The group `novarc` and
+the directory `/etc/novarc/catalog` (root:novarc, mode 750) are created first, with the same names and `--system` as the package
+postinst; both files are root:novarc mode 640. Files in `/etc/novarc/catalog` are written through sudo and read directly when the
+login is in the group `novarc`, through sudo otherwise. Needs the cluster running (`install-prerequisites.sh` first).
 
 ```bash
 cd ~/dev/scripts/catalog-server
@@ -41,12 +44,12 @@ cd ~/dev/scripts/catalog-server
 ```
 
 1. `--check` changes nothing. **Expected:** `already ...` or `missing` per step; exit 1 if anything is missing.
-2. The second command creates what is missing. **Expected:** six numbered lines ending in `verified` for the login check and `done: role catalog and database catalog are ready`. It asks for your sudo password once.
+2. The second command creates what is missing. **Expected:** seven numbered lines ending in `verified` for the login check and `done: role catalog and databases catalog, catalog_test are ready`. It asks for your sudo password once.
 3. The third command repeats it. **Expected:** `already ...` on every line and nothing created.
 
 | Result | Meaning | What to do |
 | --- | --- | --- |
-| `[1/6] PostgreSQL is not reachable` | the cluster is stopped or on another port | run `install-prerequisites.sh`, or start the `postgresql` service |
+| `[1/7] PostgreSQL is not reachable` | the cluster is stopped or on another port | run `install-prerequisites.sh`, or start the `postgresql` service |
 | `role catalog exists but ... has no password for it` | the role exists and the secrets file does not hold its password | `./setup-database.sh --reset-password` |
 | `login as catalog failed: the stored password does not match the role` | the secrets file and the role disagree | `./setup-database.sh --reset-password` |
 | `is not ignored by git` | the env file is inside a git repository that does not ignore it | add it to that repository's `.gitignore` |
@@ -57,11 +60,11 @@ The password is never on a command line, in SQL text, in the server log or on th
 ## purge-catalog.sh
 
 Returns the machine to "nothing installed" for the catalog, as far as it is safe. It removes only what the
-configuration names (database and role of `database.conf`, the secrets file, the value of `ENV_KEY`) and the tools
+configuration names (databases and role of `database.conf`, `/etc/novarc/catalog/DB.secrets`, the value of `ENV_KEY` in `/etc/novarc/catalog/catalog.env`) and the tools
 that `install-prerequisites.sh` recorded in its manifest (`MANIFEST_FILE` in `prerequisites.conf`). A tool that was
 already installed is not in the manifest and is never removed. Never touched: other databases and roles
 (`swrdb_aggr`, `postgres`, templates), the PostgreSQL cluster and its data, the rustup toolchain and `~/.cargo`
-of the real home, `~/.aws`, other `.state/secrets` entries, `.state/s3-discovery`.
+of the real home, `~/.aws`, `.state/s3-discovery`, the group `novarc`, the directory `/etc/novarc/catalog` and other files in it.
 
 ```bash
 cd ~/dev/scripts/catalog-server
@@ -81,8 +84,8 @@ cd ~/dev/scripts/catalog-server
 | `--remove-postgresql` | also removes the PostgreSQL packages and service, only those the manifest lists, after a second typed phrase `remove postgresql` |
 | `--scratch-home DIR` | removes a directory made by `install-prerequisites.sh --scratch-home` (needs its marker file); refuses the real home, its parents, the scripts repository, `/`, symbolic links and relative paths |
 
-Refusals: `DB_NAME` or `DB_ROLE` set to a protected name, a secrets file that is a symbolic link or outside
-`novhub-local-stack/.state/secrets/catalog/DB.secrets`, an env file that is a symbolic link, an apt removal that
+Refusals: `DB_NAME` or `DB_ROLE` set to a protected name, `DB_TEST_NAME` set to a protected name, a secrets or env file that
+is a symbolic link or is not exactly `CONF_DIR/DB.secrets` or `CONF_DIR/catalog.env`, an apt removal that
 would also remove other packages.
 
 Repeatable test loop on a scratch home (system-wide steps are skipped there):
@@ -113,3 +116,45 @@ cd ~/dev/scripts/catalog-server
 version follows the catalog-server rule (`X.Y.Z` above its `X.Y.Z-rcN`, integers compared; other shapes are counted in
 `other_shape`, not ordered). Depends differences between sources are not stored per source, so section 4 shows sha256,
 file name and size differences only. Tests: `bash tests/catalog-report.test.sh`. **Expected:** `N passed, 0 failed`.
+
+## build.sh
+
+Builds, tests, starts and inspects catalog-sync on this machine. Settings in `build.conf` and `database.conf`. Every
+command prints one line per step and can be run again; AWS keys in the shell are ignored (unset for every aws, cargo and
+sqlx call); the database URL comes from `/etc/novarc/catalog/catalog.env` and reaches child processes through their environment only.
+
+```bash
+cd ~/dev/scripts/catalog-server
+./build.sh init
+./build.sh test
+./build.sh build --deb
+./build.sh status
+```
+
+| Command | What it does |
+| --- | --- |
+| `init` | `install-prerequisites.sh`, `setup-database.sh`, the novarc access check, the migrations (`sqlx migrate run` only when pending), the AWS login for each profile of the sync config |
+| `access` | the novarc access check alone |
+| `migrate` | the migrations alone |
+| `aws` | creates `/var/opt/novarc/.aws` (novarc:novarc 770, config 660) with the SSO session and the profiles copied from your own `~/.aws/config`, then the device-code login as novarc (`sudo -u novarc env HOME=/var/opt/novarc aws sso login --use-device-code --profile P`); nothing else in `/var/opt/novarc` is touched, and a home that novarc or the group cannot traverse is reported, not fixed |
+| `install` | `sudo apt-get install` of the package built by `build --deb`; reinstalls when the installed binary differs from the built one; `already installed` otherwise |
+| `build [--deb]` | `cargo build --workspace --release`; `--deb` also builds the package (`cargo deb`) |
+| `test [--stage lint\|unit\|integration]` | lint, unit and integration tests; the PostgreSQL tests use `catalog_test`; one PASS/FAIL table; exit 1 if a row failed |
+| `status` | binary, database and migrations, service and timer (a failed last run is shown as such; `not installed` when the units are missing), AWS login state |
+| `start [--interval 30s\|1min\|default]` | AWS login, then enables the timer; the interval writes a drop-in under `/run/systemd/system/novarc-catalog-sync.timer.d` (a reboot clears it) |
+| `stop` | disables and stops the timer and the service |
+| `logs [--lines N] [--follow] [--files-only\|--journal-only]` | newest spdlog file of the repository `logs/` and `/var/log/novarc/catalog`, and the journal of the service |
+| `config` | adds the repo config's `aws_profile` lines (`ota3-dev` on `unstable-packages` and `artifacts.dev`; `ota3-prod` on `staging-packages`, `prod-packages` and `artifacts.prod`) to the installed `/etc/novarc/catalog/catalog-sync.toml`; backup `catalog-sync.toml.bak-<UTC time>` first, file stays `root:novarc 0640`, no other line changes, a different existing `aws_profile` is kept and reported, `already has the aws_profile lines` when present; laptop only (EC2 uses the instance role); runs by itself before the AWS steps of `init`, `start` and `run` |
+| `run [--force] [--source KEY]` | AWS login, then a one-off sync as the service user: `sudo -u novarc /usr/bin/catalog-sync --config /etc/novarc/catalog/catalog-sync.toml`; only `--force` and `--source KEY` are passed through; `not installed` (exit 1) when the binary, the user or the config is missing |
+| `deploy` | on hold |
+
+The novarc access check in `init` reports: the user `novarc` (the package creates it), the group `novarc`, whether your user
+is a member (added with `sudo usermod -aG` when not, and `member, new login needed` while the session predates the
+group), and for `/etc/novarc/catalog`, `DB.secrets` and `catalog.env`: owner, group, mode and extended ACLs (`getfacl`; a mask that
+removes group read fails the check). Tests: `bash tests/build.test.sh`. **Expected:** `N passed, 0 failed`.
+
+## e2e.sh
+
+Runs every phase in order, from the prerequisites to the first real sync, status and report, and stops at the first failure
+(`--list`, `--from PHASE`, `--only P,Q`, `--yes`). `purge-catalog.sh` is never called. The procedure for the owner, with
+expected results, is in [docs/E2E-RUN.md](docs/E2E-RUN.md). Tests: `bash tests/e2e.test.sh`.

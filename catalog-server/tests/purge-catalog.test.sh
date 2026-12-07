@@ -16,10 +16,13 @@ R="$TMP/repo"; EXT="$TMP/ext"
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME/dev/catalog-server" "$EXT" "$TMP/mk"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC/purge-catalog.sh" "$SRC/database.conf" "$SRC/prerequisites.conf" "$R/catalog-server/"
+cp "$SRC/purge-catalog.sh" "$SRC/database.conf" "$SRC/prerequisites.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+ETC="$TMP/etc/catalog"
+sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
+cp "$R/catalog-server/database.conf" "$TMP/database.conf.base"
 sed -i "s|^AWSCLI_INSTALL_DIR=.*|AWSCLI_INSTALL_DIR=$EXT/aws-cli|; s|^AWSCLI_BIN_DIR=.*|AWSCLI_BIN_DIR=$EXT/bin|" "$R/catalog-server/prerequisites.conf"
 P="$R/catalog-server/purge-catalog.sh"
-for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ln ls; do
+for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ln ls install; do
   ln -s "$(command -v "$t")" "$BIN/$t"
 done
 fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
@@ -27,6 +30,7 @@ fake sudo <<'X'
 #!/bin/bash
 echo "sudo $*" >>"$FAKE/calls.log"
 [ "$1" = -u ] && shift 2
+if [ "$1" = install ]; then shift; a=(); while [ "$#" -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done; exec install "${a[@]}"; fi
 if [ "$1" = rm ]; then for a in "$@"; do case "$a" in -*|rm) ;; "$TMP"/*) ;; *) echo "ESCAPE rm $a" >>"$FAKE/calls.log"; exit 99 ;; esac; done; fi
 exec "$@"
 X
@@ -79,32 +83,32 @@ echo "systemctl $*" >>"$FAKE/calls.log"
 case "$1" in is-enabled|is-active) [ -f "$FAKE/svc" ] ;; disable) rm -f "$FAKE/svc" ;; esac
 X
 export PATH="$BIN"
-SECDIR="$R/novhub-local-stack/.state/secrets/catalog"
+SECDIR="$ETC"
 SECRETS="$SECDIR/DB.secrets"
 MAN="$R/novhub-local-stack/.state/catalog-install/manifest.tsv"
-ENVF="$HOME/dev/catalog-server/.env"
-OTHERSEC="$R/novhub-local-stack/.state/secrets/other/KEEP.secrets"
+ENVF="$ETC/catalog.env"
+OTHERSEC="$ETC/catalog-sync.toml"
 EVID="$R/novhub-local-stack/.state/s3-discovery/evidence.txt"
 CALLS="$FAKE/calls.log"
 run() { bash "$P" "$@" >"$TMP/out" 2>&1 </dev/null; RC=$?; }
 runin() { local input="$1"; shift; printf '%s\n' "$input" | bash "$P" "$@" >"$TMP/out" 2>&1; RC=$?; }
 
 world() {
-  rm -rf "$R/novhub-local-stack" "$FAKE" "$EXT" "$HOME/dev/catalog-server/.env"
+  rm -rf "$R/novhub-local-stack" "$FAKE" "$EXT" "$ETC"
   mkdir -p "$FAKE/dbs" "$FAKE/roles" "$FAKE/apt" "$FAKE/apt-extra" "$FAKE/cargo" "$FAKE/comp" "$EXT/bin" "$EXT/aws-cli" \
     "$SECDIR" "$(dirname "$MAN")" "$(dirname "$OTHERSEC")" "$(dirname "$EVID")"
-  touch "$FAKE/pg_up" "$FAKE/svc" "$FAKE/dbs/catalog" "$FAKE/roles/catalog" "$FAKE/dbs/swrdb_aggr" "$FAKE/roles/other_app" "$FAKE/dbs/postgres" "$FAKE/dbs/template0" "$FAKE/dbs/template1" "$FAKE/roles/postgres"
+  touch "$FAKE/pg_up" "$FAKE/svc" "$FAKE/dbs/catalog" "$FAKE/dbs/catalog_test" "$FAKE/roles/catalog" "$FAKE/dbs/swrdb_aggr" "$FAKE/roles/other_app" "$FAKE/dbs/postgres" "$FAKE/dbs/template0" "$FAKE/dbs/template1" "$FAKE/roles/postgres"
   touch "$FAKE/apt/cmake" "$FAKE/apt/postgresql" "$FAKE/apt/postgresql-client" "$FAKE/apt/pkg-unlisted" "$FAKE/cargo/sqlx-cli" "$FAKE/cargo/other-tool" "$FAKE/comp/clippy"
   echo secret >"$SECRETS"; chmod 600 "$SECRETS"
   echo other >"$OTHERSEC"; echo evidence >"$EVID"
-  printf 'OTHER=1\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:pw@127.0.0.1:5432/catalog\nLAST=2\n' >"$HOME/dev/catalog-server/.env"
+  printf 'OTHER=1\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:pw@127.0.0.1:5432/catalog\nLAST=2\n' >"$ENVF"
   printf 'apt\tcmake\napt\tpostgresql\napt\tpostgresql-client\nservice\tpostgresql\nrustup\t%s\nrustup-component\tclippy\ncargo\tsqlx-cli\nawscli\t%s\n' \
     "$HOME" "$EXT/aws-cli" >"$MAN"
   ln -s "$EXT/aws-cli/dist/aws" "$EXT/bin/aws"; mkdir -p "$EXT/aws-cli/dist"
   : >"$CALLS"
 }
 conf_set() { sed -i "s|^$1=.*|$1=$2|" "$R/catalog-server/database.conf"; }
-conf_orig() { cp "$SRC/database.conf" "$R/catalog-server/database.conf"; }
+conf_orig() { cp "$TMP/database.conf.base" "$R/catalog-server/database.conf"; }
 no_psql_drop() { ! grep -q 'DROP' "$CALLS"; }
 db_exists() { [ -f "$FAKE/dbs/$1" ]; }
 role_exists() { [ -f "$FAKE/roles/$1" ]; }
@@ -140,9 +144,13 @@ check "purge: swrdb_aggr untouched" db_exists swrdb_aggr
 check "purge: postgres db untouched" db_exists postgres
 check "purge: other role untouched" role_exists other_app
 check "purge: postgres role untouched" role_exists postgres
-check "purge: DROP names only catalog" bash -c "grep DROP '$CALLS' | grep -v 'DROP DATABASE IF EXISTS catalog WITH (FORCE)' | grep -v 'DROP ROLE IF EXISTS catalog'; test \$? -eq 1"
-check "purge: secrets file gone and dir removed" bash -c "! test -e '$SECDIR'"
-check "purge: other secrets untouched" test -f "$OTHERSEC"
+check "purge: DROP names only catalog, catalog_test and the role catalog" bash -c "grep DROP '$CALLS' | grep -v 'DROP DATABASE IF EXISTS catalog WITH (FORCE)' | grep -v 'DROP DATABASE IF EXISTS catalog_test WITH (FORCE)' | grep -v 'DROP ROLE IF EXISTS catalog'; test \$? -eq 1"
+check "purge: test database catalog_test gone" bash -c "! test -f '$FAKE/dbs/catalog_test'"
+check "purge: secrets removed through sudo rm of that exact path" has "sudo rm -f $SECRETS" "$CALLS"
+check "purge: env value emptied through sudo install, keeping root:novarc and the mode" has "sudo install -o root -g novarc -m 640" "$CALLS"
+check "purge: no temporary env copy left" bash -c "shopt -s nullglob dotglob; f=('$TMP/mk'/*); [ \${#f[@]} -eq 0 ]"
+check "purge: secrets file gone" bash -c "! test -e '$SECRETS'"
+check "purge: the directory, its group and other files stay" bash -c "test -d '$SECDIR' && test -f '$OTHERSEC'"
 check "purge: s3-discovery evidence untouched" test -f "$EVID"
 check "purge: env url emptied" has "CATALOG_SYNC_DATABASE__URL=" "$ENVF"
 check "purge: env url has no password left" hasnt "pw@" "$ENVF"
@@ -238,6 +246,12 @@ for bad in swrdb_aggr postgres template0 template1; do
   check "refuses DB_NAME=$bad: database kept" db_exists "$bad"
   conf_orig
 done
+world; conf_set DB_TEST_NAME swrdb_aggr; run --yes
+check "refuses DB_TEST_NAME=swrdb_aggr" bash -c "[ '$RC' -eq 1 ] && grep -q 'protected database' '$TMP/out' && ! grep -q '^psql' '$CALLS' && test -f '$FAKE/dbs/swrdb_aggr'"
+conf_orig
+world; conf_set DB_TEST_NAME ''; run --yes
+check "no DB_TEST_NAME: catalog_test left alone" bash -c "[ '$RC' -eq 0 ] && test -f '$FAKE/dbs/catalog_test'"
+conf_orig
 world; conf_set DB_ROLE postgres; run --yes
 check "refuses DB_ROLE=postgres" bash -c "[ '$RC' -eq 1 ] && grep -q 'protected role' '$TMP/out' && ! grep -q '^psql' '$CALLS'"
 world; conf_set DB_ROLE pg_monitor; run --yes
@@ -251,11 +265,11 @@ check "symlinked secrets directory: target file untouched" test -f "$TMP/elsewhe
 check "symlinked secrets directory: reported kept" has "[kept]    secrets" "$TMP/out"
 world; rm -f "$SECRETS"; echo precious >"$TMP/elsewhere/DB.secrets"; ln -s "$TMP/elsewhere/DB.secrets" "$SECRETS"; run --yes
 check "symlinked secrets file: target untouched" test -f "$TMP/elsewhere/DB.secrets"
-world; conf_set SECRETS_FILE novhub-local-stack/.state/secrets/other/KEEP.secrets; run --yes
+world; conf_set SECRETS_FILE $OTHERSEC; run --yes
 check "secrets path outside the expected one: other secret untouched" test -f "$OTHERSEC"
 check "secrets path outside the expected one: reported kept" has "[kept]    secrets" "$TMP/out"
 conf_orig
-world; mkdir -p "$EXT/x"; echo precious >"$EXT/x/DB.secrets"; conf_set SECRETS_FILE ../ext/x/DB.secrets; run --yes
+world; mkdir -p "$EXT/x"; echo precious >"$EXT/x/DB.secrets"; conf_set SECRETS_FILE $ETC/../../ext/x/DB.secrets; run --yes
 check "traversal in SECRETS_FILE: file outside is untouched" test -f "$EXT/x/DB.secrets"
 check "traversal in SECRETS_FILE: reported kept" has "[kept]    secrets" "$TMP/out"
 conf_orig

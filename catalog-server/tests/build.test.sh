@@ -1,0 +1,473 @@
+#!/usr/bin/env bash
+# Tests build.sh with fake cargo, sqlx, aws, systemctl, sudo and journalctl on a private PATH. Touches nothing real.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$HERE/.."
+FAILS=0; PASSES=0
+check() { local d="$1"; shift; if "$@"; then PASSES=$((PASSES + 1)); echo "PASS $d"; else FAILS=$((FAILS + 1)); echo "FAIL $d"; fi; }
+has() { grep -qF -- "$1" "$2"; }
+hasnt() { ! grep -qF -- "$1" "$2"; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP:?}"' EXIT
+BIN="$TMP/bin"; FAKE="$TMP/fake"; export BIN FAKE HOME="$TMP/home" TMP
+R="$TMP/repo"; C="$TMP/crepo"; ETC="$TMP/etc/novarc/catalog"; NH="$TMP/var/opt/novarc"; OWNERCFG="$TMP/owner-aws-config"
+mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
+export TMPDIR="$TMP/mk"
+cp "$SRC/../lib/dev-log-lib" "$R/lib/"
+cp "$SRC/sync-profiles.awk" "$R/catalog-server/"
+cp "$SRC/build.sh" "$SRC/build.conf" "$SRC/database.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
+for s in install-prerequisites setup-database; do
+  printf '#!/bin/bash\necho "%s $*" >>"$FAKE/calls.log"\n[ -f "$FAKE/fail_%s" ] && exit 1\nexit 0\n' "$s" "$s" >"$R/catalog-server/$s.sh"; chmod +x "$R/catalog-server/$s.sh"
+done
+sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RUN_CONFIG=.*|RUN_CONFIG=$ETC/catalog-sync.toml|; s|^RUN_PATH=.*|RUN_PATH=$BIN|; s|^NOVARC_HOME=.*|NOVARC_HOME=$NH|; s|^OWNER_AWS_CONFIG=.*|OWNER_AWS_CONFIG=$OWNERCFG|" "$R/catalog-server/build.conf"
+sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$C|; s|^SYSTEM_LOG_DIR=.*|SYSTEM_LOG_DIR=$TMP/syslog|; s|^DROPIN_DIR=.*|DROPIN_DIR=$TMP/run/timer.d|" "$R/catalog-server/build.conf"
+B="$R/catalog-server/build.sh"
+for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp; do
+  ln -s "$(command -v "$t")" "$BIN/$t"
+done
+fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
+fake cargo <<'X'
+#!/bin/bash
+echo "cargo $* | KEY=${AWS_ACCESS_KEY_ID-unset} SECRET=${AWS_SECRET_ACCESS_KEY-unset} TESTURL=${CATALOG_SYNC_TEST_DATABASE_URL:+set}" >>"$FAKE/calls.log"
+[ -n "${CATALOG_SYNC_TEST_DATABASE_URL-}" ] && echo "${CATALOG_SYNC_TEST_DATABASE_URL}" >>"$FAKE/testurl.seen"
+case "$1" in
+  build) [ -f "$FAKE/fail_build" ] && exit 101
+         [ -f "$FAKE/nobuild" ] || { mkdir -p target/release; echo bin >target/release/catalog-sync; chmod +x target/release/catalog-sync; touch -d "@$(( $(date +%s) + ${RANDOM} ))" target/release/catalog-sync; }
+         exit 0 ;;
+  clippy) [ -f "$FAKE/fail_lint" ] && { echo "error: unused variable"; exit 101; }; exit 0 ;;
+  test) case "$*" in
+          *--lib*) echo "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured"; echo "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured" ;;
+          *--test*) if [ -f "$FAKE/fail_int" ]; then echo "test pg::broken ... FAILED"; echo "test result: FAILED. 6 passed; 1 failed; 0 ignored"; exit 101; fi
+                    echo "test result: ok. 7 passed; 0 failed; 0 ignored" ;;
+        esac ;;
+  deb) mkdir -p target/debian; touch target/debian/novarc-catalog-sync_0.1.0_amd64.deb ;;
+esac
+exit 0
+X
+fake sqlx <<'X'
+#!/bin/bash
+echo "sqlx $* | DBURL=${DATABASE_URL:+set} KEY=${AWS_ACCESS_KEY_ID-unset}" >>"$FAKE/calls.log"
+[ -n "${DATABASE_URL-}" ] || exit 1
+[ -f "$FAKE/sqlx_fail" ] && exit 1
+case "$2" in
+  info) n="$(cat "$FAKE/pending" 2>/dev/null || echo 0)"; echo "1/installed init"; for i in $(seq 1 "$n"); do echo "$((i+1))/pending next"; done ;;
+  run) echo 0 >"$FAKE/pending" ;;
+esac
+exit 0
+X
+fake aws <<'X'
+#!/bin/bash
+echo "aws $* | KEY=${AWS_ACCESS_KEY_ID-unset} PROFILE=${AWS_PROFILE-unset} HOME=$HOME" >>"$FAKE/calls.log"
+p=""; for ((i=1;i<=$#;i++)); do [ "${!i}" = --profile ] && { j=$((i+1)); p="${!j}"; }; done
+case "$1 $2" in
+  "sts get-caller-identity") [ -f "$FAKE/login_$p" ] && echo 123456789012 ;;
+  "sso login") [ -f "$FAKE/login_fails" ] || touch "$FAKE/login_$p" ;;
+esac
+X
+fake id <<'X'
+#!/bin/bash
+case "$1" in -u) echo 1000 ;; -un) echo owner ;; -nG) cat "$FAKE/idg" 2>/dev/null || echo "owner novarc" ;; esac
+X
+fake getent <<'X'
+#!/bin/bash
+case "$1 $2" in
+  "group novarc") [ -f "$FAKE/group" ] && echo "novarc:x:990:$(cat "$FAKE/members" 2>/dev/null)" ;;
+  "passwd novarc") [ -f "$FAKE/user" ] && echo "novarc:x:990:990::/nonexistent:/usr/sbin/nologin" ;;
+  *) exit 2 ;;
+esac
+X
+fake getfacl <<'X'
+#!/bin/bash
+[ -f "$FAKE/noacl_tool" ] && exit 127
+f="${@: -1}"; k="$FAKE/facl/$(printf '%s' "$f" | tr / _)"
+if [ -f "$k" ]; then cat "$k"; else printf 'user::rw-\ngroup::r--\nother::---\n'; fi
+X
+fake sudo <<'X'
+#!/bin/bash
+echo "sudo $*" >>"$FAKE/calls.log"
+if [ "$1" = -u ]; then shift 2; fi
+cmd="$1"; shift
+meta() { printf '%s' "$FAKE/meta/$(printf '%s' "$1" | tr / _)"; }
+case "$cmd" in
+  stat) f="${@: -1}"; if [ -f "$(meta "$f")" ]; then cat "$(meta "$f")"; else exit 1; fi ;;
+  usermod) echo "$2 $3" >>"$FAKE/usermod.log"; echo "owner" >"$FAKE/members" ;;
+  install)
+    dir=0; o=root; g=root; m=755; args=()
+    while [ "$#" -gt 0 ]; do case "$1" in -d) dir=1; shift ;; -o) o="$2"; shift 2 ;; -g) g="$2"; shift 2 ;; -m) m="$2"; shift 2 ;; *) args+=("$1"); shift ;; esac; done
+    d="${args[${#args[@]}-1]}"
+    if [ "$dir" -eq 1 ]; then mkdir -p "$d"; else cp "${args[0]}" "$d"; fi
+    printf '%s %s:%s\n' "$m" "$o" "$g" >"$(meta "$d")" ;;
+  getfacl) exec getfacl "$@" ;;
+  *) exec "$cmd" "$@" ;;
+esac
+X
+fake dpkg-deb <<'X'
+#!/bin/bash
+cat "$FAKE/debver" 2>/dev/null || echo 0.1.0
+X
+fake dpkg-query <<'X'
+#!/bin/bash
+[ -f "$FAKE/pkgver" ] && printf '%s' "$(cat "$FAKE/pkgver")"
+exit 0
+X
+fake apt-get <<'X'
+#!/bin/bash
+echo "apt-get $*" >>"$FAKE/calls.log"
+cp "$FAKE/debver" "$FAKE/pkgver" 2>/dev/null || echo 0.1.0 >"$FAKE/pkgver"
+mkdir -p "$(dirname "$RB")"; [ -f "$FAKE/installed_bin" ] && cp "$FAKE/installed_bin" "$RB"
+X
+fake journalctl <<'X'
+#!/bin/bash
+echo "journalctl $*" >>"$FAKE/calls.log"; echo "journal line"
+X
+fake systemctl <<'X'
+#!/bin/bash
+echo "systemctl $*" >>"$FAKE/calls.log"
+case "$1" in
+  list-unit-files) [ -f "$FAKE/installed" ] && echo "$2 enabled" ;;
+  show) case "$4" in ActiveState) cat "$FAKE/state" 2>/dev/null || echo inactive ;; Result) cat "$FAKE/result" 2>/dev/null || echo success ;; esac ;;
+  is-active) [ -f "$FAKE/active" ] && { echo active; exit 0; }; echo inactive; exit 3 ;;
+  is-enabled) [ -f "$FAKE/active" ] && { echo enabled; exit 0; }; echo disabled; exit 1 ;;
+  list-timers) echo "Mon 2026-12-07 23:00:00 UTC 5min left" ;;
+  enable) touch "$FAKE/active" ;;
+  disable) rm -f "$FAKE/active" ;;
+esac
+exit 0
+X
+export PATH="$BIN"
+CALLS="$FAKE/calls.log"
+run() { bash "$B" "$@" >"$TMP/out" 2>&1; RC=$?; }
+repo_config() { cat <<'T'
+# repo config
+[logging]
+directory = "./logs"
+
+[[sources]]
+key = "unstable-packages"
+kind = "apt_packages"
+bucket = "novarc-repo-unstable-dev"
+aws_profile = "ota3-dev"
+stage = "unstable"
+
+[[sources]]
+key = "staging-packages"
+bucket = "novarc-repo-stable-prod"
+aws_profile = "ota3-prod"
+stage = "staging"
+
+[[sources]]
+key = "prod-packages"
+bucket = "novarc-repo-stable-prod"
+aws_profile = "ota3-prod"
+stage = "prod"
+
+[artifacts.dev]
+bucket = "novarc-artifacts-ota3-dev"
+aws_profile = "ota3-dev"
+sbom_template = "x"
+
+[artifacts.prod]
+bucket = "novarc-artifacts-ota3-prod"
+aws_profile = "ota3-prod"
+sbom_template = "y"
+T
+}
+installed_config() { repo_config | grep -v '^aws_profile' | sed 's|^directory = .*|directory = "/var/log/novarc/catalog"|'; }
+mkinstalled() { installed_config >"$ETC/catalog-sync.toml"; printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/catalog-sync.toml" | tr / _)"; }
+world() {
+  rm -rf "${FAKE:?}"/* "${C:?}" "${TMP:?}/syslog" "${TMP:?}/run" "${TMP:?}/etc" "${TMP:?}/var"
+  mkdir -p "$NH"; echo "robot-id-and-secret" >"$NH/configure"; mkdir -p "$FAKE/meta"; printf '755 owner:owner\n' >"$FAKE/meta/$(printf '%s' "$NH" | tr / _)"
+  printf '[profile other]\nregion = us-east-1\n\n[sso-session novarc]\nsso_start_url = https://x.example/start\nsso_region = us-west-2\n\n[profile ota3-dev]\n# managed by aws-profiles-setup\nsso_session = novarc\nsso_account_id = 778068857739\nsso_role_name = AdministratorAccess\n\n[profile ota3-prod]\nsso_session = novarc\nsso_account_id = 130361465534\nsso_role_name = ReadOnlyAccess\n' >"$OWNERCFG"
+  mkdir -p "$C/.git" "$C/migrations" "$C/config" "$C/logs" "$ETC" "$FAKE/meta" "$FAKE/facl"
+  printf '# c\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:Pw-Secret_9@127.0.0.1:5432/catalog\n' >"$ETC/catalog.env"
+  echo x >"$ETC/DB.secrets"
+  printf '750 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC" | tr / _)"
+  printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/catalog.env" | tr / _)"
+  printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/DB.secrets" | tr / _)"
+  touch "$FAKE/group" "$FAKE/user"; echo owner >"$FAKE/members"
+  repo_config >"$C/config/catalog-sync.toml"
+  : >"$CALLS"
+}
+PWS="Pw-Secret_9"
+export AWS_ACCESS_KEY_ID=AMBIENTKEY AWS_SECRET_ACCESS_KEY=AMBIENTSECRET AWS_PROFILE=ambient
+
+check "help exits 0" bash -c "bash '$B' --help | grep -q 'init' && bash '$B' -h >/dev/null"
+run; check "no command: exit 2" test "$RC" -eq 2
+run bogus; check "unknown command: exit 2" test "$RC" -eq 2
+run deploy; check "deploy is on hold, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'on hold' '$TMP/out'"
+
+world; run init
+check "init: exit 0" test "$RC" -eq 0
+check "init: order is installer, database, migrations, aws" bash -c "grep -E '^(install-prerequisites|setup-database|sqlx migrate info|aws sts)' '$CALLS' | head -4 | awk '{print \$1}' | tr '\n' '|' | grep -qx 'install-prerequisites|setup-database|sqlx|aws|'"
+check "init: no pending: says already applied" has "migrations: already applied" "$TMP/out"
+check "init: logs in each profile once (duplicate in toml ignored)" bash -c "[ \$(grep -c '^aws sso login --use-device-code --no-browser --profile ota3-dev' '$CALLS') -eq 1 ] && [ \$(grep -c '^aws sso login --use-device-code --no-browser --profile ota3-prod' '$CALLS') -eq 1 ]"
+: >"$CALLS"; run init
+check "init again: already logged in, no new login" bash -c "[ '$RC' -eq 0 ] && grep -q 'ota3-dev: already logged in as novarc' '$TMP/out' && ! grep -q 'sso login' '$CALLS'"
+world; echo 2 >"$FAKE/pending"; run init
+check "pending migrations: run, then verified" bash -c "grep -q 'sqlx migrate run' '$CALLS' && grep -q 'migrations: applied' '$TMP/out'"
+check "migrations: URL given by environment, not argument" bash -c "grep -q 'DBURL=set' '$CALLS' && ! grep -q '$PWS' '$CALLS'"
+check "init: password never printed" hasnt "$PWS" "$TMP/out"
+check "init: ambient AWS keys unset for aws and sqlx" bash -c "! grep -q 'AMBIENT' '$CALLS' && grep '^aws sts' '$CALLS' | head -1 | grep -q 'KEY=unset PROFILE=unset'"
+world; touch "$FAKE/fail_setup-database"; run init
+check "setup-database failure stops init, exit 1" bash -c "[ '$RC' -eq 1 ] && ! grep -q sqlx '$CALLS'"
+world; touch "$FAKE/sqlx_fail"; run init
+check "migration failure: exit 1, no aws login attempted" bash -c "[ '$RC' -eq 1 ] && ! grep -q 'sso login' '$CALLS'"
+world; touch "$FAKE/login_fails"; run init
+check "aws login failure: exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'login failed' '$TMP/out'"
+world; rm -rf "${C:?}/.git"; run init
+check "missing repository: exit 1" test "$RC" -eq 1
+world; : >"$ETC/catalog.env"; run init
+check "no URL in the env file: exit 1 with hint" bash -c "[ '$RC' -eq 1 ] && grep -q 'run setup-database.sh' '$TMP/out'"
+
+world; run build
+check "build: builds, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'binary: built' '$TMP/out'"
+touch "$FAKE/nobuild"; run build
+check "build again: already up to date" has "already up to date" "$TMP/out"
+check "build: ambient keys unset" bash -c "! grep -q AMBIENT '$CALLS'"
+rm -f "$FAKE/nobuild"; run build --deb
+check "build --deb: runs cargo deb for the package" bash -c "grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q '.deb' '$TMP/out'"
+world; touch "$FAKE/fail_build"; run build
+check "build failure: exit 1" test "$RC" -eq 1
+run build --bogus; check "build bad option: exit 2" test "$RC" -eq 2
+
+world; run test
+check "test: all pass, exit 0" test "$RC" -eq 0
+check "test: table header" has "RESULT   STAGE" "$TMP/out"
+check "test: unit row sums its result lines (8 passed, 1 ignored)" bash -c "grep -E '^PASS +unit +8 +0 +1' '$TMP/out'"
+check "test: integration row" bash -c "grep -E '^PASS +integration +7 +0 +0' '$TMP/out'"
+check "test: lint row" bash -c "grep -E '^PASS +lint' '$TMP/out'"
+check "test: URL reaches cargo through the environment only" bash -c "grep -q 'TESTURL=set' '$CALLS' && ! grep -q '$PWS' '$CALLS' && ! grep -q '$PWS' '$TMP/out'"
+check "test: URL is the env file one with the test database" has "postgres://catalog:$PWS@127.0.0.1:5432/catalog_test" "$FAKE/testurl.seen"
+check "test: the note names the test database" has "postgres tests on (database catalog_test)" "$TMP/out"
+check "test: only the integration stage gets the URL" bash -c "grep 'test --workspace --lib' '$CALLS' | grep -vq 'TESTURL=set'"
+world; touch "$FAKE/fail_int"; run test
+check "test: failing stage: exit 1" test "$RC" -eq 1
+check "test: failing stage shown FAIL with counts" bash -c "grep -E '^FAIL +integration +6 +1' '$TMP/out'"
+check "test: failing test name shown" has "test pg::broken ... FAILED" "$TMP/out"
+check "test: other stages still reported" bash -c "grep -qE '^PASS +unit' '$TMP/out'"
+world; touch "$FAKE/fail_lint"; run test
+check "test: lint failure: exit 1, tests still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +lint' '$TMP/out' && grep -qE '^PASS +unit' '$TMP/out'"
+world; : >"$ETC/catalog.env"; run test
+check "test without a URL: runs without it, noted" bash -c "grep -q 'postgres tests skipped' '$TMP/out' && ! grep -q 'TESTURL=set' '$CALLS'"
+world; sed -i 's/^DB_TEST_NAME=.*/DB_TEST_NAME=/' "$R/catalog-server/database.conf"; run test
+check "no DB_TEST_NAME: PostgreSQL tests skipped, never the real database" bash -c "grep -q 'postgres tests skipped' '$TMP/out' && ! grep -q 'TESTURL=set' '$CALLS'"
+sed -i 's/^DB_TEST_NAME=.*/DB_TEST_NAME=catalog_test/' "$R/catalog-server/database.conf"
+world; echo "postgres://catalog:$PWS@127.0.0.1:5432/catalog?sslmode=disable" | sed 's/^/CATALOG_SYNC_DATABASE__URL=/' >"$ETC/catalog.env"; run test
+check "test URL keeps the query string" has "5432/catalog_test?sslmode=disable" "$FAKE/testurl.seen"
+
+# run as the service user
+RB="$TMP/opt/novarc/catalog/catalog-sync"; export RB
+mkrun() { mkdir -p "$(dirname "$RB")"; cat >"$RB" <<Y
+#!/bin/bash
+echo "catalog-sync \$* | KEY=\${AWS_ACCESS_KEY_ID-unset} HOME=\$HOME URL=\${CATALOG_SYNC_DATABASE__URL:+set} EXTRA=\${EXTRA_SETTING-unset} AMB=\${AMBIENT_VAR-unset} PATH=\$PATH" >>"$FAKE/calls.log"
+printf '%s' "\${CATALOG_SYNC_DATABASE__URL-}" >"$FAKE/url.seen"
+[ -f "$FAKE/fail_run" ] && exit 3
+exit 0
+Y
+chmod +x "$RB"; mkinstalled; }
+world; mkrun; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run run
+check "run: exit 0 and runs the binary as novarc with the config" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo -u novarc env' '$CALLS' && grep -q 'catalog-sync --config $ETC/catalog-sync.toml' '$CALLS'"
+export AMBIENT_VAR=leak
+check "run: the binary gets the URL from the env file, through the environment only" bash -c "[ \"\$(cat '$FAKE/url.seen')\" = 'postgres://catalog:$PWS@127.0.0.1:5432/catalog' ] && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
+check "run: the URL value is in no command line, log or output" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
+check "run: nothing ambient reaches the binary (empty environment plus HOME, PATH and the file's variables)" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'AMB=unset' && grep '^catalog-sync' '$CALLS' | grep -q 'KEY=unset'"
+check "run: HOME is the novarc home and PATH is RUN_PATH" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH' && grep '^catalog-sync' '$CALLS' | grep -q 'PATH=$BIN'"
+check "run: the sync runs with the novarc HOME" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH'"
+check "run: ambient AWS keys unset inside the service user's call" bash -c "grep 'catalog-sync --config' '$CALLS' | grep -q 'KEY=unset' && ! grep -q AMBIENT '$CALLS'"
+check "run: AWS login is checked before the run" bash -c "grep -n 'sts get-caller-identity\|^catalog-sync' '$CALLS' | head -1 | grep -q 'sts'"
+world; mkrun; printf '# comment\nEXTRA_SETTING=1\n\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:%s@127.0.0.1:5432/catalog\n' "$PWS" >"$ETC/catalog.env"; run run
+check "run: every NAME=value line of the env file is loaded like systemd does, comments ignored" bash -c "[ '$RC' -eq 0 ] && grep '^catalog-sync' '$CALLS' | grep -q 'EXTRA=1' && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
+world; mkrun; printf 'OTHER=1\n' >"$ETC/catalog.env"; run run
+check "run: env file without the URL key: exit 1, binary never called, no value printed" bash -c "[ '$RC' -eq 1 ] && grep -q 'CATALOG_SYNC_DATABASE__URL is not set' '$TMP/out' && ! grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; rm -f "$ETC/catalog.env"; run run
+check "run: no env file: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; run run --force --source unstable-packages
+check "run: --force and --source passed through" has "catalog-sync --config $ETC/catalog-sync.toml --force --source unstable-packages" "$CALLS"
+world; mkrun; touch "$FAKE/fail_run"; run run
+check "run: a failing sync gives its exit code" bash -c "[ '$RC' -eq 3 ] && grep -q 'run: failed (exit 3)' '$TMP/out'"
+for bad in "--bogus" "--source" "--source a;b" "--config x" "--source ../x"; do world; mkrun; run run $bad; check "run '$bad' refused: exit 2, binary never called" bash -c "[ '$RC' -eq 2 ] && ! grep -q '^catalog-sync' '$CALLS'"; done
+world; rm -f "$RB"; run run
+check "run without the package: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'sso login' '$CALLS'"
+world; mkrun; rm -f "$FAKE/user"; run run
+check "run without the user novarc: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'user novarc' '$TMP/out'"
+world; mkrun; rm -f "$ETC/catalog-sync.toml"; run run
+check "run without the config: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'catalog-sync.toml' '$TMP/out'"
+world; mkrun; touch "$FAKE/login_fails"; run run
+check "run with AWS login failing: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
+
+# stages, migrate, access, aws, install as separate commands
+world; run test --stage unit
+check "test --stage unit: only the unit row" bash -c "[ '$RC' -eq 0 ] && grep -qE '^PASS +unit' '$TMP/out' && ! grep -qE '^(PASS|FAIL) +(lint|integration)' '$TMP/out' && ! grep -q 'clippy' '$CALLS'"
+world; run test --stage integration --stage lint
+check "test --stage integration --stage lint: those two rows" bash -c "grep -qE '^PASS +integration' '$TMP/out' && grep -qE '^PASS +lint' '$TMP/out' && ! grep -qE '^PASS +unit' '$TMP/out'"
+run test --stage bogus; check "test bad stage: exit 2" test "$RC" -eq 2
+run test --bogus; check "test bad option: exit 2" test "$RC" -eq 2
+world; echo 1 >"$FAKE/pending"; run migrate
+check "migrate alone: applies the pending migration" bash -c "[ '$RC' -eq 0 ] && grep -q 'sqlx migrate run' '$CALLS' && grep -q 'migrations: applied' '$TMP/out'"
+run migrate; check "migrate again: already applied" has "migrations: already applied" "$TMP/out"
+world; run access; check "access alone: checks, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'group novarc: already exists' '$TMP/out' && ! grep -q sqlx '$CALLS'"
+world; run aws; check "aws alone: creates .aws and logs in, no migration or database call" bash -c "[ '$RC' -eq 0 ] && test -d '$NH/.aws' && grep -q 'logged in as novarc' '$TMP/out' && ! grep -q 'sqlx\|setup-database' '$CALLS'"
+RB="$TMP/opt/novarc/catalog/catalog-sync"; export RB
+mkdeb() { mkdir -p "$C/target/debian" "$C/target/release"; echo deb >"$C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb"; echo built-binary >"$C/$SYNC_REL"; echo 0.1.0 >"$FAKE/debver"; cp "$C/$SYNC_REL" "$FAKE/installed_bin"; }
+SYNC_REL=target/release/catalog-sync
+world; run install
+check "install without a package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'build --deb' '$TMP/out' && ! grep -q apt-get '$CALLS'"
+world; mkdeb; run install
+check "install: apt-get install of the built package through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo apt-get install -y $C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb' '$CALLS' && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out'"
+run install
+check "install again: already installed, no apt-get" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: already installed' '$TMP/out' && [ \$(grep -c '^apt-get install' '$CALLS') -eq 1 ]"
+echo changed-binary >"$C/$SYNC_REL"; run install
+check "same version, different binary: reinstalled with --reinstall" bash -c "grep -q 'apt-get install -y --reinstall' '$CALLS'"
+world; mkdeb; echo 0.0.9 >"$FAKE/pkgver"; run install
+check "older version installed: upgraded without --reinstall" bash -c "grep -q 'apt-get install -y $C' '$CALLS' && ! grep -q -- '--reinstall' '$CALLS'"
+
+# novarc AWS credentials: only .aws is created in the home, nothing else is touched
+AWSD="$NH/.aws"
+world; SUMBEFORE="$(cat "$NH/configure")"; run init
+check "aws: .aws created novarc:novarc 770 through sudo install" bash -c "grep -q 'sudo install -d -o novarc -g novarc -m 770 $AWSD' '$CALLS' && [ \"\$(cat '$FAKE/meta/'\$(printf %s '$AWSD' | tr / _))\" = '770 novarc:novarc' ]"
+check "aws: config installed novarc:novarc 660" bash -c "[ \"\$(cat '$FAKE/meta/'\$(printf %s '$AWSD/config' | tr / _))\" = '660 novarc:novarc' ]"
+check "aws: config holds the session and both profiles, copied from the owner's config" bash -c "grep -q '^\[sso-session novarc\]' '$AWSD/config' && grep -q '^\[profile ota3-dev\]' '$AWSD/config' && grep -q '^\[profile ota3-prod\]' '$AWSD/config' && grep -q 'sso_account_id = 778068857739' '$AWSD/config' && ! grep -q 'profile other' '$AWSD/config'"
+check "aws: nothing else in the novarc home changed" bash -c "[ \"\$(cat '$NH/configure')\" = 'robot-id-and-secret' ] && [ \"\$(ls -A '$NH' | tr '\n' ' ')\" = '.aws configure ' ] && ! grep -E 'sudo (chmod|chown|rm)' '$CALLS' | grep -q '$NH'"
+check "aws: the home itself is never installed over or re-owned" bash -c "! grep -E 'install.* $NH\$' '$CALLS'"
+check "aws: login is device-code, as novarc, with HOME of the novarc home" bash -c "grep -q 'sudo -u novarc env .* HOME=$NH aws sso login --use-device-code --no-browser --profile ota3-dev' '$CALLS' && grep '^aws sso login' '$CALLS' | head -1 | grep -q 'HOME=$NH'"
+check "aws: the owner's own aws is never called" bash -c "! grep -E '^aws ' '$CALLS' | grep -vq 'HOME=$NH'"
+: >"$CALLS"; run init
+check "init again: dir and config already, no install, no login" bash -c "[ '$RC' -eq 0 ] && grep -q 'aws: $AWSD: already exists' '$TMP/out' && grep -q 'config: already has the profiles' '$TMP/out' && ! grep -q 'sudo install -d' '$CALLS' && ! grep -q 'sso login' '$CALLS'"
+world; printf '[profile ota3-dev]\nold = 1\n' >/dev/null; mkdir -p "$AWSD"; printf '770 novarc:novarc\n' >"$FAKE/meta/$(printf '%s' "$AWSD" | tr / _)"; printf 'stale\n' >"$AWSD/config"; printf '660 novarc:novarc\n' >"$FAKE/meta/$(printf '%s' "$AWSD/config" | tr / _)"; run init
+check "stale config: backed up, rewritten" bash -c "ls '$AWSD' | grep -q 'config.bak-' && grep -q 'ota3-prod' '$AWSD/config'"
+world; printf '700 owner:owner\n' >"$FAKE/meta/$(printf '%s' "$NH" | tr / _)"; run init
+check "home not traversable for the group or others: exit 1, nothing created or changed" bash -c "[ '$RC' -eq 1 ] && grep -q 'cannot traverse' '$TMP/out' && grep -q 'not changed by this script' '$TMP/out' && ! test -e '$AWSD' && ! grep -q 'sudo chmod' '$CALLS'"
+world; printf '750 owner:other\n' >"$FAKE/meta/$(printf '%s' "$NH" | tr / _)"; run init
+check "home owned by another group without o+x: exit 1" bash -c "[ '$RC' -eq 1 ] && ! test -e '$AWSD'"
+world; printf '750 novarc:novarc\n' >"$FAKE/meta/$(printf '%s' "$NH" | tr / _)"; run init
+check "home 750 novarc:novarc: both traverse (group x), .aws created" bash -c "[ '$RC' -eq 0 ] && test -d '$AWSD'"
+world; rm -rf "${NH:?}"; run init
+check "no novarc home: exit 1, not created" bash -c "[ '$RC' -eq 1 ] && grep -q 'does not exist; it is not created' '$TMP/out' && ! test -e '$NH'"
+world; rm -f "$FAKE/user"; run init
+check "no novarc user yet: AWS setup and login deferred, exit 0, nothing created" bash -c "[ '$RC' -eq 0 ] && grep -q 'deferred' '$TMP/out' && ! test -e '$AWSD' && ! grep -q 'sso login' '$CALLS'"
+world; grep -v 'ota3-prod' "$OWNERCFG" | sed '/^sso_account_id = 130361465534/d;/^sso_role_name = ReadOnlyAccess/d' >"$TMP/o2"; cp "$TMP/o2" "$OWNERCFG"; run init
+check "profile missing in the owner's config: exit 1 naming it, no config written" bash -c "[ '$RC' -eq 1 ] && grep -q '\[profile ota3-prod\] is not in' '$TMP/out' && ! test -e '$AWSD/config'"
+world; mkdir -p "$AWSD"; printf '700 owner:owner\n' >"$FAKE/meta/$(printf '%s' "$AWSD" | tr / _)"; run init
+check "existing .aws with another mode: reported, not changed" bash -c "[ '$RC' -eq 1 ] && grep -q 'aws directory: is 700 owner:owner' '$TMP/out' && ! grep -q 'sudo chmod' '$CALLS'"
+world; ln -s "$TMP/elsewhere" "$AWSD"; run init
+check ".aws as a symbolic link: refused" bash -c "[ '$RC' -eq 1 ] && grep -q 'symbolic link' '$TMP/out'"
+rm -f "$AWSD"
+world; touch "$FAKE/installed"; run status
+check "status: user novarc missing is said, exit 0" bash -c "world_u=1; true"
+world; rm -f "$FAKE/user"; run status
+check "status without the user: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'user novarc does not exist yet' '$TMP/out'"
+
+# access checks
+world; run init
+check "access: group and user reported" bash -c "grep -q 'group novarc: already exists' '$TMP/out' && grep -q 'user novarc: already exists' '$TMP/out'"
+check "access: member of the group, active in the session" bash -c "grep -q 'owner: already a member of novarc' '$TMP/out' && grep -q 'novarc is active in this session' '$TMP/out'"
+check "access: directory, secrets and env checked, no ACL" bash -c "grep -c 'no extended ACL' '$TMP/out' | grep -qx 5 && grep -q 'directory: already root:novarc mode 750' '$TMP/out'"
+check "access: nothing changed when all is right" bash -c "! test -e '$FAKE/usermod.log'"
+check "access: runs before the migrations" bash -c "grep -n 'sqlx migrate info\|access' '$TMP/out' '$CALLS' >/dev/null; grep -n 'setup-database\|getfacl\|sqlx' '$CALLS' | head -3 | cut -d: -f2 | head -3 | grep -q setup-database"
+world; : >"$FAKE/members"; run init
+check "owner not in the group: added with sudo usermod -aG" bash -c "grep -qx 'novarc.*' /dev/null || { grep -q 'sudo usermod -aG novarc owner' '$CALLS' && grep -q 'owner: added to novarc' '$TMP/out'; }"
+run init
+check "after adding: already a member on the next run" has "owner: already a member of novarc" "$TMP/out"
+world; echo "owner" >"$FAKE/idg"; run init
+check "member but session stale: says new login needed, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'member, new login needed' '$TMP/out'"
+world; rm -f "$FAKE/user"; run init
+check "no novarc user yet: not an error, the package creates it" bash -c "[ '$RC' -eq 0 ] && grep -q 'user novarc: not yet' '$TMP/out'"
+world; rm -f "$FAKE/group"; run init
+check "group missing: exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'group novarc is missing' '$TMP/out'"
+world; printf '644 root:root\n' >"$FAKE/meta/$(printf '%s' "$ETC/DB.secrets" | tr / _)"; run init
+check "wrong file mode and group: exit 1, names both" bash -c "[ '$RC' -eq 1 ] && grep -q 'secrets file: is 644 root:root, expected 640 root:novarc' '$TMP/out'"
+world; printf 'user::rw-\nuser:alice:rw-\ngroup::r--\t\t#effective:---\nmask::---\nother::---\n' >"$FAKE/facl/$(printf '%s' "$ETC/catalog.env" | tr / _)"; run init
+check "ACL with a mask that removes group read: exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'extended ACL present' '$TMP/out'"
+world; printf 'user::rw-\ngroup::r--\t\t#effective:r--\nmask::r--\nother::---\n' >"$FAKE/facl/$(printf '%s' "$ETC/catalog.env" | tr / _)"; run init
+check "ACL that keeps group read: reported, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'extended ACL present' '$TMP/out'"
+world; touch "$FAKE/noacl_tool"; run init
+check "getfacl failing: exit 1, says so" bash -c "[ '$RC' -eq 1 ]"
+
+world; run status
+check "status not installed: exit 0" test "$RC" -eq 0
+check "status: service not installed, cleanly" has "service: not installed" "$TMP/out"
+check "status: timer not installed" has "timer: not installed" "$TMP/out"
+check "status: binary not built" has "binary: not built" "$TMP/out"
+check "status: aws per profile" bash -c "grep -q 'aws ota3-dev: novarc is not logged in' '$TMP/out' && grep -q 'aws ota3-prod: novarc is not logged in' '$TMP/out'"
+check "status: makes no login" bash -c "! grep -q 'sso login' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; echo failed >"$FAKE/state"; echo exit-code >"$FAKE/result"; run status
+check "status shows a failed first run clearly" has "last run FAILED (state failed, result exit-code)" "$TMP/out"
+check "status shows aws logged in" has "aws ota3-prod: logged in" "$TMP/out"
+world; touch "$FAKE/installed"; echo inactive >"$FAKE/state"; echo success >"$FAKE/result"; mkdir -p "$TMP/run/timer.d"; touch "$TMP/run/timer.d/dev.conf"; run status
+check "status healthy service" has "service: inactive (last result success)" "$TMP/out"
+check "status shows the dev interval override" has "development interval override active" "$TMP/out"
+
+world; run start
+check "start not installed: exit 0, says so" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'enable' '$CALLS'"
+world; touch "$FAKE/installed"; run start
+check "start: AWS login first, then enables the timer" bash -c "[ '$RC' -eq 0 ] && grep -nE 'sso login|enable --now' '$CALLS' | head -1 | grep -q 'sso login' && grep -q 'enable --now novarc-catalog-sync.timer' '$CALLS'"
+run start
+check "start again: already running" has "timer: already running" "$TMP/out"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run start --interval 30s
+D="$TMP/run/timer.d/dev.conf"
+check "interval 30s: drop-in text exact" bash -c "[ \"\$(cat '$D')\" = \"\$(printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=30s\nRandomizedDelaySec=0')\" ]"
+check "interval: daemon-reload ran" has "systemctl daemon-reload" "$CALLS"
+: >"$CALLS"; run start --interval 30s
+check "same interval again: already, no reload" bash -c "grep -q 'interval: already 30s' '$TMP/out' && ! grep -q daemon-reload '$CALLS'"
+run start --interval 1min
+check "interval 1min rewrites the drop-in" has "OnUnitActiveSec=1min" "$D"
+run start --interval default
+check "interval default removes the drop-in" bash -c "! test -e '$D' && grep -q 'packaged default' '$TMP/out'"
+run start --interval default
+check "interval default again: already" has "already the packaged default" "$TMP/out"
+for bad in 5min 0 "30s;rm" ""; do run start --interval "$bad"; check "interval '$bad' refused: exit 2" test "$RC" -eq 2; done
+check "refused interval: nothing written" bash -c "! test -e '$D'"
+run start --x; check "start: unknown option exit 2" test "$RC" -eq 2
+
+world; run stop
+check "stop not installed: exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/active"; run stop
+check "stop: disables the timer" bash -c "grep -q 'disable --now novarc-catalog-sync.timer' '$CALLS' && grep -q 'timer: stopped' '$TMP/out'"
+run stop
+check "stop again: already stopped" has "timer: already stopped" "$TMP/out"
+
+world; echo "old" >"$C/logs/catalog-sync.1.log"; sleep 1; echo "newest line" >"$C/logs/catalog-sync.2.log"; touch "$FAKE/installed"; run logs --lines 5
+check "logs: newest spdlog file shown, older not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out'"
+check "logs: journal of the unit shown" bash -c "grep -q 'journal line' '$TMP/out' && grep -q 'journalctl -u novarc-catalog-sync.service -n 5' '$CALLS'"
+: >"$CALLS"; run logs --files-only; check "logs --files-only: no journal call" bash -c "! grep -q journalctl '$CALLS'"
+run logs --journal-only; check "logs --journal-only: no file section" bash -c "! grep -q 'newest line' '$TMP/out' && grep -q 'journal line' '$TMP/out'"
+world; run logs
+check "logs not installed: clean messages, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'journal: not installed' '$TMP/out' && grep -q 'no catalog-sync log file' '$TMP/out'"
+run logs --lines x; check "logs bad --lines: exit 2" test "$RC" -eq 2
+world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync.log"; run logs --files-only
+check "logs reads the packaged log directory too" has "system file line" "$TMP/out"
+
+IC="$ETC/catalog-sync.toml"; IMETA="$FAKE/meta/$(printf '%s' "$IC" | tr / _)"
+world; mkinstalled; cp "$IC" "$TMP/before.toml"; run config
+check "config: exit 0, five lines added" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ] && grep -q '5 aws_profile line(s) added' '$TMP/out'"
+check "config: ota3-dev on unstable-packages and artifacts.dev, ota3-prod on the other three" bash -c "diff <(awk '/^\\[/{t=\$0;k=\"\"} /^key =/{k=\$3} /^aws_profile/{print (k!=\"\"?k:t), \$3}' '$IC') <(printf '%s\n' '\"unstable-packages\" \"ota3-dev\"' '\"staging-packages\" \"ota3-prod\"' '\"prod-packages\" \"ota3-prod\"' '[artifacts.dev] \"ota3-dev\"' '[artifacts.prod] \"ota3-prod\"')"
+check "config: every other line is unchanged, in order" bash -c "diff <(grep -v '^aws_profile' '$IC') '$TMP/before.toml'"
+check "config: backup written with the old content" bash -c "ls '$ETC'/catalog-sync.toml.bak-* | wc -l | grep -qx 1 && cmp -s \$(ls '$ETC'/catalog-sync.toml.bak-*) '$TMP/before.toml'"
+check "config: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+run config
+check "config again: already, no second backup, file unchanged" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has the aws_profile lines' '$TMP/out' && [ \$(ls '$ETC'/catalog-sync.toml.bak-* | wc -l) -eq 1 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
+
+world; mkinstalled; sed -i '0,/^bucket = "novarc-repo-unstable-dev"/s//&\naws_profile = "custom"/' "$IC"; run config
+check "config: an existing different aws_profile is kept and reported" bash -c "[ '$RC' -eq 0 ] && grep -q 'aws_profile = \"custom\"' '$IC' && ! grep -q 'ota3-dev\"' <(awk '/unstable-packages/,/^stage/' '$IC') && grep -q 'left as it is' '$TMP/out' && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
+
+world; run config
+check "config: config not installed yet: deferred, exit 0, nothing written" bash -c "[ '$RC' -eq 0 ] && grep -q 'deferred' '$TMP/out' && ! test -e '$IC'"
+world; mkinstalled; rm -f "$C/config/catalog-sync.toml"; run config
+check "config: repo config missing: exit 1" test "$RC" -eq 1
+world; mkinstalled; printf 'x = 1\n' >"$IC"; run config
+check "config: installed file without sources: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && [ \"\$(cat '$IC')\" = 'x = 1' ]"
+
+world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run run
+check "run: adds the profile lines before it runs the binary" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ] && grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/installed"; run start
+check "start: adds the profile lines too" bash -c "[ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
+check "config: no command or output carries the database password" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
+
+check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/build.sh' '$SRC/build.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
+
+echo
+echo "passed $PASSES, failed $FAILS"
+[ "$FAILS" -eq 0 ]

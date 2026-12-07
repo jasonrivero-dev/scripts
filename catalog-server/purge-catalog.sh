@@ -6,20 +6,21 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
+source "$SCRIPT_DIR/protected-lib.sh"
 
 DB_CONF="$SCRIPT_DIR/database.conf"
 REQ_CONF="$SCRIPT_DIR/prerequisites.conf"
 PURGE_PHRASE="purge catalog"
 POSTGRES_PHRASE="remove postgresql"
 SCRATCH_MARKER=".catalog-scratch-home"
-PURGE_SECRETS_DIR_REL="novhub-local-stack/.state/secrets/catalog"
 PURGE_SECRETS_NAME="DB.secrets"
+PURGE_ENV_NAME="catalog.env"
 PROTECTED_DATABASES=(swrdb_aggr postgres template0 template1)
 PROTECTED_ROLES=(postgres)
 
-DB_ROLE=""; DB_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""
+DB_ROLE=""; DB_NAME=""; DB_TEST_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; CONF_DIR=""; SERVICE_GROUP=""; FILE_MODE=""
 MANIFEST_FILE=""; AWSCLI_INSTALL_DIR=""; AWSCLI_BIN_DIR=""
-MANIFEST=""; SECRETS_PATH=""
+MANIFEST=""; PURGE_TMP=""
 R_NAME=(); R_METHOD=(); R_ARG=()
 CHECK_ONLY=0; ASSUME_YES=0; REMOVE_PG=0; SCRATCH_ARG=""
 EXTRA_TOOLS=()
@@ -34,9 +35,9 @@ Usage: $(basename "$0") [--check] [--yes] [--tool NAME ...] [--remove-postgresql
        $(basename "$0") -h | --help
 
 Returns this machine to "nothing installed" for the catalog, as far as it is safe. Only these are touched:
-  - the database DB_NAME and the role DB_ROLE of $(basename "$DB_CONF"), and nothing else in PostgreSQL
-  - the secrets file (SECRETS_FILE) and its directory when empty
-  - the value of ENV_KEY in the env file (set back to empty; the file stays)
+  - the databases DB_NAME and DB_TEST_NAME and the role DB_ROLE of $(basename "$DB_CONF"), and nothing else in PostgreSQL
+  - the secrets file CONF_DIR/DB.secrets
+  - the value of ENV_KEY in CONF_DIR/catalog.env (set back to empty; the file stays)
   - the tools listed in the install manifest, which install-prerequisites.sh writes for every tool it created
 Every run prints this plan first. A tool that was already installed is not in the manifest and is never removed.
 
@@ -48,8 +49,9 @@ Every run prints this plan first. A tool that was already installed is not in th
                         typed confirmation
   --scratch-home DIR    remove a directory created by install-prerequisites.sh --scratch-home (needs its marker file); nothing else
 
-Never touched: other databases and roles (swrdb_aggr, postgres, templates), the PostgreSQL cluster and its data, the
-rustup toolchain and ~/.cargo of the real home, ~/.aws, other .state/secrets entries, .state/s3-discovery, any file
+Never touched: the group and the directory CONF_DIR (the package and the service use them), catalog-sync.toml and other files
+there, other databases and roles (swrdb_aggr, postgres, templates), the PostgreSQL cluster and its data, the
+rustup toolchain and ~/.cargo of the real home, ~/.aws, .state/s3-discovery, any file
 outside the paths computed from the configuration, and any tool the manifest does not list.
 USAGE
 }
@@ -60,7 +62,7 @@ load_conf() {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
-    case "$key" in DB_ROLE|DB_NAME|DB_HOST|DB_PORT|SECRETS_FILE|ENV_FILE|ENV_KEY) printf -v "$key" '%s' "$val" ;; esac
+    case "$key" in DB_ROLE|DB_NAME|DB_TEST_NAME|DB_HOST|DB_PORT|SECRETS_FILE|ENV_FILE|ENV_KEY|CONF_DIR|SERVICE_GROUP|FILE_MODE) printf -v "$key" '%s' "$val" ;; esac
   done <"$DB_CONF"
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
@@ -71,19 +73,19 @@ load_conf() {
     esac
   done <"$REQ_CONF"
   local k
-  for k in DB_ROLE DB_NAME DB_HOST DB_PORT SECRETS_FILE ENV_KEY MANIFEST_FILE AWSCLI_INSTALL_DIR AWSCLI_BIN_DIR; do
+  for k in DB_ROLE DB_NAME DB_HOST DB_PORT SECRETS_FILE ENV_FILE ENV_KEY CONF_DIR SERVICE_GROUP FILE_MODE MANIFEST_FILE AWSCLI_INSTALL_DIR AWSCLI_BIN_DIR; do
     [ -n "${!k}" ] || { error "$k is missing from the configuration"; exit 1; }
   done
   [[ "$DB_ROLE" =~ ^[a-z_][a-z0-9_]*$ && "$DB_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_ROLE and DB_NAME must be plain lowercase identifiers"; exit 1; }
+  [ -z "$DB_TEST_NAME" ] || [[ "$DB_TEST_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_TEST_NAME must be a plain lowercase identifier"; exit 1; }
   MANIFEST="$REPO_ROOT/$MANIFEST_FILE"
-  SECRETS_PATH="$REPO_ROOT/$SECRETS_FILE"
-  ENV_FILE="${ENV_FILE/#\$HOME/$HOME}"
 }
 
 in_list() { local x="$1"; shift; local y; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
 
 refuse_protected_names() {
   in_list "$DB_NAME" "${PROTECTED_DATABASES[@]}" && { error "refusing: DB_NAME '$DB_NAME' is a protected database"; exit 1; }
+  [ -z "$DB_TEST_NAME" ] || ! in_list "$DB_TEST_NAME" "${PROTECTED_DATABASES[@]}" || { error "refusing: DB_TEST_NAME '$DB_TEST_NAME' is a protected database"; exit 1; }
   in_list "$DB_ROLE" "${PROTECTED_ROLES[@]}" && { error "refusing: DB_ROLE '$DB_ROLE' is a protected role"; exit 1; }
   [[ "$DB_ROLE" == pg_* ]] && { error "refusing: DB_ROLE '$DB_ROLE' is a built-in role"; exit 1; }
   return 0
@@ -109,25 +111,26 @@ probe_pg_object() { # sql returning 1 when the object exists
   out="$(pg_admin -tAc "$1" 2>/dev/null)" || { echo unknown; return; }
   [ "$out" = 1 ] && echo present || echo absent
 }
-probe_database() { probe_pg_object "SELECT 1 FROM pg_database WHERE datname='$DB_NAME'"; }
+probe_database() { probe_pg_object "SELECT 1 FROM pg_database WHERE datname='${1:-$DB_NAME}'"; }
 probe_role() { probe_pg_object "SELECT 1 FROM pg_roles WHERE rolname='$DB_ROLE'"; }
 
-secrets_guard() { # 0 when the secrets path is exactly the expected regular file location
-  local dir="$REPO_ROOT/$PURGE_SECRETS_DIR_REL"
-  [ "$(readlink -m "$SECRETS_PATH")" = "$dir/$PURGE_SECRETS_NAME" ] || return 1
-  [ ! -L "$SECRETS_PATH" ] && [ ! -L "$dir" ]
+path_guard() { # path name: 0 when the path is exactly CONF_DIR/name, a regular file, with no symbolic link on the way
+  [ "$(readlink -m "$1")" = "$CONF_DIR/$2" ] || return 1
+  [ ! -L "$1" ] && [ ! -L "$CONF_DIR" ]
 }
+secrets_guard() { path_guard "$SECRETS_FILE" "$PURGE_SECRETS_NAME"; }
+env_guard() { path_guard "$ENV_FILE" "$PURGE_ENV_NAME" && prv_test -f "$ENV_FILE"; }
+
 probe_secrets() {
-  [ -e "$SECRETS_PATH" ] || [ -L "$SECRETS_PATH" ] || { echo absent; return; }
+  prv_test -e "$SECRETS_FILE" || { echo absent; return; }
   secrets_guard && echo present || echo kept
 }
 
-env_guard() { [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ] && [ ! -L "$ENV_FILE" ]; }
 probe_env() {
   local line val=""
-  [ -n "$ENV_FILE" ] && { [ -e "$ENV_FILE" ] || [ -L "$ENV_FILE" ]; } || { echo absent; return; }
+  prv_test -e "$ENV_FILE" || { echo absent; return; }
   env_guard || { echo kept; return; }
-  while IFS= read -r line || [ -n "$line" ]; do case "$line" in "$ENV_KEY="*) val="${line#*=}" ;; esac; done <"$ENV_FILE"
+  while IFS= read -r line || [ -n "$line" ]; do case "$line" in "$ENV_KEY="*) val="${line#*=}" ;; esac; done < <(prv_read "$ENV_FILE")
   [ -n "$val" ] && echo present || echo absent
 }
 
@@ -168,9 +171,11 @@ tool_row() { # name -> "kind<TAB>value" for a cargo or rustup-component REQ, or 
 build_plan() {
   local kind value state row t stale=0
   ITEMS+=("database|$DB_NAME|$(probe_database)")
+  [ -z "$DB_TEST_NAME" ] || ITEMS+=("database|$DB_TEST_NAME|$(probe_database "$DB_TEST_NAME")")
   ITEMS+=("role|$DB_ROLE|$(probe_role)")
-  ITEMS+=("secrets|$SECRETS_PATH|$(probe_secrets)")
-  ITEMS+=("env-url|${ENV_FILE:-none}|$(probe_env)")
+  ITEMS+=("secrets|$SECRETS_FILE|$(probe_secrets)")
+  ITEMS+=("env-url|$ENV_FILE|$(probe_env)")
+  ITEMS+=("group-dir|$SERVICE_GROUP $CONF_DIR|kept")
   local rows; rows="$(manifest_rows)"
   for t in ${EXTRA_TOOLS[@]+"${EXTRA_TOOLS[@]}"}; do
     row="$(tool_row "$t")"
@@ -208,22 +213,23 @@ confirm() { # phrase
   [ "$answer" = "$1" ]
 }
 
-remove_database() { pg_admin -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" >/dev/null && log "database $DB_NAME: removed"; }
+remove_database() { pg_admin -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null && log "database $1: removed"; }
 remove_role() { pg_admin -c "DROP ROLE IF EXISTS $DB_ROLE" >/dev/null && log "role $DB_ROLE: removed"; }
 remove_secrets() {
-  secrets_guard || { warn "secrets file left in place: not the expected regular file"; return 0; }
-  rm -f "$SECRETS_PATH" && rmdir "$(dirname "$SECRETS_PATH")" 2>/dev/null
-  log "secrets file: removed"; return 0
+  secrets_guard || { warn "secrets file left in place: not the expected regular file in $CONF_DIR"; return 0; }
+  prv rm -f "$SECRETS_FILE" && log "secrets file: removed"
 }
 remove_env() {
-  local tmp line
-  env_guard || { warn "env file left in place: not a regular file"; return 0; }
-  tmp="$(umask 077; mktemp "$ENV_FILE.XXXXXX")" || return 1
+  local line
+  env_guard || { warn "env file left in place: not the expected regular file in $CONF_DIR"; return 0; }
+  PURGE_TMP="$(umask 077; mktemp)" || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in "$ENV_KEY="*) printf '%s=\n' "$ENV_KEY" ;; *) printf '%s\n' "$line" ;; esac
-  done <"$ENV_FILE" >"$tmp"
-  chmod "$(stat -c '%a' "$ENV_FILE")" "$tmp" && mv -f "$tmp" "$ENV_FILE" || { rm -f "$tmp"; return 1; }
-  log "env file: $ENV_KEY set back to empty"
+  done < <(prv_read "$ENV_FILE") >"$PURGE_TMP"
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PURGE_TMP" "$ENV_FILE"; local rc=$?
+  rm -f "$PURGE_TMP"; PURGE_TMP=""
+  [ "$rc" -eq 0 ] && log "env file: $ENV_KEY set back to empty"
+  return $rc
 }
 remove_apt() {
   local pkg="$1" planned name
@@ -304,6 +310,7 @@ main() {
   export PATH="$HOME/.cargo/bin:$PATH"
   build_plan
   print_plan
+  trap 'rm -f "$PURGE_TMP"' EXIT
   local todo unknown
   todo="$(count_state present)"; unknown="$(count_state unknown)"
   if [ "$CHECK_ONLY" -eq 1 ]; then
@@ -321,11 +328,11 @@ main() {
     kind="$(item_field "$it" 0)"; value="$(item_field "$it" 1)"; state="$(item_field "$it" 2)"
     [ "$state" = present ] || continue
     case "$kind" in
-      database) remove_database || rc=1 ;;
+      database) remove_database "$value" || rc=1 ;;
       role) remove_role || rc=1 ;;
       secrets) remove_secrets || rc=1 ;;
       env-url) remove_env || rc=1 ;;
-      manifest) ;;
+      manifest|group-dir) ;;
       *) remove_row "$kind" "$value" || rc=1 ;;
     esac
   done
