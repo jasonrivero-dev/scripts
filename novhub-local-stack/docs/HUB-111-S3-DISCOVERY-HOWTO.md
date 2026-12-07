@@ -21,7 +21,8 @@ coordinator unchanged.
 | 6 | Download and show objects (JSON, gzip) | `./s3-discover.sh get ...` |
 | 7 | Describe and sample the three DynamoDB tables | `./s3-discover.sh dynamo` |
 | 8 | Read the bundle entries of a saved Packages index | `./s3-discover.sh bundles ...` |
-| 9 | Record results | this document |
+| 9 | Check the catalog sources: artifacts against the apt index | `./s3-discover.sh catalog-check` |
+| 10 | Record results | this document |
 
 ## Before you start
 
@@ -317,7 +318,35 @@ path printed by `get`.
 **Expected:** for each version of the bundle, a line `<name> <version>: N depends`, then one line
 per component as `name (= version)`. `no package named ...` (exit 3) means that index has no such bundle.
 
-## Step 9 - Results log
+## Step 9 - Catalog sources check
+
+One run per profile checks the artifacts bucket against the apt `Packages` index. The profiles, buckets and
+repository prefixes are the `CATALOG_CHECK` lines of `s3-discovery.conf`. It only lists and gets objects.
+
+```bash
+cd ~/dev/scripts/novhub-local-stack
+./s3-discover.sh catalog-check --only ota3-dev
+./s3-discover.sh catalog-check --only ota3-prod
+```
+
+**Expected:** a report in six blocks, also saved as `.state/s3-discovery/catalog-check/<profile>/report.txt`:
+1. Layout, readability and totals: `readable; N objects, B bytes` per bucket and per top-level folder.
+2. Index entries: the `Packages` key, ETag, last-modified and the number of `novarc-bundle-*` entries.
+3. Coverage: entries with `bundle.toml`, bundle-status and sbom; artifact versions with no index entry.
+4. Arrival: per artifact type, how many have a LastModified before or after the `.deb`, plus sample rows.
+5. Parse and mapping checks: objects that fail to parse, bundle-status values, name mapping exceptions, version differences.
+6. The `-rc-N` version form, where it appears.
+
+The first run reads every object; a second run reuses saved objects whose ETag is unchanged.
+
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `NOT READABLE: ...` for a bucket | profile has no read access, is not logged in, or the bucket does not exist | run `aws sso login --sso-session novarc`; if it persists, paste the line |
+| `TRUNCATED at --max-keys` | the bucket has more keys than `CATALOG_MAX_KEYS`; counts are lower bounds | raise `CATALOG_MAX_KEYS` in `s3-discovery.conf` and run again |
+| `index ...: NOT FOUND in the listing` | the `Packages` key is not under that prefix | check `CATALOG_INDEX_PATH` and the prefixes |
+| `skipped: N bytes over the limit` | an object is larger than its `CATALOG_*_MAX_BYTES` | raise the limit and run again |
+
+## Step 10 - Results log
 
 Fill one line per step when you run it.
 
@@ -331,6 +360,7 @@ Fill one line per step when you run it.
 | 6 |  |  |  |
 | 7 |  |  |  |
 | 8 |  |  |  |
+| 9 |  |  |  |
 
 ## Not decided here
 
@@ -339,12 +369,13 @@ DynamoDB. Release notes and SBOM are not covered.
 
 ## Tests of the scripts
 
-Both scripts are tested with a fake `aws` and a temporary home directory, never real AWS and
+The scripts are tested with a fake `aws` and a temporary home directory, never real AWS and
 never the real `~/.aws`:
 
 ```bash
 bash tests/aws-profiles-setup.test.sh
 bash tests/s3-discover.test.sh
+bash tests/s3-catalog-check.test.sh
 ```
 
-**Expected:** the last line of each is `passed=N failed=0`.
+**Expected:** the last line of each is `passed=N failed=0` (the catalog check prints `N passed, 0 failed`).

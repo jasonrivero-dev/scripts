@@ -24,6 +24,7 @@ Usage: $(basename "$0") accounts   [--only a,b]
        $(basename "$0") list       --profile P --bucket B --prefix X [--prefix Y ...] [--depth N] [--max N] [--name-contains S] [--delimiter]
        $(basename "$0") get        --profile P --bucket B --key K [--key K2 ...] [--max-bytes N]
        $(basename "$0") bundles    --file <saved Packages file> [--name novarc-bundle-X]
+       $(basename "$0") catalog-check [--only a,b]
        $(basename "$0") dynamo     [--profile P]
        $(basename "$0") -h | --help
 
@@ -57,6 +58,13 @@ named robots from $(basename "$DISCOVERY_CONF"). No bucket name is hardcoded.
              1 MB; pass a larger --max-bytes to override). A gzip file is also saved decompressed
              (same name without .gz, or <file>.txt), cut at 20 times --max-bytes. Prints the size and the
              first GET_SCREEN_LINES (40) lines to the screen; binary content is not shown.
+  catalog-check  per CATALOG_CHECK line of s3-discovery.conf (profile, artifacts bucket, repository bucket,
+             repository prefixes): lists both buckets completely (object count and bytes, per top-level
+             folder), reads the Packages indexes, and checks every bundle.toml, bundle-status and sbom
+             object: which exist per index entry, LastModified against the .deb, parse failures, the
+             name mapping (add CATALOG_NAME_PREFIX, replace _ with -) and the -rc-N version form.
+             Objects are saved under .state/s3-discovery/catalog-check/<profile>/ and reused when the
+             ETag is unchanged; the report is saved there as report.txt. Read-only against AWS.
   bundles    no AWS call. Reads a Packages index saved by get and lists every novarc-bundle-*
              package: name, number of versions and the versions (natural sort), then totals.
              With --name it prints each version of that bundle with its Depends entries, one per line.
@@ -75,6 +83,7 @@ DATA_BUCKET_PREFIXES=""; ARTIFACT_BUCKET_NAMES=""; KEYWORDS=""; FOLDER_KEYWORDS=
 MAX_PREFIXES=""; MAX_OBJECTS=""; NAMED_ROBOTS=""; DYNAMO_PROFILE=""; DYNAMO_TABLES=""; DYNAMO_MAX_ITEMS=""; SCAN_MAX_KEYS=""; GET_MAX_BYTES=""; GET_SCREEN_LINES=""
 P_NAME=(); P_ACCT=()
 
+CATALOG_CHECKS=()
 load_settings() {
   local line key val name acct rest
   [ -f "$PROFILES_CONF" ] || { error "missing $PROFILES_CONF"; exit 1; }
@@ -86,6 +95,8 @@ load_settings() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
+      CATALOG_CHECK) CATALOG_CHECKS+=("$val") ;;
+      CATALOG_INDEX_PATH|CATALOG_BUNDLE_PREFIX|CATALOG_NAME_PREFIX|CATALOG_STATUS_FOLDER|CATALOG_MAX_KEYS|CATALOG_INDEX_MAX_BYTES|CATALOG_TOML_MAX_BYTES|CATALOG_SBOM_MAX_BYTES|CATALOG_SAMPLE|CATALOG_WORKERS) printf -v "$key" '%s' "$val" ;;
       DATA_BUCKET_PREFIXES|ARTIFACT_BUCKET_NAMES|KEYWORDS|FOLDER_KEYWORDS|HEALTH_FOLDER|MAX_PREFIXES|MAX_OBJECTS|NAMED_ROBOTS|DYNAMO_PROFILE|DYNAMO_TABLES|DYNAMO_MAX_ITEMS|SCAN_MAX_KEYS|GET_MAX_BYTES|GET_SCREEN_LINES) printf -v "$key" '%s' "$val" ;;
       *) error "unknown key in $DISCOVERY_CONF: $key"; exit 1 ;;
     esac
@@ -417,6 +428,30 @@ cmd_bundles() { # file name
   python3 -I -c "$BUNDLES_PY" "$file" "$name" || { FAILED=1; return 1; }
 }
 
+cmd_catalog_check() { # only-list
+  local only="$1" line profile artifacts repo prefixes k rc=0 ran=0
+  for k in CATALOG_INDEX_PATH CATALOG_BUNDLE_PREFIX CATALOG_NAME_PREFIX CATALOG_STATUS_FOLDER CATALOG_MAX_KEYS CATALOG_INDEX_MAX_BYTES CATALOG_TOML_MAX_BYTES CATALOG_SBOM_MAX_BYTES CATALOG_SAMPLE CATALOG_WORKERS; do
+    [ -n "${!k:-}" ] || { error "$DISCOVERY_CONF is missing $k"; FAILED=1; return 1; }
+  done
+  [[ "$CATALOG_MAX_KEYS" =~ ^[1-9][0-9]*$ && "$CATALOG_INDEX_MAX_BYTES" =~ ^[1-9][0-9]*$ && "$CATALOG_TOML_MAX_BYTES" =~ ^[1-9][0-9]*$ && "$CATALOG_SBOM_MAX_BYTES" =~ ^[1-9][0-9]*$ && "$CATALOG_SAMPLE" =~ ^[1-9][0-9]*$ && "$CATALOG_WORKERS" =~ ^[1-9][0-9]*$ ]] || { error "CATALOG_* limits must be positive numbers"; FAILED=1; return 1; }
+  [ "${#CATALOG_CHECKS[@]}" -gt 0 ] || { error "$DISCOVERY_CONF has no CATALOG_CHECK line"; FAILED=1; return 1; }
+  state_dir
+  for line in "${CATALOG_CHECKS[@]}"; do
+    IFS='|' read -r profile artifacts repo prefixes <<<"$line"
+    profile_selected "$profile" "$only" || continue
+    ran=1
+    python3 -I "$SCRIPT_DIR/s3-catalog-check.py" --profile "$profile" --artifacts-bucket "$artifacts" --repo-bucket "$repo" \
+      --repo-prefixes "$prefixes" --index-path "$CATALOG_INDEX_PATH" --bundle-prefix "$CATALOG_BUNDLE_PREFIX" \
+      --name-prefix "$CATALOG_NAME_PREFIX" --status-folder "$CATALOG_STATUS_FOLDER" --max-keys "$CATALOG_MAX_KEYS" \
+      --index-max-bytes "$CATALOG_INDEX_MAX_BYTES" --toml-max-bytes "$CATALOG_TOML_MAX_BYTES" \
+      --sbom-max-bytes "$CATALOG_SBOM_MAX_BYTES" --sample "$CATALOG_SAMPLE" --workers "$CATALOG_WORKERS" \
+      --out-dir "$STATE_SUBDIR/catalog-check/$profile" || rc=1
+  done
+  [ "$ran" -eq 1 ] || { error "no CATALOG_CHECK line matches --only"; FAILED=1; return 1; }
+  [ "$rc" -eq 0 ] || FAILED=1
+  return "$rc"
+}
+
 check_name_arg() { [[ "$1" != *[[:cntrl:]]* ]] || { error "bad --name-contains"; exit 2; }; }
 
 main() {
@@ -476,6 +511,7 @@ main() {
       [ -n "$file" ] || { error "bundles needs --file"; exit 2; }
       [[ "$bundle_name" =~ ^[a-z0-9][a-z0-9.+-]*$ || -z "$bundle_name" ]] || { error "bad --name"; exit 2; }
       cmd_bundles "$file" "$bundle_name" || rc=1 ;;
+    catalog-check) cmd_catalog_check "$only" || rc=1 ;;
     dynamo) cmd_dynamo "${profile:-$DYNAMO_PROFILE}" ;;
     *) error "unknown subcommand: $sub"; usage >&2; exit 2 ;;
   esac

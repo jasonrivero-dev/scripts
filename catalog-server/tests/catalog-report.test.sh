@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Tests catalog-report.sh with a fake psql on a private PATH. Never touches a real database.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$HERE/.."
+FAILS=0; PASSES=0
+check() { local d="$1"; shift; if "$@"; then PASSES=$((PASSES + 1)); echo "PASS $d"; else FAILS=$((FAILS + 1)); echo "FAIL $d"; fi; }
+has() { grep -qF -- "$1" "$2"; }
+hasnt() { ! grep -qF -- "$1" "$2"; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+BIN="$TMP/bin"; FAKE="$TMP/fake"; export BIN FAKE HOME="$TMP/home"
+R="$TMP/repo"
+mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
+export TMPDIR="$TMP/mk"
+cp "$SRC/../lib/dev-log-lib" "$R/lib/"
+cp "$SRC/catalog-report.sh" "$SRC/database.conf" "$SRC/report.conf" "$R/catalog-server/"
+S="$R/catalog-server/catalog-report.sh"
+for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp chmod mv stat basename ls tail; do
+  ln -s "$(command -v "$t")" "$BIN/$t"
+done
+cat >"$BIN/psql" <<'X'
+#!/bin/bash
+echo "psql $*" >"$FAKE/args.log"
+echo "PGOPTIONS=${PGOPTIONS-}" >>"$FAKE/args.log"
+cp "$PGPASSFILE" "$FAKE/pgpass.seen" 2>/dev/null; echo "$PGPASSFILE" >"$FAKE/pgpass.path"
+stat -c '%a' "$PGPASSFILE" >"$FAKE/pgpass.mode"
+cat >"$FAKE/sql.in"
+[ -f "$FAKE/psql_fail" ] && { echo "psql: connection refused" >&2; exit 2; }
+echo "== fake report output"
+X
+chmod +x "$BIN/psql"
+export PATH="$BIN"
+SECDIR="$R/novhub-local-stack/.state/secrets/catalog"
+SECRETS="$SECDIR/DB.secrets"
+PW="s3cr3t-Pw_0123456789"
+world() { rm -rf "$FAKE"/* "$R/novhub-local-stack"; mkdir -p "$SECDIR"; printf 'OTHER=1\nCATALOG_DB_PASSWORD=%s\n' "$PW" >"$SECRETS"; cp "$SRC/report.conf" "$R/catalog-server/report.conf"; }
+run() { bash "$S" "$@" >"$TMP/out" 2>&1; RC=$?; }
+
+check "help exits 0 and lists --limit" bash -c "bash '$S' --help | grep -q -- '--limit' && bash '$S' -h >/dev/null"
+run --bogus; check "unknown option: exit 2" test "$RC" -eq 2
+
+world; run
+check "default run: exit 0" test "$RC" -eq 0
+check "default run: prints the psql output" has "fake report output" "$TMP/out"
+SQL="$FAKE/sql.in"
+for n in "1. Row counts per table" "2. Versions per source key and stage" "3. Bundles" "4. Pairs seen in more than one source" "5. artifact_state per kind and outcome" "6. Components" "7. Last sync runs"; do
+  check "SQL has section: $n" has "== $n" "$SQL"
+done
+check "SQL opens a READ ONLY transaction" has "BEGIN READ ONLY;" "$SQL"
+check "SQL ends with ROLLBACK" bash -c "grep -v '^$' '$SQL' | tail -1 | grep -qx 'ROLLBACK;'"
+check "session is read-only through PGOPTIONS" has "PGOPTIONS=-c default_transaction_read_only=on" "$FAKE/args.log"
+check "every statement is SELECT, WITH, BEGIN or ROLLBACK" bash -c "
+  grep -v '^[\\\\]' '$SQL' | awk 'BEGIN{RS=\";\"} {gsub(/^[ \t\n]+/,\"\"); if (\$0 != \"\") { split(\$0,w,/[ \t\n(]/); print toupper(w[1]) }}' | sort -u > '$TMP/verbs'
+  cat '$TMP/verbs'; ! grep -vxE 'SELECT|WITH|BEGIN|ROLLBACK' '$TMP/verbs'"
+check "SQL has no write or DDL word" bash -c "! grep -v '^[\\\\]' '$SQL' | grep -iwE 'insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|vacuum|comment'"
+check "SQL only reads the catalog tables" bash -c "grep -ioE '(from|join) +[a-z_]+' '$SQL' | awk '{print tolower(\$2)}' | sort -u | grep -vxE 'bundle|bundle_version|bundle_version_repository|bundle_component|release_note|sbom|artifact_state|source_state|sync_run|parsed|newest|s'; test \$? -eq 1"
+check "limit comes from report.conf (20)" has "LIMIT 20;" "$SQL"
+check "ordering rule: final above its rc via Infinity" has "COALESCE(m[4]::numeric, 'Infinity'::numeric) DESC" "$SQL"
+check "ordering rule: integers, not text" has "m[1]::numeric DESC, m[2]::numeric DESC, m[3]::numeric DESC" "$SQL"
+check "password is not in the SQL" hasnt "$PW" "$SQL"
+check "password is not on the psql command line" hasnt "$PW" "$FAKE/args.log"
+check "password is not in the output" hasnt "$PW" "$TMP/out"
+check "login uses the pgpass file with host:port:db:role:password" has "127.0.0.1:5432:catalog:catalog:$PW" "$FAKE/pgpass.seen"
+check "pgpass file is 0600" has "600" "$FAKE/pgpass.mode"
+check "pgpass file is removed afterwards" bash -c "! test -e \"\$(cat '$FAKE/pgpass.path')\""
+check "connects with the configured host, port, role, database" bash -c "grep -q -- '-h 127.0.0.1 -p 5432 -U catalog -d catalog' '$FAKE/args.log'"
+
+world; run --limit 5
+check "--limit 5 reaches the SQL" bash -c "grep -c 'LIMIT 5;' '$SQL' | grep -qx 3"
+check "--limit 5: no LIMIT 20 left" hasnt "LIMIT 20;" "$SQL"
+world; sed -i 's/^REPORT_LIMIT=.*/REPORT_LIMIT=7/' "$R/catalog-server/report.conf"; run
+check "default limit follows report.conf" has "LIMIT 7;" "$SQL"
+for bad in abc -1 "1;DROP TABLE bundle" "" 1.5; do
+  world; run --limit "$bad"
+  check "--limit '$bad' refused: exit 2" test "$RC" -eq 2
+  check "--limit '$bad' refused: psql never called" bash -c "! test -e '$FAKE/args.log'"
+done
+world; run --limit; check "--limit without a value: exit 2" test "$RC" -eq 2
+
+world; rm -f "$SECRETS"; run
+check "no secrets file: exit 1" test "$RC" -eq 1
+check "no secrets file: says to run setup-database.sh" has "setup-database.sh" "$TMP/out"
+check "no secrets file: psql never called" bash -c "! test -e '$FAKE/args.log'"
+world; printf 'OTHER=1\n' >"$SECRETS"; run
+check "no password key: exit 1, psql never called" bash -c "[ '$RC' -eq 1 ] && ! test -e '$FAKE/args.log'"
+world; touch "$FAKE/psql_fail"; run
+check "psql failure: exit 1" test "$RC" -eq 1
+check "psql failure: message names the next step" has "setup-database.sh --check" "$TMP/out"
+check "psql failure: password still not printed" hasnt "$PW" "$TMP/out"
+check "psql failure: pgpass file removed" bash -c "! test -e \"\$(cat '$FAKE/pgpass.path')\""
+world; rm -f "$BIN/psql.keep"; mv "$BIN/psql" "$BIN/psql.keep"; run; mv "$BIN/psql.keep" "$BIN/psql"
+check "psql missing: exit 1 with install hint" bash -c "[ '$RC' -eq 1 ] && grep -q install-prerequisites '$TMP/out'"
+
+echo
+echo "passed $PASSES, failed $FAILS"
+[ "$FAILS" -eq 0 ]
