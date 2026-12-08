@@ -41,22 +41,22 @@ world() { rm -rf "${FAKE:?}"/*; touch "$FAKE/sudo_ok"; : >"$CALLS"; }
 run -h; check "help exits 0 and names purge as never called" bash -c "[ '$RC' -eq 0 ] && grep -q 'purge-catalog.sh is never called' '$TMP/out'"
 run --bogus; check "unknown option: exit 2" test "$RC" -eq 2
 run --list
-check "list: 15 phases with needs and commands" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -cE '^[0-9]+ ' '$TMP/out') -eq 15 ] && grep -q 'prerequisites .*sudo .*install-prerequisites.sh' '$TMP/out' && grep -q 'aws .*browser' '$TMP/out'"
+check "list: 16 phases with needs and commands" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -cE '^[0-9]+ ' '$TMP/out') -eq 16 ] && grep -q 'prerequisites .*sudo .*install-prerequisites.sh' '$TMP/out' && grep -q 'aws .*browser' '$TMP/out'"
 check "list: no phase calls purge" bash -c "! grep -q purge '$TMP/out'"
 
 world; run
 check "full run: exit 0" test "$RC" -eq 0
-check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |build.sh access|build.sh migrate|build.sh build|build.sh test --stage fmt --stage lint --stage unit|build.sh test --stage integration|build.sh test --stage audit|build.sh build --deb|build.sh install|build.sh aws|build.sh config|build.sh run|build.sh status|catalog-report.sh |' ]"
+check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |build.sh access|build.sh migrate|build.sh build|build.sh test --stage fmt --stage lint --stage unit|build.sh test --stage integration|build.sh test --stage audit|build.sh build --deb|build.sh install|build.sh aws|build.sh config|build.sh run|build.sh trigger|build.sh status|catalog-report.sh |' ]"
 check "full run: purge never called" bash -c "! grep -q purge '$CALLS'"
-check "full run: summary lists every phase ok" bash -c "[ \$(grep -cE '^[a-z-]+ +ok \\(' '$TMP/out') -eq 15 ]"
+check "full run: summary lists every phase ok" bash -c "[ \$(grep -cE '^[a-z-]+ +ok \\(' '$TMP/out') -eq 16 ]"
 check "full run: says all finished" has "all selected phases finished" "$TMP/out"
-check "full run: sudo checked for the 5 sudo phases only" bash -c "[ \$(grep -c '^sudo -n' '$FAKE/sudo.log') -eq 6 ]"
+check "full run: sudo checked for the 5 sudo phases only" bash -c "[ \$(grep -c '^sudo -n' '$FAKE/sudo.log') -eq 7 ]"
 run
 check "second full run: exit 0 again (every phase is its own idempotent command)" test "$RC" -eq 0
 
 world; touch "$FAKE/fail_build_build"; run
 check "failure: exit 1" test "$RC" -eq 1
-check "failure: names the failing phase and position" has "FAILED at phase build (5/15): build.sh build" "$TMP/out"
+check "failure: names the failing phase and position" has "FAILED at phase build (5/16): build.sh build" "$TMP/out"
 check "failure: tells how to continue" has "--from build" "$TMP/out"
 check "failure: later phases never run" bash -c "! grep -qE '^build.sh (test|install|aws|run|status)|^catalog-report' '$CALLS' && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 5 ]"
 check "failure: the stub's own message is shown" has "stub failure in build_build" "$TMP/out"
@@ -66,7 +66,7 @@ check "after fixing: --from build continues, earlier phases skipped" bash -c "[ 
 world; touch "$FAKE/fail_setup-database"; run
 check "failure in the second phase: first ok, none after" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 2 ]" 
 world; touch "$FAKE/fail_install-prerequisites"; run
-check "failure in the first phase: exit 1, one call" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 1 ] && grep -q 'FAILED at phase prerequisites (1/15)' '$TMP/out'"
+check "failure in the first phase: exit 1, one call" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 1 ] && grep -q 'FAILED at phase prerequisites (1/16)' '$TMP/out'"
 
 world; run --from migrate
 check "--from migrate: first three skipped" bash -c "[ '$RC' -eq 0 ] && ! grep -qE '^(install-prerequisites|setup-database|build.sh access)' '$CALLS' && head -1 '$CALLS' | grep -q 'build.sh migrate'"

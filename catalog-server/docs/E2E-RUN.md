@@ -31,7 +31,7 @@ Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integr
    - Phase 2 with a role `catalog` from an earlier run: it reuses the password of the earlier secrets file when that still logs in, otherwise it resets the role password and says `reset automatically`. Nothing to do by hand; the password is never printed.
    - Expected: every phase `ok` in the result table, exit code 0.
 
-4. If a phase fails, the script prints `FAILED at phase X (n/15)` and `continue with: e2e.sh --from X`. Fix the cause, then run:
+4. If a phase fails, the script prints `FAILED at phase X (n/16)` and `continue with: e2e.sh --from X`. Fix the cause, then run:
 
    ```bash
    ./e2e.sh --from X
@@ -49,7 +49,7 @@ Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integr
    ./catalog-report.sh
    ```
 
-   Dev interval: `./build.sh start --interval 30s`. Default interval: `./build.sh start --interval default`.
+   Dev interval: `./build.sh start --interval 30s`. Default interval: `./build.sh start --interval default`. `start` and `stop` only start and stop the units; the package enables the timer at install, and `status` and `start` warn when it is disabled (reinstall the package).
 
 6. Check the daily log file and the `extends rate` lines (feature HUB-130). Migration `0002` ran in phase 4, and `manifest_stored` is not set until a forced run, so the first sync logs `0 of 0` for every stage. Run a forced sync once:
 
@@ -92,16 +92,52 @@ Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integr
 | 11 | aws (device-code login as `novarc`) | browser |
 | 12 | config (adds the `aws_profile` lines to `/etc/novarc/catalog/catalog-sync.toml`, backup first) | sudo |
 | 13 | run (first real sync) | sudo |
-| 14 | status | |
-| 15 | report | |
+| 14 | trigger (one run through the systemd unit) | sudo |
+| 15 | status | |
+| 16 | report | |
+
+7. Test the service under systemd.
+
+   One run through the unit (checks the unit file, the service user and the sandbox, which `run` does not):
+
+   ```bash
+   ./build.sh trigger
+   ```
+
+   - Expected: `trigger: service result success (exit 0)` and that run's journal lines; exit code 0. On a failure: `service FAILED (result ..., exit N)` with the journal lines and exit code 1.
+
+   Restart after a change (runs the service again, then starts the timer):
+
+   ```bash
+   ./build.sh restart
+   ```
+
+   - Expected: `service: restarted`, `timer: active`, exit code 0. With a dev interval: `./build.sh restart --interval 30s`.
+
+   Stop everything:
+
+   ```bash
+   ./build.sh stop
+   ```
+
+   - Expected: `service: stopped` or `already stopped`, then `timer: stopped` or `already stopped`.
+
+   Look at the timer:
+
+   ```bash
+   ./build.sh status
+   ```
+
+   - Expected: `timer: enabled, active; next: ...; last: ...` and `timer: interval <value> (packaged default)` or `(development override active ...)`.
 
 ## Known cases
 
 | Output | Cause | Action |
 |--------|-------|--------|
 | `audit` phase FAIL | `cargo audit --deny warnings` found an advisory that is not in `audit-accepted.txt`. | Send the output to the owner. Each advisory is the owner's decision; accepted ones go in `audit-accepted.txt` with a review-by date. |
+| `timer: disabled; the package enables it at install, reinstall the package to fix` | The package enables the timer only at a fresh install; `build.sh` never enables or disables. | Reinstall the package so its postinst enables the timer. `build.sh install` reinstalls only when the built binary differs from the installed one. |
 | `member, new login needed` in the access phase | Group membership applies after a new login. | Files in `/etc/novarc/catalog` are read through sudo until then. |
-| `not installed: ...` in phase 13 | The package did not install the user `novarc`, the binary or the config. | The message names what is missing. |
+| `not installed: ...` in phase 13 or 14 | The package did not install the user `novarc`, the binary or the config. | The message names what is missing. |
 
 ## Requirements outside the scripts
 

@@ -130,12 +130,27 @@ fake systemctl <<'X'
 echo "systemctl $*" >>"$FAKE/calls.log"
 case "$1" in
   list-unit-files) [ -f "$FAKE/installed" ] && echo "$2 enabled" ;;
-  show) case "$4" in ActiveState) cat "$FAKE/state" 2>/dev/null || echo inactive ;; Result) cat "$FAKE/result" 2>/dev/null || echo success ;; esac ;;
-  is-active) [ -f "$FAKE/active" ] && { echo active; exit 0; }; echo inactive; exit 3 ;;
-  is-enabled) [ -f "$FAKE/active" ] && { echo enabled; exit 0; }; echo disabled; exit 1 ;;
+  show) case "$*" in
+          *InvocationID*) echo "InvocationID=$(cat "$FAKE/invocation" 2>/dev/null || echo abc123)"; echo "Result=$(cat "$FAKE/result" 2>/dev/null || echo success)"; echo "ExecMainStatus=$(cat "$FAKE/exitcode" 2>/dev/null || echo 0)" ;;
+          *) case "$4" in
+               ActiveState) cat "$FAKE/state" 2>/dev/null || echo inactive ;;
+               Result) cat "$FAKE/result" 2>/dev/null || echo success ;;
+               NeedDaemonReload) [ -f "$FAKE/needreload" ] && echo yes || echo no ;;
+               LastTriggerUSec) cat "$FAKE/lasttrigger" 2>/dev/null ;;
+               TimersMonotonic) echo "{ OnBootUSec=2min ; next_elapse=1min }{ OnUnitActiveUSec=$(cat "$FAKE/interval" 2>/dev/null || echo 1h) ; next_elapse=1h }" ;;
+             esac ;;
+        esac ;;
+  is-active) case "$*" in *.service*) [ -f "$FAKE/svc_active" ] && { echo active; exit 0; } ;; *) [ -f "$FAKE/active" ] && { echo active; exit 0; } ;; esac; echo inactive; exit 3 ;;
+  is-enabled) [ -f "$FAKE/disabled" ] && { echo disabled; exit 1; }; echo enabled; exit 0 ;;
   list-timers) echo "Mon 2026-12-07 23:00:00 UTC 5min left" ;;
-  enable) touch "$FAKE/active" ;;
-  disable) rm -f "$FAKE/active" ;;
+  daemon-reload) rm -f "$FAKE/needreload"; [ -f "$FAKE/fail_reload" ] && exit 1 ;;
+  reset-failed) rm -f "$FAKE/state" ;;
+  start) case "$2" in
+           *.timer) touch "$FAKE/active" ;;
+           *.service) [ -f "$FAKE/limit_hit" ] && [ "$(cat "$FAKE/state" 2>/dev/null)" = failed ] && exit 1; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; echo exit-code >"$FAKE/result"; echo 3 >"$FAKE/exitcode"; exit 1; } ;;
+         esac ;;
+  restart) echo "restart $2" >>"$FAKE/order.log"; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; exit 1; } ;;
+  stop) case "$2" in *.timer) echo "stop timer" >>"$FAKE/order.log"; rm -f "$FAKE/active" ;; *.service) echo "stop service" >>"$FAKE/order.log"; [ -f "$FAKE/fail_stop_service" ] && exit 1; rm -f "$FAKE/svc_active" ;; esac ;;
 esac
 exit 0
 X
@@ -408,17 +423,38 @@ check "status shows a failed first run clearly" has "last run FAILED (state fail
 check "status shows aws logged in" has "aws ota3-prod: logged in" "$TMP/out"
 world; touch "$FAKE/installed"; echo inactive >"$FAKE/state"; echo success >"$FAKE/result"; mkdir -p "$TMP/run/timer.d"; touch "$TMP/run/timer.d/dev.conf"; run status
 check "status healthy service" has "service: inactive (last result success)" "$TMP/out"
-check "status shows the dev interval override" has "development interval override active" "$TMP/out"
+check "status shows the dev interval override" has "development override active" "$TMP/out"
+check "status: timer enabled state, no warning when enabled" bash -c "grep -q 'timer: enabled, ' '$TMP/out' && ! grep -q 'reinstall the package' '$TMP/out'"
+check "status: last run never when the timer has not fired" has "last: never" "$TMP/out"
+check "status: interval value and the override label" has "timer: interval 1h (development override active" "$TMP/out"
+world; touch "$FAKE/installed" "$FAKE/disabled"; echo "Tue 2026-12-08 12:00:00 MST" >"$FAKE/lasttrigger"; echo 30s >"$FAKE/interval"; run status
+check "status: a disabled timer is shown and warned about" bash -c "grep -q 'timer: disabled, ' '$TMP/out' && grep -q 'timer: disabled; the package enables it at install, reinstall the package to fix' '$TMP/out'"
+check "status: last run time shown" has "last: Tue 2026-12-08 12:00:00 MST" "$TMP/out"
+check "status: packaged default interval labelled" has "timer: interval 30s (packaged default)" "$TMP/out"
 
 world; run start
-check "start not installed: exit 0, says so" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'enable' '$CALLS'"
+check "start not installed: exit 0, says so" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl start' '$CALLS'"
 world; touch "$FAKE/installed"; run start
-check "start: AWS login first, then enables the timer" bash -c "[ '$RC' -eq 0 ] && grep -nE 'sso login|enable --now' '$CALLS' | head -1 | grep -q 'sso login' && grep -q 'enable --now novarc-catalog-sync.timer' '$CALLS'"
+check "start: AWS login first, then starts the timer" bash -c "[ '$RC' -eq 0 ] && grep -nE 'sso login|systemctl start' '$CALLS' | head -1 | grep -q 'sso login' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS'"
+check "start: never enables the timer" bash -c "! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+check "start: reset-failed runs before the start" bash -c "grep -nE 'reset-failed|systemctl start' '$CALLS' | head -1 | grep -q 'reset-failed'"
+check "start: enabled timer gives no warning" hasnt "reinstall the package" "$TMP/out"
 run start
 check "start again: already running" has "timer: already running" "$TMP/out"
+world; touch "$FAKE/installed" "$FAKE/disabled"; run start
+check "start with a disabled timer: warns, names the reinstall, still starts, never enables" bash -c "[ '$RC' -eq 0 ] && grep -q 'package enables it at install, reinstall the package' '$TMP/out' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS' && ! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/needreload"; run start
+check "start with changed unit files: daemon-reload first, verified" bash -c "[ '$RC' -eq 0 ] && grep -nE 'daemon-reload|systemctl start' '$CALLS' | head -1 | grep -q 'daemon-reload' && grep -q 'daemon-reload (created)' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/needreload" "$FAKE/fail_reload"; run start
+check "start: daemon-reload that does not clear the flag: exit 1, timer not started" bash -c "[ '$RC' -eq 1 ] && ! grep -q 'systemctl start' '$CALLS'"
+world; touch "$FAKE/installed"; run start
+check "start without a pending reload: says already loaded, no daemon-reload" bash -c "grep -q 'unit files already loaded' '$TMP/out' && ! grep -q 'daemon-reload' '$CALLS'"
+world; touch "$FAKE/installed"; echo failed >"$FAKE/state"; run start
+check "start after a failed run: failed state cleared first" bash -c "grep -q 'failed state cleared' '$TMP/out' && ! test -e '$FAKE/state'"
 world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run start --interval 30s
 D="$TMP/run/timer.d/dev.conf"
 check "interval 30s: drop-in text exact" bash -c "[ \"\$(cat '$D')\" = \"\$(printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=30s\nRandomizedDelaySec=0')\" ]"
+check "interval: written to a temp file and renamed into place, root:root 0644" bash -c "grep -q 'sudo install -m 0644 -o root -g root .* $D.new' '$CALLS' && grep -q 'sudo mv -f $D.new $D' '$CALLS' && ! test -e '$D.new'"
 check "interval: daemon-reload ran" has "systemctl daemon-reload" "$CALLS"
 : >"$CALLS"; run start --interval 30s
 check "same interval again: already, no reload" bash -c "grep -q 'interval: already 30s' '$TMP/out' && ! grep -q daemon-reload '$CALLS'"
@@ -434,10 +470,44 @@ run start --x; check "start: unknown option exit 2" test "$RC" -eq 2
 
 world; run stop
 check "stop not installed: exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out'"
-world; touch "$FAKE/installed" "$FAKE/active"; run stop
-check "stop: disables the timer" bash -c "grep -q 'disable --now novarc-catalog-sync.timer' '$CALLS' && grep -q 'timer: stopped' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/active" "$FAKE/svc_active"; run stop
+check "stop: service first, then timer; no disable" bash -c "[ \"\$(tr '\n' '|' <'$FAKE/order.log')\" = 'stop service|stop timer|' ] && ! grep -q 'disable' '$CALLS' && grep -q 'service: stopped' '$TMP/out' && grep -q 'timer: stopped' '$TMP/out'"
 run stop
-check "stop again: already stopped" has "timer: already stopped" "$TMP/out"
+check "stop again: already stopped, both" bash -c "grep -q 'service: already stopped' '$TMP/out' && grep -q 'timer: already stopped' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/active" "$FAKE/svc_active" "$FAKE/fail_stop_service"; run stop
+check "stop: a failing service stop still stops the timer, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'stop timer' '$FAKE/order.log' && grep -q 'could not stop novarc-catalog-sync.service' '$TMP/out'"
+
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run restart
+check "restart: exit 0; reset-failed, restart of the service, start of the timer in that order" bash -c "[ '$RC' -eq 0 ] && [ \"\$(grep -E '^systemctl (reset-failed|restart|start novarc-catalog-sync.timer)' '$CALLS' | awk '{print \$2}' | tr '\n' ' ')\" = 'reset-failed restart start ' ]"
+check "restart: AWS login first" bash -c "grep -nE 'sso login|systemctl restart' '$CALLS' | head -1 | grep -q 'sso login' || grep -q 'aws sts' '$CALLS'"
+check "restart: the timer is started, never restarted" bash -c "! grep -q 'restart novarc-catalog-sync.timer' '$CALLS' && grep -q 'timer: active' '$TMP/out'"
+check "restart: never enables or disables" bash -c "! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/fail_unit"; run restart
+check "restart with a failing run: exit 1, timer still started" bash -c "[ '$RC' -eq 1 ] && grep -q 'restarted run failed' '$TMP/out' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run restart --interval 30s
+check "restart --interval: drop-in written, reload, then the restart" bash -c "[ '$RC' -eq 0 ] && grep -q 'OnUnitActiveSec=30s' '$D' && grep -nE 'daemon-reload|systemctl restart' '$CALLS' | head -1 | grep -q daemon-reload"
+run restart --interval 5min; check "restart bad interval: exit 2" test "$RC" -eq 2
+run restart --x; check "restart unknown option: exit 2" test "$RC" -eq 2
+world; run restart
+check "restart not installed: exit 0, nothing restarted" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl restart' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/disabled"; run restart
+check "restart with a disabled timer: warns, never enables" bash -c "grep -q 'reinstall the package' '$TMP/out' && ! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; echo inv42 >"$FAKE/invocation"; run trigger
+check "trigger: exit 0, systemd start of the service, success reported" bash -c "[ '$RC' -eq 0 ] && grep -q 'systemctl start novarc-catalog-sync.service' '$CALLS' && grep -q 'service result success (exit 0)' '$TMP/out'"
+check "trigger: AWS login before, reset-failed before the start" bash -c "grep -nE 'reset-failed|systemctl start novarc-catalog-sync.service' '$CALLS' | head -1 | grep -q reset-failed"
+check "trigger: only that invocation's journal lines" bash -c "grep -q 'journalctl _SYSTEMD_INVOCATION_ID=inv42 --no-pager' '$CALLS' && grep -q 'journal line' '$TMP/out' && ! grep -q 'journalctl -u' '$CALLS'"
+check "trigger: the timer is not touched" bash -c "! grep -q 'timer' <(grep '^systemctl \(start\|stop\|restart\)' '$CALLS')"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/fail_unit"; run trigger
+check "trigger with a failing unit: exit 1, result and exit code shown, journal shown" bash -c "[ '$RC' -eq 1 ] && grep -q 'service FAILED (result exit-code, exit 3)' '$TMP/out' && grep -q 'journal line' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/limit_hit"; echo failed >"$FAKE/state"; run trigger
+check "trigger after a failed run: reset-failed lets the start through" bash -c "[ '$RC' -eq 0 ] && grep -q 'failed state cleared' '$TMP/out' && test -s '$FAKE/service.runs'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/needreload"; run trigger
+check "trigger with changed unit files: daemon-reload first" bash -c "grep -nE 'daemon-reload|systemctl start novarc-catalog-sync.service' '$CALLS' | head -1 | grep -q daemon-reload"
+world; run trigger
+check "trigger not installed: exit 0, nothing started" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl start' '$CALLS'"
+world; touch "$FAKE/installed"; run trigger
+check "trigger without the AWS login: login first (device code), fails when it fails" bash -c "grep -q 'sso login' '$CALLS'"
 
 world; echo "newest line" >"$C/logs/catalog-sync_2026-09-03.log"; echo "old" >"$C/logs/catalog-sync_2026-09-02.log"; echo "legacy" >"$C/logs/catalog-sync.log"; echo "rotated" >"$C/logs/catalog-sync.1.log"; touch -d '2020-01-01' "$C/logs/catalog-sync_2026-09-03.log"; touch "$FAKE/installed"; run logs --lines 5
 check "logs: file of the latest day by its name shown (not by mtime); older day, catalog-sync.log and .1 not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out' && ! grep -qx 'legacy' '$TMP/out' && ! grep -qx 'rotated' '$TMP/out'"
