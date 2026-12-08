@@ -13,7 +13,7 @@ DB_CONF="$SCRIPT_DIR/database.conf"
 CATALOG_REPO=""; TEST_URL_VAR=""; SERVICE_USER=""
 DB_TEST_NAME=""; SERVICE_GROUP=""; CONF_DIR=""; CONF_DIR_MODE=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; FILE_MODE=""
 MIGRATIONS_DIR=""; SYNC_CONFIG=""; SYNC_BINARY=""; DEB_PACKAGE=""; PACKAGE_NAME=""; DEB_DIR=""; LOCAL_LOG_DIR=""; LOG_FILE_PREFIX=""
-RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""
+RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""; AUDIT_ACCEPTED=""; AUDIT_DENY=""
 NOVARC_HOME=""; NOVARC_AWS_DIR=""; AWS_DIR_MODE=""; AWS_FILE_MODE=""; SSO_SESSION=""; OWNER_AWS_CONFIG=""
 UNIT=""; TIMER=""; SYSTEM_LOG_DIR=""; DROPIN_DIR=""; DROPIN_FILE=""; INTERVALS=""; LOG_LINES=""; AWS_UNSET=""
 UNSET_ARGS=()
@@ -32,14 +32,15 @@ Usage: $(basename "$0") <command> [options]
   install                  install the package built by build --deb (sudo apt-get install; reinstalls when the binary differs)
   build [--deb]            cargo build --workspace --release; --deb also builds the package (cargo deb)
   format                   cargo fmt over the workspace (rewrites files; prints already formatted when nothing changes)
-  test [--stage S]         format check, lint, unit and integration tests (S = fmt, lint, unit or integration, repeatable); one PASS/FAIL table; exit 1 if any row failed
+  test [--stage S]         format check, lint, unit and integration tests and the dependency audit (S = fmt, lint, unit, integration or audit, repeatable); one PASS/FAIL table; exit 1 if any row failed
+                           audit: cargo audit --deny $AUDIT_DENY; accepted advisories are read from $AUDIT_ACCEPTED in the repository (one per line: RUSTSEC-ID | reason | review-by YYYY-MM-DD; # comments), listed in the output, and fail once the review date has passed
   status                   binary, database, migrations, systemd service and timer, AWS login per profile
   start [--interval V]     AWS login as $SERVICE_USER, then enable and start the timer; V is ${INTERVALS//,/, } or default
   stop                     disable and stop the timer and the service
   run [--force] [--source KEY]
                            one-off sync as $SERVICE_USER (HOME=$NOVARC_HOME, the variables of $ENV_FILE, nothing else): $RUN_BINARY --config $RUN_CONFIG
   logs [--lines N] [--follow] [--files-only | --journal-only]
-                           newest spdlog file(s) and the journal of the service
+                           the log file of the latest day (${LOG_FILE_PREFIX}_YYYY-MM-DD.log) in each log directory, and the journal of the service
   deploy                   on hold
   -h, --help
 
@@ -64,7 +65,7 @@ load_conf() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
-      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET)
+      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET|AUDIT_ACCEPTED|AUDIT_DENY)
         printf -v "$key" '%s' "$val" ;;
     esac
   done <"$CONF"
@@ -77,7 +78,7 @@ load_conf() {
   for k in SERVICE_GROUP CONF_DIR CONF_DIR_MODE SECRETS_FILE ENV_FILE ENV_KEY FILE_MODE; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$DB_CONF")"; exit 1; }
   done
-  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET; do
+  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET AUDIT_ACCEPTED AUDIT_DENY; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$CONF")"; exit 1; }
   done
   [[ "$LOG_LINES" =~ ^[0-9]+$ ]] || { error "LOG_LINES must be a whole number"; exit 1; }
@@ -347,6 +348,32 @@ sum_results() { # file -> "passed failed ignored" summed over every "test result
   awk '/^test result:/ { for (i = 1; i <= NF; i++) { if ($(i+1) ~ /^passed/) p += $i; if ($(i+1) ~ /^failed/) f += $i; if ($(i+1) ~ /^ignored/) g += $i } } END { printf "%d %d %d", p, f, g }' "$1"
 }
 
+accepted_ids() { # prints the advisory ids of the accepted file, one per line; a malformed or overdue entry is an error
+  local file="$CATALOG_REPO/$AUDIT_ACCEPTED" line id reason by today rc=0 n=0
+  [ -f "$file" ] || return 0
+  today="$(date +%F)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case "$line" in ""|"#"*) continue ;; esac
+    IFS='|' read -r id reason by <<<"$line"
+    id="$(echo "$id" | tr -d ' ')"; reason="$(echo "$reason" | sed 's/^ *//; s/ *$//')"; by="$(echo "$by" | sed 's/^ *//; s/ *$//')"
+    by="${by#review-by }"
+    if ! [[ "$id" =~ ^RUSTSEC-[0-9]{4}-[0-9]{4}$ ]] || [ -z "$reason" ] || ! [[ "$by" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+      error "$AUDIT_ACCEPTED line $n: expected 'RUSTSEC-YYYY-NNNN | reason | review-by YYYY-MM-DD'" >&2; rc=1; continue
+    fi
+    if [[ "$by" < "$today" ]]; then error "$AUDIT_ACCEPTED line $n: $id review date $by has passed" >&2; rc=1; continue; fi
+    echo "$id"
+  done <"$file"
+  return "$rc"
+}
+
+audit_run() { # cargo audit with every accepted advisory passed as --ignore and printed
+  local ids id args=()
+  ids="$(accepted_ids)" || return 1
+  for id in $ids; do args+=(--ignore "$id"); echo "accepted advisory: $id"; done
+  clean_env cargo audit --deny "$AUDIT_DENY" "${args[@]}"
+}
+
 ROWS=(); STAGE_URL=""
 run_stage() { # name note command...; the database URL, when STAGE_URL is set, goes to the command through its environment only
   local name="$1" note="$2" out p f g status; shift 2
@@ -357,7 +384,7 @@ run_stage() { # name note command...; the database URL, when STAGE_URL is set, g
   if [ "$rc" -eq 0 ]; then status=PASS; else status=FAIL; fi
   ROWS+=("$status|$name|$p|$f|$g|$note")
   if [ "$rc" -ne 0 ]; then
-    grep -E '^test .* FAILED$|^error(\[|:)|^warning: unused|^  --> ' "$out" | head -40 >&2
+    grep -E '^test .* FAILED$|^error(\[|:)|^warning: unused|^  --> |^(ID|Crate|Title|Solution):|^accepted advisory|'"$AUDIT_ACCEPTED"' line [0-9]+:' "$out" | head -40 >&2
   fi
   return 0
 }
@@ -373,18 +400,19 @@ cmd_test() {
   local url="" note="postgres tests skipped: no test database URL" row fails=0 s n p f g c stages=" "
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(fmt|lint|unit|integration)$ ]] || { error "test: --stage needs fmt, lint, unit or integration"; return 2; }
+      --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(fmt|lint|unit|integration|audit)$ ]] || { error "test: --stage needs fmt, lint, unit, integration or audit"; return 2; }
                stages="$stages$2 "; shift 2 ;;
       *) error "test: unknown option $1"; return 2 ;;
     esac
   done
-  [ "$stages" != " " ] || stages=" fmt lint unit integration "
+  [ "$stages" != " " ] || stages=" fmt lint unit integration audit "
   need_repo || return 1
   if url="$(test_url)"; then note="postgres tests on (database $DB_TEST_NAME)"; fi
   case "$stages" in *" fmt "*) run_stage fmt "-" clean_env cargo fmt --all -- --check ;; esac
   case "$stages" in *" lint "*) run_stage lint "-" clean_env cargo clippy --workspace --all-targets -- -D warnings ;; esac
   case "$stages" in *" unit "*) run_stage unit "-" clean_env cargo test --workspace --lib --bins ;; esac
   case "$stages" in *" integration "*) STAGE_URL="$url"; run_stage integration "$note" clean_env cargo test --workspace --test '*'; STAGE_URL="" ;; esac
+  case "$stages" in *" audit "*) run_stage audit "accepted advisories: $(accepted_ids 2>/dev/null | wc -l) ($AUDIT_ACCEPTED)" audit_run ;; esac
   printf '\n%-8s %-13s %7s %7s %8s  %s\n' RESULT STAGE PASSED FAILED IGNORED NOTE
   for row in "${ROWS[@]}"; do
     IFS='|' read -r s n p f g c <<<"$row"
@@ -501,11 +529,11 @@ cmd_run() {
   return $rc
 }
 
-newest_logs() { # prints the newest spdlog file of each log directory
+newest_logs() { # prints the file of the latest day (<prefix>_YYYY-MM-DD.log) of each log directory
   local d f
   for d in "$CATALOG_REPO/$LOCAL_LOG_DIR" "$SYSTEM_LOG_DIR"; do
     [ -d "$d" ] || continue
-    f="$(ls -t "$d"/"$LOG_FILE_PREFIX"* 2>/dev/null | head -1)"; [ -n "$f" ] && echo "$f"
+    f="$(ls "$d"/"$LOG_FILE_PREFIX"_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].log 2>/dev/null | sort | tail -1)"; [ -n "$f" ] && echo "$f"
   done
 }
 
@@ -523,7 +551,7 @@ cmd_logs() {
   done
   if [ "$files" -eq 1 ]; then
     while IFS= read -r f; do [ -n "$f" ] && found+=("$f"); done <<<"$(newest_logs)"
-    [ "${#found[@]}" -gt 0 ] || warn "files: no $LOG_FILE_PREFIX log file in $CATALOG_REPO/$LOCAL_LOG_DIR or $SYSTEM_LOG_DIR"
+    [ "${#found[@]}" -gt 0 ] || warn "files: no ${LOG_FILE_PREFIX}_YYYY-MM-DD.log file in $CATALOG_REPO/$LOCAL_LOG_DIR or $SYSTEM_LOG_DIR"
   fi
   if [ "$journal" -eq 1 ] && ! unit_installed "$UNIT"; then warn "journal: not installed ($UNIT)"; journal=0; fi
   if [ "$follow" -eq 1 ]; then

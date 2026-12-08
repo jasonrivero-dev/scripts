@@ -44,6 +44,7 @@ case "$1" in
           *--test*) if [ -f "$FAKE/fail_int" ]; then echo "test pg::broken ... FAILED"; echo "test result: FAILED. 6 passed; 1 failed; 0 ignored"; exit 101; fi
                     echo "test result: ok. 7 passed; 0 failed; 0 ignored" ;;
         esac ;;
+  audit) echo "AUDIT_ARGS $*" >>"$FAKE/audit.args"; [ -f "$FAKE/fail_audit" ] && { echo "ID:       RUSTSEC-2099-0001"; echo "Crate:    badcrate"; echo "error: 1 vulnerability found!"; exit 1; }; exit 0 ;;
   deb) mkdir -p target/debian; touch target/debian/novarc-catalog-sync_0.1.0_amd64.deb ;;
 esac
 exit 0
@@ -438,15 +439,15 @@ check "stop: disables the timer" bash -c "grep -q 'disable --now novarc-catalog-
 run stop
 check "stop again: already stopped" has "timer: already stopped" "$TMP/out"
 
-world; echo "old" >"$C/logs/catalog-sync.1.log"; sleep 1; echo "newest line" >"$C/logs/catalog-sync.2.log"; touch "$FAKE/installed"; run logs --lines 5
-check "logs: newest spdlog file shown, older not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out'"
+world; echo "newest line" >"$C/logs/catalog-sync_2026-09-03.log"; echo "old" >"$C/logs/catalog-sync_2026-09-02.log"; echo "legacy" >"$C/logs/catalog-sync.log"; echo "rotated" >"$C/logs/catalog-sync.1.log"; touch -d '2020-01-01' "$C/logs/catalog-sync_2026-09-03.log"; touch "$FAKE/installed"; run logs --lines 5
+check "logs: file of the latest day by its name shown (not by mtime); older day, catalog-sync.log and .1 not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out' && ! grep -qx 'legacy' '$TMP/out' && ! grep -qx 'rotated' '$TMP/out'"
 check "logs: journal of the unit shown" bash -c "grep -q 'journal line' '$TMP/out' && grep -q 'journalctl -u novarc-catalog-sync.service -n 5' '$CALLS'"
 : >"$CALLS"; run logs --files-only; check "logs --files-only: no journal call" bash -c "! grep -q journalctl '$CALLS'"
 run logs --journal-only; check "logs --journal-only: no file section" bash -c "! grep -q 'newest line' '$TMP/out' && grep -q 'journal line' '$TMP/out'"
 world; run logs
-check "logs not installed: clean messages, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'journal: not installed' '$TMP/out' && grep -q 'no catalog-sync log file' '$TMP/out'"
+check "logs not installed: clean messages, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'journal: not installed' '$TMP/out' && grep -q 'no catalog-sync_YYYY-MM-DD.log file' '$TMP/out'"
 run logs --lines x; check "logs bad --lines: exit 2" test "$RC" -eq 2
-world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync.log"; run logs --files-only
+world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync_2026-09-03.log"; run logs --files-only
 check "logs reads the packaged log directory too" has "system file line" "$TMP/out"
 
 IC="$ETC/catalog-sync.toml"; IMETA="$FAKE/meta/$(printf '%s' "$IC" | tr / _)"
@@ -474,6 +475,25 @@ check "run: adds the profile lines before it runs the binary" bash -c "[ '$RC' -
 world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/installed"; run start
 check "start: adds the profile lines too" bash -c "[ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
 check "config: no command or output carries the database password" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
+
+world; run test --stage audit
+check "audit: PASS row, exit 0, cargo audit --deny warnings in the repository" bash -c "[ '$RC' -eq 0 ] && grep -qE '^PASS +audit' '$TMP/out' && grep -q 'AUDIT_ARGS audit --deny warnings\$' '$FAKE/audit.args'"
+check "audit: no other stage ran" bash -c "! grep -qE '^(PASS|FAIL) +(fmt|lint|unit|integration)' '$TMP/out'"
+check "audit: ambient AWS keys unset for cargo audit" bash -c "! grep -q AMBIENT '$CALLS' && grep '^cargo audit' '$CALLS' | grep -q 'KEY=unset'"
+check "audit: the note says 0 accepted" has "accepted advisories: 0" "$TMP/out"
+touch "$FAKE/fail_audit"; run test --stage audit
+check "audit finding: FAIL row, exit 1, advisory shown" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +audit' '$TMP/out' && grep -q 'RUSTSEC-2099-0001' '$TMP/out'"
+world; printf '# accepted\nRUSTSEC-2099-0002 | no fix released, only used in tests | review-by 2999-01-01\nRUSTSEC-2099-0003 | vendored, not reachable | review-by 2999-06-30\n' >"$C/audit-accepted.txt"; run test --stage audit
+check "accepted advisories: passed as --ignore and listed" bash -c "[ '$RC' -eq 0 ] && grep -q 'audit --deny warnings --ignore RUSTSEC-2099-0002 --ignore RUSTSEC-2099-0003' '$FAKE/audit.args' && grep -q 'accepted advisories: 2' '$TMP/out'"
+world; printf 'RUSTSEC-2020-0001 | old | review-by 2000-01-01\n' >"$C/audit-accepted.txt"; run test --stage audit
+check "accepted advisory past its review date: FAIL, cargo audit not run" bash -c "[ '$RC' -eq 1 ] && grep -q 'review date 2000-01-01 has passed' '$TMP/out' && ! test -e '$FAKE/audit.args'"
+for bad in "RUSTSEC-1 | r | review-by 2999-01-01" "RUSTSEC-2099-0004 |  | review-by 2999-01-01" "RUSTSEC-2099-0004 | r | someday" "RUSTSEC-2099-0004 | r"; do
+  world; printf '%s\n' "$bad" >"$C/audit-accepted.txt"; run test --stage audit
+  check "malformed accepted entry '$bad': FAIL, nothing suppressed" bash -c "[ '$RC' -eq 1 ] && grep -q 'expected' '$TMP/out' && ! test -e '$FAKE/audit.args'"
+done
+world; run test
+check "test without --stage includes the audit row" bash -c "grep -qE '^PASS +audit' '$TMP/out'"
+run test --stage bogus; check "test: bad stage exit 2" test "$RC" -eq 2
 
 check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/build.sh' '$SRC/build.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
 
