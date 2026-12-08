@@ -4,6 +4,8 @@
 
 `e2e.sh` installs the prerequisites, sets up the databases, builds, runs the unit and integration tests, builds and installs the package, logs `novarc` in to AWS, adds the `aws_profile` lines to the installed sync config and runs the first real sync. It never calls `purge-catalog.sh`.
 
+Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integration, audit) and shows one PASS/FAIL table. Accepted advisories are in `audit-accepted.txt` in the catalog-server repository.
+
 ## Steps
 
 1. Go to the scripts directory.
@@ -49,6 +51,30 @@
 
    Dev interval: `./build.sh start --interval 30s`. Default interval: `./build.sh start --interval default`.
 
+6. Check the daily log file and the `extends rate` lines (feature HUB-130). Migration `0002` ran in phase 4, and `manifest_stored` is not set until a forced run, so the first sync logs `0 of 0` for every stage. Run a forced sync once:
+
+   ```bash
+   ./build.sh run --force
+   ```
+
+   - Expected: three lines `extends rate unstable|staging|prod: <n> of <m> components` with the real numbers.
+
+   Run the sync again:
+
+   ```bash
+   ./build.sh run
+   ```
+
+   - Expected: no `extends rate` line, because the pairs are unchanged.
+
+   Show the log:
+
+   ```bash
+   ./build.sh logs
+   ```
+
+   - Expected: the file `catalog-sync_<today YYYY-MM-DD>.log` holds all of today's runs, appended. The file mode is 0640. No file is rotated or deleted.
+
 ## Phases
 
 | # | Phase | Needs |
@@ -73,7 +99,7 @@
 
 | Output | Cause | Action |
 |--------|-------|--------|
-| First timer run FAILED in `build.sh status` | The package starts the service at install, before the aws phase has logged `novarc` in. | Expected. Phase 13 is the real first run. |
+| `audit` phase FAIL | `cargo audit --deny warnings` found an advisory that is not in `audit-accepted.txt`. | Send the output to the owner. Each advisory is the owner's decision; accepted ones go in `audit-accepted.txt` with a review-by date. |
 | `member, new login needed` in the access phase | Group membership applies after a new login. | Files in `/etc/novarc/catalog` are read through sudo until then. |
 | `not installed: ...` in phase 13 | The package did not install the user `novarc`, the binary or the config. | The message names what is missing. |
 
