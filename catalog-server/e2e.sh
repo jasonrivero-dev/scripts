@@ -14,7 +14,7 @@ PHASES=(
   "access|sudo|novarc group, your membership, modes and ACLs of the novarc files|build.sh access"
   "migrate|-|apply the pending migrations|build.sh migrate"
   "build|-|cargo build --workspace --release|build.sh build"
-  "test-unit|-|lint and unit tests|build.sh test --stage lint --stage unit"
+  "test-unit|-|format check, lint and unit tests|build.sh test --stage fmt --stage lint --stage unit"
   "test-integration|-|integration tests, PostgreSQL ones on catalog_test|build.sh test --stage integration"
   "package|-|cargo deb|build.sh build --deb"
   "install|sudo|install the package|build.sh install"

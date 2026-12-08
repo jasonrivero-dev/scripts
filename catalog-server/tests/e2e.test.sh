@@ -46,7 +46,7 @@ check "list: no phase calls purge" bash -c "! grep -q purge '$TMP/out'"
 
 world; run
 check "full run: exit 0" test "$RC" -eq 0
-check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |build.sh access|build.sh migrate|build.sh build|build.sh test --stage lint --stage unit|build.sh test --stage integration|build.sh build --deb|build.sh install|build.sh aws|build.sh config|build.sh run|build.sh status|catalog-report.sh |' ]"
+check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |build.sh access|build.sh migrate|build.sh build|build.sh test --stage fmt --stage lint --stage unit|build.sh test --stage integration|build.sh build --deb|build.sh install|build.sh aws|build.sh config|build.sh run|build.sh status|catalog-report.sh |' ]"
 check "full run: purge never called" bash -c "! grep -q purge '$CALLS'"
 check "full run: summary lists every phase ok" bash -c "[ \$(grep -cE '^[a-z-]+ +ok \\(' '$TMP/out') -eq 14 ]"
 check "full run: says all finished" has "all selected phases finished" "$TMP/out"

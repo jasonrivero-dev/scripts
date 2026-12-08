@@ -37,6 +37,7 @@ case "$1" in
   build) [ -f "$FAKE/fail_build" ] && exit 101
          [ -f "$FAKE/nobuild" ] || { mkdir -p target/release; echo bin >target/release/catalog-sync; chmod +x target/release/catalog-sync; touch -d "@$(( $(date +%s) + ${RANDOM} ))" target/release/catalog-sync; }
          exit 0 ;;
+  fmt) [ -f "$FAKE/fail_fmt" ] && { echo "Diff in src/a.rs"; exit 1; }; [ -f "$FAKE/needs_fmt" ] && [[ "$*" == *--check* ]] && exit 1; exit 0 ;;
   clippy) [ -f "$FAKE/fail_lint" ] && { echo "error: unused variable"; exit 101; }; exit 0 ;;
   test) case "$*" in
           *--lib*) echo "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured"; echo "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured" ;;
@@ -248,6 +249,14 @@ check "test: failing stage: exit 1" test "$RC" -eq 1
 check "test: failing stage shown FAIL with counts" bash -c "grep -E '^FAIL +integration +6 +1' '$TMP/out'"
 check "test: failing test name shown" has "test pg::broken ... FAILED" "$TMP/out"
 check "test: other stages still reported" bash -c "grep -qE '^PASS +unit' '$TMP/out'"
+world; touch "$FAKE/fail_fmt"; run test
+check "test: format failure: exit 1, other stages still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +fmt' '$TMP/out' && grep -qE '^PASS +lint' '$TMP/out'"
+world; run test --stage fmt
+check "test --stage fmt: only the fmt row" bash -c "[ '$RC' -eq 0 ] && grep -qE '^PASS +fmt' '$TMP/out' && ! grep -qE '^(PASS|FAIL) +(lint|unit|integration)' '$TMP/out'"
+world; run format
+check "format: already formatted when the check passes" bash -c "[ '$RC' -eq 0 ] && grep -q 'already formatted' '$TMP/out' && ! grep -q 'cargo fmt --all |' '$CALLS'"
+world; touch "$FAKE/needs_fmt"; run format
+check "format: rewrites when the check fails" bash -c "[ '$RC' -eq 0 ] && grep -q 'formatted' '$TMP/out' && grep -q 'cargo fmt --all |' '$CALLS'"
 world; touch "$FAKE/fail_lint"; run test
 check "test: lint failure: exit 1, tests still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +lint' '$TMP/out' && grep -qE '^PASS +unit' '$TMP/out'"
 world; : >"$ETC/catalog.env"; run test

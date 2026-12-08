@@ -31,7 +31,8 @@ Usage: $(basename "$0") <command> [options]
   config                   add the aws_profile lines of the repo's sync config to the installed $RUN_CONFIG (laptop; backup first)
   install                  install the package built by build --deb (sudo apt-get install; reinstalls when the binary differs)
   build [--deb]            cargo build --workspace --release; --deb also builds the package (cargo deb)
-  test [--stage S]         lint, unit and integration tests (S = lint, unit or integration, repeatable); one PASS/FAIL table; exit 1 if any row failed
+  format                   cargo fmt over the workspace (rewrites files; prints already formatted when nothing changes)
+  test [--stage S]         format check, lint, unit and integration tests (S = fmt, lint, unit or integration, repeatable); one PASS/FAIL table; exit 1 if any row failed
   status                   binary, database, migrations, systemd service and timer, AWS login per profile
   start [--interval V]     AWS login as $SERVICE_USER, then enable and start the timer; V is ${INTERVALS//,/, } or default
   stop                     disable and stop the timer and the service
@@ -91,7 +92,7 @@ load_conf() {
 PRIVATE_TMP=""
 private_tmp() { PRIVATE_TMP="$(umask 077; mktemp)" || return 1; TMPFILES+=("$PRIVATE_TMP"); }
 
-clean_env() { env "${UNSET_ARGS[@]}" "$@"; }
+clean_env() { env "${UNSET_ARGS[@]}" CARGO_TERM_COLOR=never "$@"; }
 need_repo() { [ -d "$CATALOG_REPO/.git" ] || { error "catalog-server repository not found at $CATALOG_REPO"; return 1; }; }
 need_sudo() { [ "$(id -u)" -eq 0 ] && return 0; command -v sudo >/dev/null 2>&1 || { error "sudo is needed and not installed"; return 1; }; SUDO=(sudo); }
 
@@ -361,18 +362,26 @@ run_stage() { # name note command...; the database URL, when STAGE_URL is set, g
   return 0
 }
 
+cmd_format() {
+  need_repo || return 1
+  if (cd "$CATALOG_REPO" && clean_env cargo fmt --all -- --check) >/dev/null 2>&1; then log "format: already formatted"; return 0; fi
+  (cd "$CATALOG_REPO" && clean_env cargo fmt --all) || { error "format: cargo fmt failed"; return 1; }
+  log "format: formatted"
+}
+
 cmd_test() {
   local url="" note="postgres tests skipped: no test database URL" row fails=0 s n p f g c stages=" "
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(lint|unit|integration)$ ]] || { error "test: --stage needs lint, unit or integration"; return 2; }
+      --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(fmt|lint|unit|integration)$ ]] || { error "test: --stage needs fmt, lint, unit or integration"; return 2; }
                stages="$stages$2 "; shift 2 ;;
       *) error "test: unknown option $1"; return 2 ;;
     esac
   done
-  [ "$stages" != " " ] || stages=" lint unit integration "
+  [ "$stages" != " " ] || stages=" fmt lint unit integration "
   need_repo || return 1
   if url="$(test_url)"; then note="postgres tests on (database $DB_TEST_NAME)"; fi
+  case "$stages" in *" fmt "*) run_stage fmt "-" clean_env cargo fmt --all -- --check ;; esac
   case "$stages" in *" lint "*) run_stage lint "-" clean_env cargo clippy --workspace --all-targets -- -D warnings ;; esac
   case "$stages" in *" unit "*) run_stage unit "-" clean_env cargo test --workspace --lib --bins ;; esac
   case "$stages" in *" integration "*) STAGE_URL="$url"; run_stage integration "$note" clean_env cargo test --workspace --test '*'; STAGE_URL="" ;; esac
@@ -540,6 +549,7 @@ main() {
     install) cmd_install "$@" ;;
     config) cmd_config "$@" ;;
     build) cmd_build "$@" ;;
+    format) cmd_format "$@" ;;
     test) cmd_test "$@" ;;
     status) cmd_status "$@" ;;
     start) cmd_start "$@" ;;

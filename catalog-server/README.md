@@ -139,7 +139,8 @@ cd ~/dev/scripts/catalog-server
 | `aws` | creates `/var/opt/novarc/.aws` (novarc:novarc 770, config 660) with the SSO session and the profiles copied from your own `~/.aws/config`, then the device-code login as novarc (`sudo -u novarc env HOME=/var/opt/novarc aws sso login --use-device-code --profile P`); nothing else in `/var/opt/novarc` is touched, and a home that novarc or the group cannot traverse is reported, not fixed |
 | `install` | `sudo apt-get install` of the package built by `build --deb`; reinstalls when the installed binary differs from the built one; `already installed` otherwise |
 | `build [--deb]` | `cargo build --workspace --release`; `--deb` also builds the package (`cargo deb`) |
-| `test [--stage lint\|unit\|integration]` | lint, unit and integration tests; the PostgreSQL tests use `catalog_test`; one PASS/FAIL table; exit 1 if a row failed |
+| `format` | `cargo fmt --all`; `already formatted` when nothing changes |
+| `test [--stage fmt\|lint\|unit\|integration]` | format check (`cargo fmt --all -- --check`), lint, unit and integration tests; the PostgreSQL tests use `catalog_test`; one PASS/FAIL table; exit 1 if a row failed |
 | `status` | binary, database and migrations, service and timer (a failed last run is shown as such; `not installed` when the units are missing), AWS login state |
 | `start [--interval 30s\|1min\|default]` | AWS login, then enables the timer; the interval writes a drop-in under `/run/systemd/system/novarc-catalog-sync.timer.d` (a reboot clears it) |
 | `stop` | disables and stops the timer and the service |

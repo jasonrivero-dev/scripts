@@ -58,7 +58,7 @@
 | 3 | access | sudo |
 | 4 | migrate | |
 | 5 | build | |
-| 6 | test-unit (lint and unit) | |
+| 6 | test-unit (format check, lint and unit) | |
 | 7 | test-integration (PostgreSQL `catalog_test`) | |
 | 8 | package (`cargo deb`) | |
 | 9 | install | sudo |
