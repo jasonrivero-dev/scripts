@@ -22,6 +22,7 @@ PHASES=(
   "aws|browser|novarc AWS credentials and device-code login|build.sh aws"
   "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|build.sh config"
   "run|sudo|first real sync as novarc|build.sh run"
+  "robot-seed|-|synthetic robot: bundle mapping, installed flags and other software proved on the views, then removed|robot-seed.sh all"
   "trigger|sudo|one run through the systemd unit (unit file, service user, sandbox)|build.sh trigger"
   "status|-|binary, database, service, timer, AWS|build.sh status"
   "report|-|what the catalog database holds|catalog-report.sh"
