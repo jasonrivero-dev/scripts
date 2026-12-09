@@ -23,6 +23,7 @@ coordinator unchanged.
 | 8 | Read the bundle entries of a saved Packages index | `./s3-discover.sh bundles ...` |
 | 9 | Check the catalog sources: artifacts against the apt index | `./s3-discover.sh catalog-check` |
 | 10 | Record results | this document |
+| 11 | Inventory the robot data buckets: robots, `NovHealth` objects, formats and samples | `./s3-discover.sh inventory` |
 
 ## Before you start
 
@@ -361,6 +362,85 @@ Fill one line per step when you run it.
 | 7 |  |  |  |
 | 8 |  |  |  |
 | 9 |  |  |  |
+| 11 |  |  |  |
+
+## Step 11 - Robot data inventory
+
+Reads every robot data bucket across the accounts: the robot prefixes, the objects under `<robot>/NovHealth/`, counts per
+name pattern, sizes, oldest and newest last-modified, and one saved sample of every distinct format. It only lists and
+gets objects. A bucket that a profile cannot read is flagged, not skipped silently.
+
+Which buckets: per profile, every bucket whose name starts with `novarc-data-` (`DATA_BUCKET_PREFIXES`), plus the
+`INVENTORY_BUCKET` lines of `s3-discovery.conf` (profile and bucket, probed even when the profile does not list them).
+Name patterns and limits are the `INVENTORY_*` keys of the same file; add a pattern line to count a new name.
+
+1. Log in every profile and check the accounts.
+
+   ```bash
+   ./aws-profiles-setup.sh
+   ```
+
+   ```bash
+   ./s3-discover.sh accounts
+   ```
+
+   - Expected: every profile row shows `ok`. A row `not logged in` or `wrong account` is fixed before going on: run the first command again and approve the browser login.
+
+2. List the buckets of every account.
+
+   ```bash
+   ./s3-discover.sh buckets
+   ```
+
+   - Expected: the rows marked `MATCH-data` are the robot data buckets each profile can list. `denied or not logged in` means that profile lists nothing; its buckets are still probed in the next step if they are in the `INVENTORY_BUCKET` lines.
+
+3. Inventory without reading objects (listing only, fast).
+
+   ```bash
+   ./s3-discover.sh inventory --no-fetch
+   ```
+
+   - Expected: per bucket a block `== inventory profile=P bucket=B` with `robot prefixes: N`, the objects under `NovHealth/`, the pattern table (`software_version`, `installed_packages`, `log`, `other`), the most frequent other names and the names that look like a package report, then the summary table. `UNREADABLE: <exact error>` marks a bucket the profile cannot read; the command then exits 1.
+
+4. Inventory with the format samples.
+
+   ```bash
+   ./s3-discover.sh inventory
+   ```
+
+   - Expected: the same, plus `distinct formats: N` (JSON key shape, TSV header or first text line per pattern) and `samples saved (...)` with one path per pattern, robot type and format, under `.state/s3-discovery/get/<bucket>/<key>`, files mode 0600. A second run downloads nothing again when the ETags are unchanged.
+
+5. One bucket only (after a fix, or to repeat one block).
+
+   ```bash
+   ./s3-discover.sh inventory --profile swr-test --bucket novarc-data-us-west-2-swr-test
+   ```
+
+   - Expected: that bucket's block and a summary with one row.
+
+6. Read the results.
+
+   | File | Holds |
+   | --- | --- |
+   | `.state/s3-discovery/inventory/summary.tsv` | one row per bucket: profile, bucket, status, robots, objects, software_version, installed_packages, package-like |
+   | `.state/s3-discovery/inventory/samples.tsv` | pattern, robot type, saved path, key and format of every sample |
+   | `.state/s3-discovery/inventory/<bucket>/report.txt` | the printed block of that bucket |
+   | `.state/s3-discovery/inventory/<bucket>/objects.tsv` | every object under `NovHealth/`: robot, key, size, last-modified, ETag (the complete listing) |
+   | `.state/s3-discovery/inventory/<bucket>/fingerprints.tsv` | key, ETag and format of every object read |
+
+The last line before the saved-file note states whether any `*installed-packages*` object exists:
+`installed-packages file: found, N object(s) in total`, or `NOT FOUND in any readable bucket`; the `objects.tsv` of each
+bucket is the listing that proves it, and the lines `names that look like a package report` list every name containing
+`package`, `installed`, `dpkg`, `apt`, `deb`, `tsv` or `manifest`.
+
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `UNREADABLE: ... AccessDenied` for a bucket | the profile has no read access to that bucket, or the bucket belongs to another account | try the profile of the product's own account; send the line to the owner |
+| `UNREADABLE: ... NoSuchBucket` | that bucket does not exist in the account of the profile | remove or correct the `INVENTORY_BUCKET` line |
+| `cannot list buckets (denied or not logged in)` | the profile cannot call list-buckets | log in again; its buckets are still probed through `INVENTORY_BUCKET` lines |
+| `TRUNCATED at --max-robots` or `... have more than N keys` | a bound was reached; counts are lower bounds | raise `INVENTORY_MAX_ROBOTS` or `INVENTORY_MAX_KEYS_PER_ROBOT` and run again |
+| `N more not read: --fetch-cap` | more objects than `INVENTORY_FETCH_CAP` match the patterns; formats are from the first N | raise `INVENTORY_FETCH_CAP` |
+| `NOT READ <key>: skipped: ... over the limit` | an object is larger than `INVENTORY_FETCH_MAX_BYTES` | raise the limit and run again |
 
 ## Not decided here
 
@@ -376,6 +456,7 @@ never the real `~/.aws`:
 bash tests/aws-profiles-setup.test.sh
 bash tests/s3-discover.test.sh
 bash tests/s3-catalog-check.test.sh
+bash tests/s3-inventory.test.sh
 ```
 
 **Expected:** the last line of each is `passed=N failed=0` (the catalog check prints `N passed, 0 failed`).

@@ -9,18 +9,21 @@ source "$REPO_ROOT/lib/dev-log-lib"
 
 # name|needs|description|command (relative to this directory). needs: sudo, browser or - (nothing from the owner).
 PHASES=(
-  "prerequisites|sudo|install the toolchain, PostgreSQL, AWS CLI, sqlx-cli, cargo-deb|install-prerequisites.sh"
+  "prerequisites|sudo|install the toolchain, PostgreSQL, AWS CLI, sqlx-cli, cargo-deb, cargo-audit|install-prerequisites.sh"
   "database|sudo|role, databases catalog and catalog_test, /etc/novarc/catalog files|setup-database.sh"
   "access|sudo|novarc group, your membership, modes and ACLs of the novarc files|build.sh access"
   "migrate|-|apply the pending migrations|build.sh migrate"
   "build|-|cargo build --workspace --release|build.sh build"
-  "test-unit|-|lint and unit tests|build.sh test --stage lint --stage unit"
+  "test-unit|-|format check, lint and unit tests|build.sh test --stage fmt --stage lint --stage unit"
   "test-integration|-|integration tests, PostgreSQL ones on catalog_test|build.sh test --stage integration"
+  "audit|-|cargo audit of the dependencies, accepted advisories from audit-accepted.txt|build.sh test --stage audit"
   "package|-|cargo deb|build.sh build --deb"
   "install|sudo|install the package|build.sh install"
   "aws|browser|novarc AWS credentials and device-code login|build.sh aws"
   "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|build.sh config"
   "run|sudo|first real sync as novarc|build.sh run"
+  "robot-seed|-|synthetic robot: bundle mapping, installed flags and other software proved on the views, then removed|robot-seed.sh all"
+  "trigger|sudo|one run through the systemd unit (unit file, service user, sandbox)|build.sh trigger"
   "status|-|binary, database, service, timer, AWS|build.sh status"
   "report|-|what the catalog database holds|catalog-report.sh"
 )

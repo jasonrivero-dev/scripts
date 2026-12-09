@@ -78,6 +78,7 @@ case "$1" in
   fmt) [ -f "$FAKE/comp/rustfmt" ] && echo "rustfmt 1.8.0-stable" || exit 1 ;;
   clippy) [ -f "$FAKE/comp/clippy" ] && echo "clippy 0.1.85" || exit 1 ;;
   deb) [ -f "$HOME/.cargo/bin/.cargo-deb" ] && echo "cargo-deb 3.7.0" || exit 1 ;;
+  audit) [ -f "$HOME/.cargo/bin/.cargo-audit" ] && echo "cargo-audit-audit 0.21.2" || exit 1 ;;
   install) touch "$HOME/.cargo/bin/.$2"; [ "$2" = sqlx-cli ] && printf '#!/bin/sh\necho "sqlx-cli 0.8.2"\n' >"$HOME/.cargo/bin/sqlx"; [ -f "$HOME/.cargo/bin/sqlx" ] && chmod +x "$HOME/.cargo/bin/sqlx" ;;
 esac
 E
@@ -173,7 +174,7 @@ run
 check "manifest: created by the first run" test -f "$MAN"
 check "manifest: mode 600" test "$(stat -c %a "$MAN")" = 600
 check "manifest: directory mode 700" test "$(stat -c %a "$(dirname "$MAN")")" = 700
-for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	acl" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "cargo	cargo-deb" "awscli	/usr/local/aws-cli" "service	postgresql"; do
+for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	acl" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "cargo	cargo-deb" "cargo	cargo-audit" "awscli	/usr/local/aws-cli" "service	postgresql"; do
   check "manifest records: ${row//$'\t'/ }" grep -qxF "$row" "$MAN"
 done
 check "manifest: a tool that was already ok is not recorded (cargo)" bash -c "! grep -qx 'rustup-component	cargo' '$MAN'"
@@ -188,7 +189,7 @@ mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 touch "$FAKE/pkgs/curl" "$FAKE/pkgs/ca-certificates" "$FAKE/pkgs/unzip"
 mkdir -p "$HOMEDIR/.cargo/bin"
 printf '#!/bin/sh\necho "rustc 1.90.0"\n' >"$HOMEDIR/.cargo/bin/rustc"
-printf '#!/bin/bash\ncase "$1" in --version) echo "cargo 1.90.0" ;; fmt) echo "rustfmt 1.8.0" ;; clippy) echo "clippy 0.1.90" ;; deb) echo "cargo-deb 3.7.0" ;; esac\n' >"$HOMEDIR/.cargo/bin/cargo"
+printf '#!/bin/bash\ncase "$1" in --version) echo "cargo 1.90.0" ;; fmt) echo "rustfmt 1.8.0" ;; clippy) echo "clippy 0.1.90" ;; deb) echo "cargo-deb 3.7.0" ;; audit) echo "cargo-audit-audit 0.21.2" ;; esac\n' >"$HOMEDIR/.cargo/bin/cargo"
 printf '#!/bin/sh\necho "sqlx-cli 0.8.2"\n' >"$HOMEDIR/.cargo/bin/sqlx"; chmod +x "$HOMEDIR/.cargo/bin/"*
 run
 check "everything pre-installed: exit 0" test "$RC" -eq 0

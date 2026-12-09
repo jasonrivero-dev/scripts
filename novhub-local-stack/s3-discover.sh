@@ -24,6 +24,7 @@ Usage: $(basename "$0") accounts   [--only a,b]
        $(basename "$0") list       --profile P --bucket B --prefix X [--prefix Y ...] [--depth N] [--max N] [--name-contains S] [--delimiter]
        $(basename "$0") get        --profile P --bucket B --key K [--key K2 ...] [--max-bytes N]
        $(basename "$0") bundles    --file <saved Packages file> [--name novarc-bundle-X]
+       $(basename "$0") inventory [--only a,b] [--profile P --bucket B] [--no-fetch]
        $(basename "$0") catalog-check [--only a,b]
        $(basename "$0") dynamo     [--profile P]
        $(basename "$0") -h | --help
@@ -58,6 +59,18 @@ named robots from $(basename "$DISCOVERY_CONF"). No bucket name is hardcoded.
              1 MB; pass a larger --max-bytes to override). A gzip file is also saved decompressed
              (same name without .gz, or <file>.txt), cut at 20 times --max-bytes. Prints the size and the
              first GET_SCREEN_LINES (40) lines to the screen; binary content is not shown.
+  inventory  robot data buckets: per profile the buckets whose name starts with a DATA_BUCKET_PREFIXES entry, plus
+             the INVENTORY_BUCKET lines (profile|bucket) of the config; --profile P --bucket B inventories
+             one bucket. Per bucket: the number of robot prefixes; the objects under <robot>/<HEALTH_FOLDER>/
+             (count, bytes, oldest and newest last-modified) per INVENTORY_PATTERN (software_version,
+             installed_packages, log, other), the most frequent other names, every name that looks like a
+             package report, and the distinct formats of the objects read (JSON key shape, TSV header, text
+             first line). One sample of each pattern, robot type and format is saved under
+             .state/s3-discovery/get/<bucket>/<key> (files 0600, same layout as get). A bucket a profile
+             cannot read is flagged UNREADABLE with the exact error. --no-fetch lists only and reads no object.
+             Reports and listings (report.txt, objects.tsv, samples.tsv, summary.tsv) are saved under
+             .state/s3-discovery/inventory/<bucket>/ and a combined summary under inventory/summary.tsv.
+             Read-only against AWS: list-buckets, list-objects-v2 and get-object.
   catalog-check  per CATALOG_CHECK line of s3-discovery.conf (profile, artifacts bucket, repository bucket,
              repository prefixes): lists both buckets completely (object count and bytes, per top-level
              folder), reads the Packages indexes, and checks every bundle.toml, bundle-status and sbom
@@ -84,6 +97,8 @@ MAX_PREFIXES=""; MAX_OBJECTS=""; NAMED_ROBOTS=""; DYNAMO_PROFILE=""; DYNAMO_TABL
 P_NAME=(); P_ACCT=()
 
 CATALOG_CHECKS=()
+INVENTORY_BUCKETS=(); INVENTORY_PATTERNS=()
+INVENTORY_PACKAGE_WORDS=""; INVENTORY_FETCH_LABELS=""; INVENTORY_MAX_ROBOTS=""; INVENTORY_MAX_KEYS_PER_ROBOT=""; INVENTORY_FETCH_CAP=""; INVENTORY_FETCH_MAX_BYTES=""; INVENTORY_WORKERS=""
 load_settings() {
   local line key val name acct rest
   [ -f "$PROFILES_CONF" ] || { error "missing $PROFILES_CONF"; exit 1; }
@@ -96,6 +111,9 @@ load_settings() {
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
       CATALOG_CHECK) CATALOG_CHECKS+=("$val") ;;
+      INVENTORY_BUCKET) INVENTORY_BUCKETS+=("$val") ;;
+      INVENTORY_PATTERN) INVENTORY_PATTERNS+=("$val") ;;
+      INVENTORY_PACKAGE_WORDS|INVENTORY_FETCH_LABELS|INVENTORY_MAX_ROBOTS|INVENTORY_MAX_KEYS_PER_ROBOT|INVENTORY_FETCH_CAP|INVENTORY_FETCH_MAX_BYTES|INVENTORY_WORKERS) printf -v "$key" '%s' "$val" ;;
       CATALOG_INDEX_PATH|CATALOG_BUNDLE_PREFIX|CATALOG_NAME_PREFIX|CATALOG_STATUS_FOLDER|CATALOG_MAX_KEYS|CATALOG_INDEX_MAX_BYTES|CATALOG_TOML_MAX_BYTES|CATALOG_SBOM_MAX_BYTES|CATALOG_SAMPLE|CATALOG_WORKERS) printf -v "$key" '%s' "$val" ;;
       DATA_BUCKET_PREFIXES|ARTIFACT_BUCKET_NAMES|KEYWORDS|FOLDER_KEYWORDS|HEALTH_FOLDER|MAX_PREFIXES|MAX_OBJECTS|NAMED_ROBOTS|DYNAMO_PROFILE|DYNAMO_TABLES|DYNAMO_MAX_ITEMS|SCAN_MAX_KEYS|GET_MAX_BYTES|GET_SCREEN_LINES) printf -v "$key" '%s' "$val" ;;
       *) error "unknown key in $DISCOVERY_CONF: $key"; exit 1 ;;
@@ -452,6 +470,75 @@ cmd_catalog_check() { # only-list
   return "$rc"
 }
 
+cmd_inventory() { # only-list profile bucket no-fetch
+  local only="$1" one_profile="$2" one_bucket="$3" nofetch="$4"
+  local i name k line prof b rc=0 inv_dir="$STATE_SUBDIR/inventory" combined
+  local -a pairs=() done_buckets=() pargs=() fetch_arg=()
+  for k in INVENTORY_PACKAGE_WORDS INVENTORY_FETCH_LABELS INVENTORY_MAX_ROBOTS INVENTORY_MAX_KEYS_PER_ROBOT INVENTORY_FETCH_CAP INVENTORY_FETCH_MAX_BYTES INVENTORY_WORKERS; do
+    [ -n "${!k:-}" ] || { error "$DISCOVERY_CONF is missing $k"; FAILED=1; return 1; }
+  done
+  [[ "$INVENTORY_MAX_ROBOTS" =~ ^[1-9][0-9]*$ && "$INVENTORY_MAX_KEYS_PER_ROBOT" =~ ^[1-9][0-9]*$ && "$INVENTORY_FETCH_CAP" =~ ^[0-9]+$ && "$INVENTORY_FETCH_MAX_BYTES" =~ ^[1-9][0-9]*$ && "$INVENTORY_WORKERS" =~ ^[1-9][0-9]*$ ]] || { error "INVENTORY_* limits must be numbers"; FAILED=1; return 1; }
+  [ "${#INVENTORY_PATTERNS[@]}" -gt 0 ] || { error "$DISCOVERY_CONF has no INVENTORY_PATTERN line"; FAILED=1; return 1; }
+  for line in "${INVENTORY_PATTERNS[@]}"; do
+    [[ "$line" =~ ^[a-z_]+\|[^|]+$ ]] || { error "bad INVENTORY_PATTERN '$line' (label|glob)"; FAILED=1; return 1; }
+    pargs+=(--pattern "${line/|/=}")
+  done
+  [ "$nofetch" -eq 0 ] || fetch_arg=(--no-fetch)
+  state_dir; (umask 077; mkdir -p "$inv_dir" "$GET_DIR")
+  : >"$inv_dir/summary.tsv"; : >"$inv_dir/samples.tsv"; chmod "$STATE_FILE_MODE" "$inv_dir/summary.tsv" "$inv_dir/samples.tsv"
+  if [ -n "$one_bucket" ]; then
+    pairs+=("$one_profile|$one_bucket")
+  else
+    printf '%-18s %-14s %s\n' PROFILE ACCOUNT "BUCKET LISTING"
+    for i in "${!P_NAME[@]}"; do
+      profile_selected "${P_NAME[$i]}" "$only" || continue
+      if ! aws_run aws s3api list-buckets --profile "${P_NAME[$i]}" --query 'Buckets[].Name' --output text; then
+        printf '%-18s %-14s %s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "cannot list buckets (denied or not logged in)"; continue
+      fi
+      [ "$AWS_OUT" != None ] || AWS_OUT=""
+      for name in $AWS_OUT; do starts_with_any "$name" "$DATA_BUCKET_PREFIXES" && pairs+=("${P_NAME[$i]}|$name"); done
+      printf '%-18s %-14s %s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "listed"
+    done
+    for line in ${INVENTORY_BUCKETS[@]+"${INVENTORY_BUCKETS[@]}"}; do
+      IFS='|' read -r prof b <<<"$line"
+      profile_selected "$prof" "$only" && pairs+=("$prof|$b")
+    done
+  fi
+  [ "${#pairs[@]}" -gt 0 ] || { error "inventory: no robot data bucket to inventory"; FAILED=1; return 1; }
+  for line in "${pairs[@]}"; do
+    IFS='|' read -r prof b <<<"$line"
+    [[ "$b" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { error "bad bucket name: $b"; FAILED=1; continue; }
+    case " ${done_buckets[*]-} " in *" $b "*) log "inventory: $b already read through another profile; skipped for $prof"; continue ;; esac
+    echo
+    if python3 -I "$SCRIPT_DIR/s3-robot-inventory.py" --profile "$prof" --bucket "$b" --health-folder "$HEALTH_FOLDER" \
+        "${pargs[@]}" --package-words "$INVENTORY_PACKAGE_WORDS" --fetch-labels "$INVENTORY_FETCH_LABELS" \
+        --fetch-cap "$INVENTORY_FETCH_CAP" --fetch-max-bytes "$INVENTORY_FETCH_MAX_BYTES" --max-robots "$INVENTORY_MAX_ROBOTS" \
+        --max-keys-per-robot "$INVENTORY_MAX_KEYS_PER_ROBOT" --workers "$INVENTORY_WORKERS" ${fetch_arg[@]+"${fetch_arg[@]}"} \
+        --out-dir "$inv_dir/$b" --get-dir "$GET_DIR"; then
+      done_buckets+=("$b")
+    else
+      rc=1
+    fi
+    [ -f "$inv_dir/$b/summary.tsv" ] && cat "$inv_dir/$b/summary.tsv" >>"$inv_dir/summary.tsv"
+    [ -f "$inv_dir/$b/samples.tsv" ] && cat "$inv_dir/$b/samples.tsv" >>"$inv_dir/samples.tsv"
+  done
+  echo
+  log "== inventory summary (profile, bucket, status, robots, objects, software_version, installed_packages, package-like)"
+  printf '%-16s %-44s %-11s %7s %8s %6s %6s %6s\n' PROFILE BUCKET STATUS ROBOTS OBJECTS SW_VER INST_PK PKG_LK
+  while IFS=$'\t' read -r prof b st robots objs sv ip pl _; do
+    printf '%-16s %-44s %-11s %7s %8s %6s %6s %6s\n' "$prof" "$b" "$st" "$robots" "$objs" "$sv" "$ip" "$pl"
+  done <"$inv_dir/summary.tsv"
+  combined="$(awk -F'\t' '$3=="ok" { n += $7; l += $8 } END { printf "%d %d", n, l }' "$inv_dir/summary.tsv")"
+  if [ "${combined%% *}" -eq 0 ]; then
+    log "installed-packages file: NOT FOUND in any readable bucket (matching '*installed-packages*'; package-report-like names: ${combined##* }); the per-bucket listing proving it is objects.tsv under $inv_dir/<bucket>/"
+  else
+    log "installed-packages file: found, ${combined%% *} object(s) in total"
+  fi
+  log "saved: $inv_dir/summary.tsv, $inv_dir/samples.tsv (sample paths), per bucket report.txt and objects.tsv"
+  [ "$rc" -eq 0 ] || FAILED=1
+  return "$rc"
+}
+
 check_name_arg() { [[ "$1" != *[[:cntrl:]]* ]] || { error "bad --name-contains"; exit 2; }; }
 
 main() {
@@ -460,7 +547,7 @@ main() {
   load_settings
   local -a list_prefixes_arg=() keys_arg=()
   local file="" bundle_name=""
-  local only="" profile="" bucket="" prefix="" name="" depth=1 max="" delim=0 have_prefix=0
+  local only="" profile="" bucket="" prefix="" name="" depth=1 max="" delim=0 have_prefix=0 nofetch=0
   local -a robots=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -476,6 +563,7 @@ main() {
       --name) [ "$#" -ge 2 ] || { error "--name needs a value"; exit 2; }; bundle_name="$2"; shift 2 ;;
       --key) [ "$#" -ge 2 ] || { error "--key needs a value"; exit 2; }; keys_arg+=("$2"); shift 2 ;;
       --max-bytes) [ "$#" -ge 2 ] || { error "--max-bytes needs a number"; exit 2; }; max="$2"; shift 2 ;;
+      --no-fetch) nofetch=1; shift ;;
       --robot) [ "$#" -ge 2 ] || { error "--robot needs a prefix"; exit 2; }; robots+=("$2"); shift 2 ;;
       -h|--help) usage; exit 0 ;;
       *) error "unknown option: $1"; usage >&2; exit 2 ;;
@@ -511,6 +599,10 @@ main() {
       [ -n "$file" ] || { error "bundles needs --file"; exit 2; }
       [[ "$bundle_name" =~ ^[a-z0-9][a-z0-9.+-]*$ || -z "$bundle_name" ]] || { error "bad --name"; exit 2; }
       cmd_bundles "$file" "$bundle_name" || rc=1 ;;
+    inventory)
+      [ -z "$bucket" ] && [ -z "$profile" ] || { [ -n "$bucket" ] && [ -n "$profile" ] || { error "inventory needs --profile and --bucket together"; exit 2; }; }
+      [ -z "$bucket" ] || [[ "$bucket" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { error "bad bucket name"; exit 2; }
+      cmd_inventory "$only" "$profile" "$bucket" "$nofetch" || rc=1 ;;
     catalog-check) cmd_catalog_check "$only" || rc=1 ;;
     dynamo) cmd_dynamo "${profile:-$DYNAMO_PROFILE}" ;;
     *) error "unknown subcommand: $sub"; usage >&2; exit 2 ;;

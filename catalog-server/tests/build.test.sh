@@ -37,12 +37,14 @@ case "$1" in
   build) [ -f "$FAKE/fail_build" ] && exit 101
          [ -f "$FAKE/nobuild" ] || { mkdir -p target/release; echo bin >target/release/catalog-sync; chmod +x target/release/catalog-sync; touch -d "@$(( $(date +%s) + ${RANDOM} ))" target/release/catalog-sync; }
          exit 0 ;;
+  fmt) [ -f "$FAKE/fail_fmt" ] && { echo "Diff in src/a.rs"; exit 1; }; [ -f "$FAKE/needs_fmt" ] && [[ "$*" == *--check* ]] && exit 1; exit 0 ;;
   clippy) [ -f "$FAKE/fail_lint" ] && { echo "error: unused variable"; exit 101; }; exit 0 ;;
   test) case "$*" in
           *--lib*) echo "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured"; echo "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured" ;;
           *--test*) if [ -f "$FAKE/fail_int" ]; then echo "test pg::broken ... FAILED"; echo "test result: FAILED. 6 passed; 1 failed; 0 ignored"; exit 101; fi
                     echo "test result: ok. 7 passed; 0 failed; 0 ignored" ;;
         esac ;;
+  audit) echo "AUDIT_ARGS $*" >>"$FAKE/audit.args"; [ -f "$FAKE/fail_audit" ] && { echo "ID:       RUSTSEC-2099-0001"; echo "Crate:    badcrate"; echo "error: 1 vulnerability found!"; exit 1; }; exit 0 ;;
   deb) mkdir -p target/debian; touch target/debian/novarc-catalog-sync_0.1.0_amd64.deb ;;
 esac
 exit 0
@@ -65,6 +67,7 @@ p=""; for ((i=1;i<=$#;i++)); do [ "${!i}" = --profile ] && { j=$((i+1)); p="${!j
 case "$1 $2" in
   "sts get-caller-identity") [ -f "$FAKE/login_$p" ] && echo 123456789012 ;;
   "sso login") [ -f "$FAKE/login_fails" ] || touch "$FAKE/login_$p" ;;
+  "sso logout") rm -f "$FAKE"/login_ota3-* ;;
 esac
 X
 fake id <<'X'
@@ -128,12 +131,27 @@ fake systemctl <<'X'
 echo "systemctl $*" >>"$FAKE/calls.log"
 case "$1" in
   list-unit-files) [ -f "$FAKE/installed" ] && echo "$2 enabled" ;;
-  show) case "$4" in ActiveState) cat "$FAKE/state" 2>/dev/null || echo inactive ;; Result) cat "$FAKE/result" 2>/dev/null || echo success ;; esac ;;
-  is-active) [ -f "$FAKE/active" ] && { echo active; exit 0; }; echo inactive; exit 3 ;;
-  is-enabled) [ -f "$FAKE/active" ] && { echo enabled; exit 0; }; echo disabled; exit 1 ;;
+  show) case "$*" in
+          *InvocationID*) echo "InvocationID=$(cat "$FAKE/invocation" 2>/dev/null || echo abc123)"; echo "Result=$(cat "$FAKE/result" 2>/dev/null || echo success)"; echo "ExecMainStatus=$(cat "$FAKE/exitcode" 2>/dev/null || echo 0)" ;;
+          *) case "$4" in
+               ActiveState) cat "$FAKE/state" 2>/dev/null || echo inactive ;;
+               Result) cat "$FAKE/result" 2>/dev/null || echo success ;;
+               NeedDaemonReload) [ -f "$FAKE/needreload" ] && echo yes || echo no ;;
+               LastTriggerUSec) cat "$FAKE/lasttrigger" 2>/dev/null ;;
+               TimersMonotonic) echo "{ OnBootUSec=2min ; next_elapse=1min }{ OnUnitActiveUSec=$(cat "$FAKE/interval" 2>/dev/null || echo 1h) ; next_elapse=1h }" ;;
+             esac ;;
+        esac ;;
+  is-active) case "$*" in *.service*) [ -f "$FAKE/svc_active" ] && { echo active; exit 0; } ;; *) [ -f "$FAKE/active" ] && { echo active; exit 0; } ;; esac; echo inactive; exit 3 ;;
+  is-enabled) [ -f "$FAKE/disabled" ] && { echo disabled; exit 1; }; echo enabled; exit 0 ;;
   list-timers) echo "Mon 2026-12-07 23:00:00 UTC 5min left" ;;
-  enable) touch "$FAKE/active" ;;
-  disable) rm -f "$FAKE/active" ;;
+  daemon-reload) rm -f "$FAKE/needreload"; [ -f "$FAKE/fail_reload" ] && exit 1 ;;
+  reset-failed) rm -f "$FAKE/state" ;;
+  start) case "$2" in
+           *.timer) touch "$FAKE/active" ;;
+           *.service) [ -f "$FAKE/limit_hit" ] && [ "$(cat "$FAKE/state" 2>/dev/null)" = failed ] && exit 1; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; echo exit-code >"$FAKE/result"; echo 3 >"$FAKE/exitcode"; exit 1; } ;;
+         esac ;;
+  restart) echo "restart $2" >>"$FAKE/order.log"; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; exit 1; } ;;
+  stop) case "$2" in *.timer) echo "stop timer" >>"$FAKE/order.log"; rm -f "$FAKE/active" ;; *.service) echo "stop service" >>"$FAKE/order.log"; [ -f "$FAKE/fail_stop_service" ] && exit 1; rm -f "$FAKE/svc_active" ;; esac ;;
 esac
 exit 0
 X
@@ -248,6 +266,14 @@ check "test: failing stage: exit 1" test "$RC" -eq 1
 check "test: failing stage shown FAIL with counts" bash -c "grep -E '^FAIL +integration +6 +1' '$TMP/out'"
 check "test: failing test name shown" has "test pg::broken ... FAILED" "$TMP/out"
 check "test: other stages still reported" bash -c "grep -qE '^PASS +unit' '$TMP/out'"
+world; touch "$FAKE/fail_fmt"; run test
+check "test: format failure: exit 1, other stages still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +fmt' '$TMP/out' && grep -qE '^PASS +lint' '$TMP/out'"
+world; run test --stage fmt
+check "test --stage fmt: only the fmt row" bash -c "[ '$RC' -eq 0 ] && grep -qE '^PASS +fmt' '$TMP/out' && ! grep -qE '^(PASS|FAIL) +(lint|unit|integration)' '$TMP/out'"
+world; run format
+check "format: already formatted when the check passes" bash -c "[ '$RC' -eq 0 ] && grep -q 'already formatted' '$TMP/out' && ! grep -q 'cargo fmt --all |' '$CALLS'"
+world; touch "$FAKE/needs_fmt"; run format
+check "format: rewrites when the check fails" bash -c "[ '$RC' -eq 0 ] && grep -q 'formatted' '$TMP/out' && grep -q 'cargo fmt --all |' '$CALLS'"
 world; touch "$FAKE/fail_lint"; run test
 check "test: lint failure: exit 1, tests still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +lint' '$TMP/out' && grep -qE '^PASS +unit' '$TMP/out'"
 world; : >"$ETC/catalog.env"; run test
@@ -398,17 +424,38 @@ check "status shows a failed first run clearly" has "last run FAILED (state fail
 check "status shows aws logged in" has "aws ota3-prod: logged in" "$TMP/out"
 world; touch "$FAKE/installed"; echo inactive >"$FAKE/state"; echo success >"$FAKE/result"; mkdir -p "$TMP/run/timer.d"; touch "$TMP/run/timer.d/dev.conf"; run status
 check "status healthy service" has "service: inactive (last result success)" "$TMP/out"
-check "status shows the dev interval override" has "development interval override active" "$TMP/out"
+check "status shows the dev interval override" has "development override active" "$TMP/out"
+check "status: timer enabled state, no warning when enabled" bash -c "grep -q 'timer: enabled, ' '$TMP/out' && ! grep -q 'reinstall the package' '$TMP/out'"
+check "status: last run never when the timer has not fired" has "last: never" "$TMP/out"
+check "status: interval value and the override label" has "timer: interval 1h (development override active" "$TMP/out"
+world; touch "$FAKE/installed" "$FAKE/disabled"; echo "Tue 2026-12-08 12:00:00 MST" >"$FAKE/lasttrigger"; echo 30s >"$FAKE/interval"; run status
+check "status: a disabled timer is shown and warned about" bash -c "grep -q 'timer: disabled, ' '$TMP/out' && grep -q 'timer: disabled; the package enables it at install, reinstall the package to fix' '$TMP/out'"
+check "status: last run time shown" has "last: Tue 2026-12-08 12:00:00 MST" "$TMP/out"
+check "status: packaged default interval labelled" has "timer: interval 30s (packaged default)" "$TMP/out"
 
 world; run start
-check "start not installed: exit 0, says so" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'enable' '$CALLS'"
+check "start not installed: exit 0, says so" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl start' '$CALLS'"
 world; touch "$FAKE/installed"; run start
-check "start: AWS login first, then enables the timer" bash -c "[ '$RC' -eq 0 ] && grep -nE 'sso login|enable --now' '$CALLS' | head -1 | grep -q 'sso login' && grep -q 'enable --now novarc-catalog-sync.timer' '$CALLS'"
+check "start: AWS login first, then starts the timer" bash -c "[ '$RC' -eq 0 ] && grep -nE 'sso login|systemctl start' '$CALLS' | head -1 | grep -q 'sso login' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS'"
+check "start: never enables the timer" bash -c "! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+check "start: reset-failed runs before the start" bash -c "grep -nE 'reset-failed|systemctl start' '$CALLS' | head -1 | grep -q 'reset-failed'"
+check "start: enabled timer gives no warning" hasnt "reinstall the package" "$TMP/out"
 run start
 check "start again: already running" has "timer: already running" "$TMP/out"
+world; touch "$FAKE/installed" "$FAKE/disabled"; run start
+check "start with a disabled timer: warns, names the reinstall, still starts, never enables" bash -c "[ '$RC' -eq 0 ] && grep -q 'package enables it at install, reinstall the package' '$TMP/out' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS' && ! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/needreload"; run start
+check "start with changed unit files: daemon-reload first, verified" bash -c "[ '$RC' -eq 0 ] && grep -nE 'daemon-reload|systemctl start' '$CALLS' | head -1 | grep -q 'daemon-reload' && grep -q 'daemon-reload (created)' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/needreload" "$FAKE/fail_reload"; run start
+check "start: daemon-reload that does not clear the flag: exit 1, timer not started" bash -c "[ '$RC' -eq 1 ] && ! grep -q 'systemctl start' '$CALLS'"
+world; touch "$FAKE/installed"; run start
+check "start without a pending reload: says already loaded, no daemon-reload" bash -c "grep -q 'unit files already loaded' '$TMP/out' && ! grep -q 'daemon-reload' '$CALLS'"
+world; touch "$FAKE/installed"; echo failed >"$FAKE/state"; run start
+check "start after a failed run: failed state cleared first" bash -c "grep -q 'failed state cleared' '$TMP/out' && ! test -e '$FAKE/state'"
 world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run start --interval 30s
 D="$TMP/run/timer.d/dev.conf"
 check "interval 30s: drop-in text exact" bash -c "[ \"\$(cat '$D')\" = \"\$(printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=30s\nRandomizedDelaySec=0')\" ]"
+check "interval: written to a temp file and renamed into place, root:root 0644" bash -c "grep -q 'sudo install -m 0644 -o root -g root .* $D.new' '$CALLS' && grep -q 'sudo mv -f $D.new $D' '$CALLS' && ! test -e '$D.new'"
 check "interval: daemon-reload ran" has "systemctl daemon-reload" "$CALLS"
 : >"$CALLS"; run start --interval 30s
 check "same interval again: already, no reload" bash -c "grep -q 'interval: already 30s' '$TMP/out' && ! grep -q daemon-reload '$CALLS'"
@@ -424,21 +471,66 @@ run start --x; check "start: unknown option exit 2" test "$RC" -eq 2
 
 world; run stop
 check "stop not installed: exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out'"
-world; touch "$FAKE/installed" "$FAKE/active"; run stop
-check "stop: disables the timer" bash -c "grep -q 'disable --now novarc-catalog-sync.timer' '$CALLS' && grep -q 'timer: stopped' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/active" "$FAKE/svc_active"; run stop
+check "stop: service first, then timer; no disable" bash -c "[ \"\$(tr '\n' '|' <'$FAKE/order.log')\" = 'stop service|stop timer|' ] && ! grep -q 'disable' '$CALLS' && grep -q 'service: stopped' '$TMP/out' && grep -q 'timer: stopped' '$TMP/out'"
 run stop
-check "stop again: already stopped" has "timer: already stopped" "$TMP/out"
+check "stop again: already stopped, both" bash -c "grep -q 'service: already stopped' '$TMP/out' && grep -q 'timer: already stopped' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/active" "$FAKE/svc_active" "$FAKE/fail_stop_service"; run stop
+check "stop: a failing service stop still stops the timer, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'stop timer' '$FAKE/order.log' && grep -q 'could not stop novarc-catalog-sync.service' '$TMP/out'"
 
-world; echo "old" >"$C/logs/catalog-sync.1.log"; sleep 1; echo "newest line" >"$C/logs/catalog-sync.2.log"; touch "$FAKE/installed"; run logs --lines 5
-check "logs: newest spdlog file shown, older not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run restart
+check "restart: exit 0; reset-failed, restart of the service, start of the timer in that order" bash -c "[ '$RC' -eq 0 ] && [ \"\$(grep -E '^systemctl (reset-failed|restart|start novarc-catalog-sync.timer)' '$CALLS' | awk '{print \$2}' | tr '\n' ' ')\" = 'reset-failed restart start ' ]"
+check "restart: AWS login first" bash -c "grep -nE 'sso login|systemctl restart' '$CALLS' | head -1 | grep -q 'sso login' || grep -q 'aws sts' '$CALLS'"
+check "restart: the timer is started, never restarted" bash -c "! grep -q 'restart novarc-catalog-sync.timer' '$CALLS' && grep -q 'timer: active' '$TMP/out'"
+check "restart: never enables or disables" bash -c "! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/fail_unit"; run restart
+check "restart with a failing run: exit 1, timer still started" bash -c "[ '$RC' -eq 1 ] && grep -q 'restarted run failed' '$TMP/out' && grep -q 'systemctl start novarc-catalog-sync.timer' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run restart --interval 30s
+check "restart --interval: drop-in written, reload, then the restart" bash -c "[ '$RC' -eq 0 ] && grep -q 'OnUnitActiveSec=30s' '$D' && grep -nE 'daemon-reload|systemctl restart' '$CALLS' | head -1 | grep -q daemon-reload"
+run restart --interval 5min; check "restart bad interval: exit 2" test "$RC" -eq 2
+run restart --x; check "restart unknown option: exit 2" test "$RC" -eq 2
+world; run restart
+check "restart not installed: exit 0, nothing restarted" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl restart' '$CALLS'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/disabled"; run restart
+check "restart with a disabled timer: warns, never enables" bash -c "grep -q 'reinstall the package' '$TMP/out' && ! grep -qE 'systemctl (enable|disable)' '$CALLS'"
+
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; echo inv42 >"$FAKE/invocation"; run trigger
+check "trigger: exit 0, systemd start of the service, success reported" bash -c "[ '$RC' -eq 0 ] && grep -q 'systemctl start novarc-catalog-sync.service' '$CALLS' && grep -q 'service result success (exit 0)' '$TMP/out'"
+check "trigger: AWS login before, reset-failed before the start" bash -c "grep -nE 'reset-failed|systemctl start novarc-catalog-sync.service' '$CALLS' | head -1 | grep -q reset-failed"
+check "trigger: only that invocation's journal lines" bash -c "grep -q 'journalctl _SYSTEMD_INVOCATION_ID=inv42 --no-pager' '$CALLS' && grep -q 'journal line' '$TMP/out' && ! grep -q 'journalctl -u' '$CALLS'"
+check "trigger: the timer is not touched" bash -c "! grep -q 'timer' <(grep '^systemctl \(start\|stop\|restart\)' '$CALLS')"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/fail_unit"; run trigger
+check "trigger with a failing unit: exit 1, result and exit code shown, journal shown" bash -c "[ '$RC' -eq 1 ] && grep -q 'service FAILED (result exit-code, exit 3)' '$TMP/out' && grep -q 'journal line' '$TMP/out'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/limit_hit"; echo failed >"$FAKE/state"; run trigger
+check "trigger after a failed run: reset-failed lets the start through" bash -c "[ '$RC' -eq 0 ] && grep -q 'failed state cleared' '$TMP/out' && test -s '$FAKE/service.runs'"
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/needreload"; run trigger
+check "trigger with changed unit files: daemon-reload first" bash -c "grep -nE 'daemon-reload|systemctl start novarc-catalog-sync.service' '$CALLS' | head -1 | grep -q daemon-reload"
+world; run trigger
+check "trigger not installed: exit 0, nothing started" bash -c "[ '$RC' -eq 0 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'systemctl start' '$CALLS'"
+world; touch "$FAKE/installed"; run trigger
+check "trigger without the AWS login: login first (device code), fails when it fails" bash -c "grep -q 'sso login' '$CALLS'"
+
+world; echo "newest line" >"$C/logs/catalog-sync_2026-09-03.log"; echo "old" >"$C/logs/catalog-sync_2026-09-02.log"; echo "legacy" >"$C/logs/catalog-sync.log"; echo "rotated" >"$C/logs/catalog-sync.1.log"; touch -d '2020-01-01' "$C/logs/catalog-sync_2026-09-03.log"; touch "$FAKE/installed"; run logs --lines 5
+check "logs: file of the latest day by its name shown (not by mtime); older day, catalog-sync.log and .1 not" bash -c "grep -q 'newest line' '$TMP/out' && ! grep -qx 'old' '$TMP/out' && ! grep -qx 'legacy' '$TMP/out' && ! grep -qx 'rotated' '$TMP/out'"
 check "logs: journal of the unit shown" bash -c "grep -q 'journal line' '$TMP/out' && grep -q 'journalctl -u novarc-catalog-sync.service -n 5' '$CALLS'"
 : >"$CALLS"; run logs --files-only; check "logs --files-only: no journal call" bash -c "! grep -q journalctl '$CALLS'"
 run logs --journal-only; check "logs --journal-only: no file section" bash -c "! grep -q 'newest line' '$TMP/out' && grep -q 'journal line' '$TMP/out'"
 world; run logs
-check "logs not installed: clean messages, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'journal: not installed' '$TMP/out' && grep -q 'no catalog-sync log file' '$TMP/out'"
+check "logs not installed: clean messages, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'journal: not installed' '$TMP/out' && grep -q 'no catalog-sync_YYYY-MM-DD.log file' '$TMP/out'"
 run logs --lines x; check "logs bad --lines: exit 2" test "$RC" -eq 2
-world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync.log"; run logs --files-only
+world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync_2026-09-03.log"; run logs --files-only
 check "logs reads the packaged log directory too" has "system file line" "$TMP/out"
+
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run logout
+check "logout: exit 0, one aws sso logout as novarc, every profile logged out, created" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws sso logout' '$CALLS') -eq 1 ] && grep -q 'sudo -u novarc env' '$CALLS' && grep -q 'logged out of every profile (ota3-dev ota3-prod' '$TMP/out' && ! test -e '$FAKE/login_ota3-dev' && ! test -e '$FAKE/login_ota3-prod'"
+check "logout: ambient AWS keys unset" bash -c "! grep -q AMBIENT '$CALLS'"
+: >"$CALLS"; run logout
+check "logout again: already logged out, no second aws sso logout" bash -c "[ '$RC' -eq 0 ] && grep -q 'already logged out' '$TMP/out' && ! grep -q 'sso logout' '$CALLS'"
+world; touch "$FAKE/login_ota3-dev"; run logout; world; touch "$FAKE/login_ota3-prod"; run logout
+check "logout with only one profile logged in: still one logout" bash -c "[ '$RC' -eq 0 ] && grep -q 'logged out of every profile' '$TMP/out'"
+world; rm -f "$FAKE/user"; run logout
+check "logout without the service user: nothing to do, exit 0, no aws call" bash -c "[ '$RC' -eq 0 ] && grep -q 'does not exist yet' '$TMP/out' && ! grep -q '^aws' '$CALLS'"
+run logout --x; check "logout with an option: exit 2" test "$RC" -eq 2
 
 IC="$ETC/catalog-sync.toml"; IMETA="$FAKE/meta/$(printf '%s' "$IC" | tr / _)"
 world; mkinstalled; cp "$IC" "$TMP/before.toml"; run config
@@ -457,6 +549,39 @@ world; run config
 check "config: config not installed yet: deferred, exit 0, nothing written" bash -c "[ '$RC' -eq 0 ] && grep -q 'deferred' '$TMP/out' && ! test -e '$IC'"
 world; mkinstalled; rm -f "$C/config/catalog-sync.toml"; run config
 check "config: repo config missing: exit 1" test "$RC" -eq 1
+world; mkinstalled; ROBOT_T='\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "swr-test"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\naws_profile = "cat-prod"\n'
+printf "$ROBOT_T" >>"$C/config/catalog-sync.toml"; printf '\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\n' >>"$IC"; cp "$IC" "$TMP/before.toml"; run config
+check "config: robot_data tables get their aws_profile (id robot_data:KEY), seven lines in all" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 7 ] && grep -q '7 aws_profile line(s) added' '$TMP/out' && diff <(awk '/^\\[robot_data/{t=\$0} /^aws_profile/&&t!=\"\"{print t, \$3}' '$IC') <(printf '%s\n' '[robot_data.swr-test] \"swr-test\"' '[robot_data.cat-prod] \"cat-prod\"')"
+check "config: robot_data lines sit right after the bucket line, other lines unchanged" bash -c "diff <(grep -v '^aws_profile' '$IC') '$TMP/before.toml' && grep -A1 'swr-test\"\$' '$IC' | grep -q '^aws_profile = \"swr-test\"'"
+run config; check "config again with robot_data: already" has "already has the aws_profile lines" "$TMP/out"
+RT='\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "ota3-prod"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\naws_profile = "ota3-prod"\n'
+dworld() { world; mkinstalled; printf "$RT" >>"$C/config/catalog-sync.toml"; printf "$RT" | grep -v '^aws_profile' >>"$IC"; sed -i 's/^\(\[robot_data.*\)$/\1/' "$IC"; run config; cp "$IC" "$TMP/pre-deny.toml"; : >"$CALLS"; }
+world; mkinstalled; printf "$RT" >>"$C/config/catalog-sync.toml"; cp "$IC" "$TMP/before.toml"; run config
+check "config: robot_data tables missing in the installed file are appended, created, backup made" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data: 2 table(s) added' '$TMP/out' && [ \$(grep -c '^\\[robot_data' '$IC') -eq 2 ] && grep -q 'novarc-data-us-west-2-cat-prod' '$IC' && cmp -s \$(ls '$ETC'/catalog-sync.toml.bak-* | head -1) '$TMP/before.toml'"
+check "config: the old content stays in front, in order; each table has its aws_profile" bash -c "diff <(grep -v '^aws_profile' '$IC' | head -n \$(wc -l <'$TMP/before.toml')) '$TMP/before.toml' && awk '/^\\[robot_data/{t=\$0} /^aws_profile/&&t!=\"\"{print t, \$3}' '$IC' | grep -c 'ota3-prod' | grep -qx 2"
+check "config: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+run config; check "config again: robot_data tables already present, nothing appended" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has the robot_data tables' '$TMP/out' && [ \$(grep -c '^\\[robot_data' '$IC') -eq 2 ]"
+world; mkinstalled; run config
+check "config with no robot_data table in the repository config: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'has no robot_data table' '$TMP/out'"
+
+dworld; run deny swr-test
+check "deny: exit 0, only the swr-test table gets ota3-dev, backup made, message says allow" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data:swr-test now uses profile ota3-dev' '$TMP/out' && diff <(awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC') <(echo '\"ota3-dev\"') && ! diff -q '$IC' '$TMP/pre-deny.toml' >/dev/null && grep -l -x 'aws_profile = \"ota3-prod\"' '$ETC'/catalog-sync.toml.bak-* >/dev/null"
+check "deny: every other line unchanged (one line differs)" bash -c "[ \$(diff '$IC' '$TMP/pre-deny.toml' | grep -c '^<') -eq 1 ]"
+check "deny: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+cp "$IC" "$TMP/denied.toml"; run deny swr-test; check "deny again: already, exit 0, file unchanged" bash -c "[ '$RC' -eq 0 ] && grep -q 'already uses profile ota3-dev' '$TMP/out' && cmp -s '$IC' '$TMP/denied.toml'"
+run config; check "config after deny leaves the denied profile alone" bash -c "grep -q 'left as it is' '$TMP/out' && awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC' | grep -q ota3-dev"
+run allow; check "allow: the file is as before the deny, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'restored' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+run allow; check "allow again: already, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'already as in the repository config' '$TMP/out'"
+dworld; run deny swr-test --profile ota3-prod
+check "deny with the bucket's own profile: refused, exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q \"bucket's own profile\" '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny nope; check "deny unknown key: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q 'no \[robot_data.nope\] table' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny swr-test --profile not-in-config; check "deny with a profile outside the sync config: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q 'not one of the sync config' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny; check "deny without a key: exit 2" test "$RC" -eq 2
+run deny 'a;b'; check "deny with a bad key: exit 2" test "$RC" -eq 2
+run deny a b; check "deny with two keys: exit 2" test "$RC" -eq 2
+run allow x; check "allow with an argument: exit 2" test "$RC" -eq 2
+world; run deny swr-test; check "deny with no installed config: exit 1" test "$RC" -eq 1
+
 world; mkinstalled; printf 'x = 1\n' >"$IC"; run config
 check "config: installed file without sources: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && [ \"\$(cat '$IC')\" = 'x = 1' ]"
 
@@ -465,6 +590,25 @@ check "run: adds the profile lines before it runs the binary" bash -c "[ '$RC' -
 world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/installed"; run start
 check "start: adds the profile lines too" bash -c "[ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
 check "config: no command or output carries the database password" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
+
+world; run test --stage audit
+check "audit: PASS row, exit 0, cargo audit --deny warnings in the repository" bash -c "[ '$RC' -eq 0 ] && grep -qE '^PASS +audit' '$TMP/out' && grep -q 'AUDIT_ARGS audit --deny warnings\$' '$FAKE/audit.args'"
+check "audit: no other stage ran" bash -c "! grep -qE '^(PASS|FAIL) +(fmt|lint|unit|integration)' '$TMP/out'"
+check "audit: ambient AWS keys unset for cargo audit" bash -c "! grep -q AMBIENT '$CALLS' && grep '^cargo audit' '$CALLS' | grep -q 'KEY=unset'"
+check "audit: the note says 0 accepted" has "accepted advisories: 0" "$TMP/out"
+touch "$FAKE/fail_audit"; run test --stage audit
+check "audit finding: FAIL row, exit 1, advisory shown" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +audit' '$TMP/out' && grep -q 'RUSTSEC-2099-0001' '$TMP/out'"
+world; printf '# accepted\nRUSTSEC-2099-0002 | no fix released, only used in tests | review-by 2999-01-01\nRUSTSEC-2099-0003 | vendored, not reachable | review-by 2999-06-30\n' >"$C/audit-accepted.txt"; run test --stage audit
+check "accepted advisories: passed as --ignore and listed" bash -c "[ '$RC' -eq 0 ] && grep -q 'audit --deny warnings --ignore RUSTSEC-2099-0002 --ignore RUSTSEC-2099-0003' '$FAKE/audit.args' && grep -q 'accepted advisories: 2' '$TMP/out'"
+world; printf 'RUSTSEC-2020-0001 | old | review-by 2000-01-01\n' >"$C/audit-accepted.txt"; run test --stage audit
+check "accepted advisory past its review date: FAIL, cargo audit not run" bash -c "[ '$RC' -eq 1 ] && grep -q 'review date 2000-01-01 has passed' '$TMP/out' && ! test -e '$FAKE/audit.args'"
+for bad in "RUSTSEC-1 | r | review-by 2999-01-01" "RUSTSEC-2099-0004 |  | review-by 2999-01-01" "RUSTSEC-2099-0004 | r | someday" "RUSTSEC-2099-0004 | r"; do
+  world; printf '%s\n' "$bad" >"$C/audit-accepted.txt"; run test --stage audit
+  check "malformed accepted entry '$bad': FAIL, nothing suppressed" bash -c "[ '$RC' -eq 1 ] && grep -q 'expected' '$TMP/out' && ! test -e '$FAKE/audit.args'"
+done
+world; run test
+check "test without --stage includes the audit row" bash -c "grep -qE '^PASS +audit' '$TMP/out'"
+run test --stage bogus; check "test: bad stage exit 2" test "$RC" -eq 2
 
 check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/build.sh' '$SRC/build.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
 
