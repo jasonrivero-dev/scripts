@@ -220,7 +220,7 @@ step_sync_profiles() { # adds the repo config's aws_profile lines to the install
   plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="$want" -f "$awk_file")"
   differs="$(printf '%s\n' "$plan" | grep '^differs ')"
   while IFS= read -r line; do [ -n "$line" ] && warn "sync config: ${line#differs } (profile in the installed file, profile in the repo): left as it is"; done <<<"$differs"
-  printf '%s\n' "$plan" | grep -q '^seen ' || { error "sync config: $RUN_CONFIG has no source or artifacts table"; return 1; }
+  printf '%s\n' "$plan" | grep -q '^seen ' || { error "sync config: $RUN_CONFIG has no source, artifacts or robot_data table"; return 1; }
   add="$(printf '%s\n' "$plan" | grep -c '^add ')"
   if [ "$add" -eq 0 ]; then log "sync config: $RUN_CONFIG already has the aws_profile lines"; return 0; fi
   private_tmp || return 1

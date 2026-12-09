@@ -64,12 +64,12 @@ A profile that is already logged in prints `already logged in as novarc` and no 
 
 ### config
 
-`./build.sh config` adds the five `aws_profile` lines of the repository's `config/catalog-sync.toml` to the installed `/etc/novarc/catalog/catalog-sync.toml`: `ota3-dev` on `unstable-packages` and `artifacts.dev`, `ota3-prod` on `staging-packages`, `prod-packages` and `artifacts.prod`.
+`./build.sh config` adds the `aws_profile` lines of the repository's `config/catalog-sync.toml` to the installed `/etc/novarc/catalog/catalog-sync.toml`: `ota3-dev` on `unstable-packages` and `artifacts.dev`, `ota3-prod` on `staging-packages`, `prod-packages` and `artifacts.prod`. Each `[robot_data.<key>]` table gets `aws_profile = "<key>"` as its profile name, matched by the id `robot_data:<key>`.
 
 - A backup `catalog-sync.toml.bak-<UTC time>` is written first; the file stays `root:novarc` mode 0640.
 - No other line changes. A source that already has a different `aws_profile` keeps it and is reported as `left as it is`.
 - `already has the aws_profile lines` when nothing is missing.
-- Installed file not present yet: `deferred`, exit 0. Repository config missing, or the installed file without a source or artifacts table: exit 1.
+- Installed file not present yet: `deferred`, exit 0. Repository config missing, or the installed file without a source, artifacts or robot_data table: exit 1.
 - Laptop only. On EC2 the file keeps no `aws_profile` lines (instance role).
 
 `init`, `aws`, `start`, `restart`, `trigger` and `run` run this step by themselves before their AWS steps.

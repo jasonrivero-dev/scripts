@@ -1,4 +1,4 @@
-# Reads a catalog-sync.toml. mode=map prints "id=profile" for every source and artifacts table that has an aws_profile.
+# Reads a catalog-sync.toml. mode=map prints "id=profile" for every source, artifacts and robot_data table that has an aws_profile.
 # mode=plan / mode=apply compare against `want` (lines "id=profile"): plan prints what would be added or differs, apply prints
 # the file with a missing aws_profile line added right after the table's bucket line. No other line is changed.
 BEGIN {
@@ -25,6 +25,7 @@ function flush(   i, last, add) {
 }
 /^\[\[sources\]\]/ { flush(); kind = "source"; buf[++n] = $0; next }
 /^\[artifacts\.[A-Za-z0-9_-]+\][ \t]*$/ { flush(); kind = "artifacts"; t = $0; sub(/^\[artifacts\./, "", t); sub(/\].*$/, "", t); id = "artifacts:" t; buf[++n] = $0; next }
+/^\[robot_data\.[A-Za-z0-9_-]+\][ \t]*$/ { flush(); kind = "robot_data"; t = $0; sub(/^\[robot_data\./, "", t); sub(/\].*$/, "", t); id = "robot_data:" t; buf[++n] = $0; next }
 /^\[/ { flush(); buf[++n] = $0; next }
 {
   buf[++n] = $0

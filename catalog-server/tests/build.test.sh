@@ -537,6 +537,11 @@ world; run config
 check "config: config not installed yet: deferred, exit 0, nothing written" bash -c "[ '$RC' -eq 0 ] && grep -q 'deferred' '$TMP/out' && ! test -e '$IC'"
 world; mkinstalled; rm -f "$C/config/catalog-sync.toml"; run config
 check "config: repo config missing: exit 1" test "$RC" -eq 1
+world; mkinstalled; ROBOT_T='\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "swr-test"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\naws_profile = "cat-prod"\n'
+printf "$ROBOT_T" >>"$C/config/catalog-sync.toml"; printf '\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\n' >>"$IC"; cp "$IC" "$TMP/before.toml"; run config
+check "config: robot_data tables get their aws_profile (id robot_data:KEY), seven lines in all" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 7 ] && grep -q '7 aws_profile line(s) added' '$TMP/out' && diff <(awk '/^\\[robot_data/{t=\$0} /^aws_profile/&&t!=\"\"{print t, \$3}' '$IC') <(printf '%s\n' '[robot_data.swr-test] \"swr-test\"' '[robot_data.cat-prod] \"cat-prod\"')"
+check "config: robot_data lines sit right after the bucket line, other lines unchanged" bash -c "diff <(grep -v '^aws_profile' '$IC') '$TMP/before.toml' && grep -A1 'swr-test\"\$' '$IC' | grep -q '^aws_profile = \"swr-test\"'"
+run config; check "config again with robot_data: already" has "already has the aws_profile lines" "$TMP/out"
 world; mkinstalled; printf 'x = 1\n' >"$IC"; run config
 check "config: installed file without sources: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && [ \"\$(cat '$IC')\" = 'x = 1' ]"
 
