@@ -89,15 +89,16 @@ Read only: `SELECT` inside a `READ ONLY` transaction on a read-only session; the
    - **Expected:** eight sections and exit `0`: `1` row counts per table (including the four robot tables), `2` versions per source key and stage, `3` bundles with their newest version, `4` pairs seen in several sources, `5` artifact state, `6` components, `7` last sync runs, `8` robots per bucket (robots, with snapshot, malformed, snapshots, changes, last check). `--limit N` sets the rows of sections 3, 4 and 7 (default `REPORT_LIMIT`).
    - The newest version follows the catalog-server rule: `X.Y.Z` above its `X.Y.Z-rcN`, integers compared; other shapes are counted in `other_shape`, not ordered. Depends differences between sources are not stored per source, so section 4 shows sha256, file name and size differences only.
 
-2. The robots of one bucket:
+2. The robots of one bucket. `BUCKET` is the key of a `[robot_data.<key>]` table of the repository's `config/catalog-sync.toml` (`swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod`) or the full bucket name as the robot table keeps it (`novarc-data-us-west-2-novai-test`); a key is replaced by its bucket name and the line `robot: <key> is the key of the bucket <name>` says so. Any other value, such as `synthetic-e2e`, is used as given:
 
    ```bash
    ./catalog-report.sh --robot novai-test
    ```
 
    - **Expected:** one row per robot: `robot_id`, `report`, `snapshot_at`, `entries`, `bundles`, `novarc_other`. `--limit N` shows more rows.
+   - **If it shows `(0 rows)`:** the bucket value matched no robot. Use a key from the config or copy the full bucket name from section 8 of `./catalog-report.sh`.
 
-3. One robot (a robot is always `BUCKET:ROBOT_ID`; ids repeat across buckets):
+3. One robot (a robot is always `BUCKET:ROBOT_ID`, with a key or a full bucket name as above; ids repeat across buckets):
 
    ```bash
    ./catalog-report.sh --robot novai-test:ROBOT_ID
@@ -129,6 +130,7 @@ The sync reads the installed software of each robot from the robot data buckets 
 - **Short names:** old NovAI robots report short names (`luna`); `v_robot_entry` shows `novarc-luna` when that is a catalog package, unless the same snapshot already lists `novarc-luna`.
 - **History:** `robot_snapshot`, `robot_snapshot_entry` and `robot_package_change` (`added`, `removed`, `version_changed`, written by the trigger `robot_changes`; a robot's first snapshot writes none). `v_robot_entry.checked_at` is the last time the report was found, also when it was unchanged.
 - **Skipped reports and entries:** a report over 1 MiB, a 0-byte file, or text that is not a JSON array is skipped and logged (`K`). An empty array `[]` is stored as a snapshot with no entries. An entry without a name or version, or with a name or version over 1024 bytes, is skipped and counted in `E`.
+- **Config:** the sync reads the buckets from the `[robot_data.<key>]` tables of `/etc/novarc/catalog/catalog-sync.toml`. With no such table it skips the robot pass without a message; `./build.sh config` appends the missing tables from the repository config.
 - **Log line per bucket** (from `./build.sh run`): `robot data '<key>': N robot(s) listed, A without a report, R read, S stored, U unchanged, K skipped, F failed, E entries skipped`.
 
 The live test steps are in [BUILD.md](BUILD.md), scenario *Test the robot mapping*.

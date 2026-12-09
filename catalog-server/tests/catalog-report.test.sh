@@ -105,6 +105,24 @@ for bad in ":id" "b:" "b:i:j" "b:i;DROP TABLE robot" "b:i d" "b:'x" ""; do
 done
 world; run --robot swr-test --limit 4
 check "--robot BUCKET lists the robots of the bucket, filtered by bucket, with the limit" bash -c "[ '$RC' -eq 0 ] && grep -q '== Robots of the bucket' '$FAKE/sql.in' && grep -q \"WHERE r.bucket = :'rbucket' ORDER BY r.robot_id LIMIT 4;\" '$FAKE/sql.in' && grep -q -- '-v rbucket=swr-test -v rid= ' '$FAKE/args.log' && ! grep -q '== Bundles installed' '$FAKE/sql.in'"
+mkdir -p "$TMP/crepo/config"
+printf '%s\n' '[[sources]]' 'key = "x"' 'bucket = "other-bucket"' '' '[robot_data.novai-test]' 'bucket = "novarc-data-us-west-2-novai-test"  # robots' 'aws_profile = "novai-test"' '' '[robot_data.swr-test]' 'bucket = "novarc-data-us-west-2-swr-test"' >"$TMP/crepo/config/catalog-sync.toml"
+withconf() { printf 'CATALOG_REPO=%s\nSYNC_CONFIG=config/catalog-sync.toml\n' "$TMP/crepo" >"$R/catalog-server/build.conf"; }
+world; withconf; run --robot novai-test:ID1
+check "--robot KEY:ID: the key is resolved to the bucket of the repo config" bash -c "[ '$RC' -eq 0 ] && grep -q -- '-v rbucket=novarc-data-us-west-2-novai-test -v rid=ID1' '$FAKE/args.log' && grep -q 'novai-test is the key of the bucket novarc-data-us-west-2-novai-test' '$TMP/out'"
+world; withconf; run --robot swr-test
+check "--robot KEY alone: resolved, the second table is not mixed up" has "-v rbucket=novarc-data-us-west-2-swr-test -v rid= " "$FAKE/args.log"
+world; withconf; run --robot novarc-data-us-west-2-novai-test:ID1
+check "--robot full bucket name: used as given, no resolve message" bash -c "grep -q -- '-v rbucket=novarc-data-us-west-2-novai-test -v rid=ID1' '$FAKE/args.log' && ! grep -q 'is the key of' '$TMP/out'"
+world; withconf; run --robot synthetic-e2e:SYNTHETIC-1
+check "--robot synthetic bucket: used as given" has "-v rbucket=synthetic-e2e -v rid=SYNTHETIC-1" "$FAKE/args.log"
+world; withconf; run --robot unknown-key:ID1
+check "--robot unknown key: used as given" has "-v rbucket=unknown-key -v rid=ID1" "$FAKE/args.log"
+world; withconf; run --robot novai
+check "--robot a prefix of a key is not a key: used as given" has "-v rbucket=novai " "$FAKE/args.log"
+world; printf 'CATALOG_REPO=%s\nSYNC_CONFIG=config/missing.toml\n' "$TMP/crepo" >"$R/catalog-server/build.conf"; run --robot novai-test:ID1
+check "--robot with no repo config file: used as given, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q -- '-v rbucket=novai-test -v rid=ID1' '$FAKE/args.log'"
+rm -f "$R/catalog-server/build.conf"
 world; run --robot; check "--robot without a value: exit 2" test "$RC" -eq 2
 
 world; run --limit 5

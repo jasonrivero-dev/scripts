@@ -159,31 +159,33 @@ What stays, on purpose: the installed package and its `/etc/novarc/catalog/catal
 
 ### Test the robot mapping
 
-**Prerequisites:** package installed, `./build.sh init` done, and profiles `swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod` present in `~/.aws/config`. Steps 1 to 9 are also run by `e2e.sh` (phases `test-integration`, `migrate`, `aws`, `run`, `robot-seed`, `report`; see [E2E-RUN.md](E2E-RUN.md)); steps 10 to 13 are manual. The views, rules and the report options used below are in [DATABASE.md](DATABASE.md), sections 4 to 6.
+**Prerequisites:** package installed, `./build.sh init` done, and profiles `swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod` present in `~/.aws/config`. Steps 1 to 11 are also run by `e2e.sh` (phases `build`/`package`, `install`, `migrate`, `aws`, `run`, `robot-seed`, `report`; see [E2E-RUN.md](E2E-RUN.md)); steps 12 to 15 are manual. The views, rules and the report options used below are in [DATABASE.md](DATABASE.md), sections 4 to 6.
 
 Run the steps in order. If a result differs, send that step's output to the `catalog-server` session.
 
 | # | Command | Expected | Proves |
 |---|---------|----------|--------|
 | 1 | `./build.sh test` | Every row `PASS`; the integration row includes `postgres_robot_formats` and `postgres_robot_views`, the seeded-data proof of the bundle mapping, the `installed` flags and the other-software section | C20, mapping tests |
-| 2 | `./build.sh migrate` | `migrations: applied (created)`; again: `already applied` | schema, views, trigger |
-| 3 | `./build.sh aws` | Each robot profile `logged in as novarc` (confirm the device codes) | C22 |
-| 4 | `./build.sh run` | One `robot data '<key>': ...` line per bucket, `F` 0, `S` = robots with a report minus `K`; `run: finished (exit 0)`. Inventory 2026-12-09: novai-test 67, novai-prod 41, swr-test 103, swr-staging 2, cat-prod 2; the 0-byte report `SWR-1915` is skipped | C1, C2, C6, C7, C7a, C21 |
-| 5 | `./build.sh run` | `S=0`, `R=0` on every bucket; `U` = first run's `S` | C3 |
-| 6 | `./catalog-report.sh` | Section 8: `robots` = `snapshots` = first run's `S`; `changes` 0 | C4, C5 baseline |
-| 7 | `./catalog-report.sh --robot novai-test` | Robot list: `snapshot_at`, `entries`, `bundles`, `novarc_other` | C2 |
-| 8 | `./robot-seed.sh all` (needs the catalog filled by step 4; if `no bundle version with components`, run `./build.sh run --force` first) | `created`; `show` with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, other software with `novarc-seed-unknown` first, then `curl`; eight `verify: PASS`; `removed`; exit 0. Same as the `robot-seed` phase of `e2e.sh` | C11 to C14, C16, C19 |
-| 9 | `./catalog-report.sh` | Section 8 has no `synthetic-e2e` row | cleanup |
-| 10 | `./catalog-report.sh --robot novai-test:ID` and on a `swr-test` robot | Bundles `(0 rows)`; `luna` shows as `novarc-luna` (`reported_name` `luna`); Windows entries `is_novarc` `f` | C10, C14, C15, C17 |
-| 11 | After a robot's report changed: `./build.sh run`, then `./catalog-report.sh --robot BUCKET:ID` | Change rows `added`, `removed` or `version_changed` | C5 |
-| 12 | `./build.sh deny swr-test`, `./build.sh run`, then `./build.sh allow` and `./build.sh run` (manual: it breaks a bucket on purpose, so `e2e.sh` does not run it) | `deny: robot_data:swr-test now uses profile ota3-dev`; the `swr-test` line shows `F` above 0 with the access error and `swr-test` as bucket; the other four buckets print normally; `run: failed (exit` non-zero. After `allow` the next run is clean (`F` 0, exit 0) | C9 |
-| 13 | After NovSync PR 19 merges: repeat 4 and 10 on a robot with a `novarc-bundle-*` package | Bundle `in_catalog` `t` (`f` for an unknown pair); `installed` per pinned version | C11 on real data |
+| 2 | `./build.sh build --deb` | Package path printed; `binary: built` or `already up to date` | the installed binary is the current code |
+| 3 | `./build.sh install` | `package: installed novarc-catalog-sync <version> (created)`, or `already installed` when the package and the binary match the built ones | the robot pass exists in the installed binary |
+| 4 | `./build.sh migrate` | `migrations: applied (created)`; again: `already applied` | schema, views, trigger |
+| 5 | `./build.sh aws` | `robot_data: 5 table(s) added ... (created; backup ...)` (or `already has the robot_data tables`), then `sync config: N aws_profile line(s) added` (or `already has`), then each robot profile `logged in as novarc` (confirm the device codes). The `config` step inside `aws` adds the five `[robot_data.<key>]` tables when the installed file lacks them (an installed file from before the robot pass does) | C22 |
+| 6 | `./build.sh run` | One `robot data '<key>': ...` line per bucket, `F` 0, `S` = robots with a report minus `K`; `run: finished (exit 0)`. Inventory 2026-12-09: novai-test 67, novai-prod 41, swr-test 103, swr-staging 2, cat-prod 2; the 0-byte report `SWR-1915` is skipped. **No `robot data` line at all:** the installed config has no `[robot_data.<key>]` table (the sync then skips the robot pass silently) or the installed binary is old. Run `./build.sh config` (expect `robot_data: ... table(s) added`, or `already has the robot_data tables`), `./build.sh install` (expect `already installed` only when the binary matches the built one), then `./build.sh status` and run again | C1, C2, C6, C7, C7a, C21 |
+| 7 | `./build.sh run` | `S=0`, `R=0` on every bucket; `U` = first run's `S` | C3 |
+| 8 | `./catalog-report.sh` | Section 8: `robots` = `snapshots` = first run's `S`; `changes` 0 | C4, C5 baseline |
+| 9 | `./catalog-report.sh --robot novai-test` (a `[robot_data.<key>]` key; the log line `robot: novai-test is the key of the bucket novarc-data-us-west-2-novai-test` shows the bucket it stands for; the full bucket name works too) | Robot list: `snapshot_at`, `entries`, `bundles`, `novarc_other` | C2 |
+| 10 | `./robot-seed.sh all` (needs the catalog filled by step 6; if `no bundle version with components`, run `./build.sh run --force` first) | `created`; `show` with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, other software with `novarc-seed-unknown` first, then `curl`; eight `verify: PASS`; `removed`; exit 0. Same as the `robot-seed` phase of `e2e.sh` | C11 to C14, C16, C19 |
+| 11 | `./catalog-report.sh` | Section 8 has no `synthetic-e2e` row | cleanup |
+| 12 | `./catalog-report.sh --robot novai-test:ID` and `--robot swr-test:ID` (ID from step 9; key or full bucket name) | Bundles `(0 rows)`; `luna` shows as `novarc-luna` (`reported_name` `luna`); Windows entries `is_novarc` `f` | C10, C14, C15, C17 |
+| 13 | After a robot's report changed: `./build.sh run`, then `./catalog-report.sh --robot BUCKET:ID` | Change rows `added`, `removed` or `version_changed` | C5 |
+| 14 | `./build.sh deny swr-test`, `./build.sh run`, then `./build.sh allow` and `./build.sh run` (manual: it breaks a bucket on purpose, so `e2e.sh` does not run it) | `deny: robot_data:swr-test now uses profile ota3-dev`; the `swr-test` line shows `F` above 0 with the access error and `swr-test` as bucket; the other four buckets print normally; `run: failed (exit` non-zero. After `allow` the next run is clean (`F` 0, exit 0) | C9 |
+| 15 | After NovSync PR 19 merges: repeat 6 and 12 on a robot with a `novarc-bundle-*` package | Bundle `in_catalog` `t` (`f` for an unknown pair); `installed` per pinned version | C11 on real data |
 
-- **Step 12 (denied bucket):** `deny` puts `ROBOT_DENY_PROFILE` (`ota3-dev`) on one `[robot_data.<key>]` table of the installed config; the other tables keep their profiles, so only that bucket is denied. If the `swr-test` line shows no error, `ota3-dev` can read that bucket: repeat with `./build.sh deny swr-test --profile P` using another profile of the sync config. Always finish with `./build.sh allow`. `./build.sh logout` is not suitable here: it logs out every profile, so every bucket fails.
+- **Step 14 (denied bucket):** `deny` puts `ROBOT_DENY_PROFILE` (`ota3-dev`) on one `[robot_data.<key>]` table of the installed config; the other tables keep their profiles, so only that bucket is denied. If the `swr-test` line shows no error, `ota3-dev` can read that bucket: repeat with `./build.sh deny swr-test --profile P` using another profile of the sync config. Always finish with `./build.sh allow`. `./build.sh logout` is not suitable here: it logs out every profile, so every bucket fails.
 - **C22 (read access only)** has no manual step: `S3ObjectStore` has only `head`, `get`, `list` and `list_prefixes`, so the sync cannot write an object.
 - **`./robot-seed.sh` standalone steps:** `seed`, `show`, `verify`, `remove`. `seed` refuses an existing robot without the seed marker; change `SEED_BUCKET` in `robot-seed.conf`.
 - **Common scenario failures:**
-  - `relation "robot" does not exist` means step 2 (`./build.sh migrate`) did not run.
+  - `relation "robot" does not exist` means step 4 (`./build.sh migrate`) did not run.
   - `no bundle version with components` means run `./build.sh run --force`.
 
 ---
@@ -238,6 +240,7 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 - `ota3-dev` on `unstable-packages` and `artifacts.dev`
 - `ota3-prod` on `staging-packages`, `prod-packages` and `artifacts.prod`
 - Each `[robot_data.<key>]` table gets `aws_profile = "<key>"` as its profile name, matched by the id `robot_data:<key>`.
+- Before the profile lines, every `[robot_data.<key>]` table of the repository config that the installed file lacks is appended with its `bucket` and `aws_profile` (a file from before the robot pass has none, and the sync then skips the robot pass silently). Prints `robot_data: N table(s) added to ... (created; backup ...)`, or `already has the robot_data tables`.
 
 Behavior:
 - A backup `catalog-sync.toml.bak-<UTC time>` is written first; the file stays `root:novarc` mode `0640`.
@@ -430,6 +433,7 @@ The views, the matching rules, the history tables and the log line per bucket ar
 | `login failed` in the AWS steps | The device-code login was not confirmed or the profile is wrong. | Run `./build.sh aws` again and confirm the code in the browser. |
 | `audit` row `FAIL` | An advisory is not in `audit-accepted.txt`, an entry is malformed or past its review date, or the advisory database could not be fetched. | Read the printed lines; accepting an advisory is the owner's decision. |
 | `robot data '<key>': ... F>0` in `run` or `trigger` | The profile of that bucket is not logged in as `novarc`, is missing in `~/.aws/config`, or cannot read the bucket. The other buckets are not affected. | The line carries the error. `./build.sh aws` logs in; `aws-profiles-setup.sh` creates profiles. |
+| No `robot data` line from `run` or `trigger` | The installed config has no `[robot_data.<key>]` table (the sync skips the robot pass silently), or the installed binary is older than the code. | `./build.sh config` adds the missing tables; `./build.sh build --deb` and `./build.sh install` install the current binary. |
 | `relation "robot" does not exist` | Migration `0004` is not applied. | `./build.sh migrate`. |
 | `exists and is not a synthetic robot: refused` from `robot-seed.sh` | A robot with the configured bucket and id exists without the seed marker. | Nothing was written or deleted. Change `SEED_BUCKET` or `SEED_ROBOT_ID` in `robot-seed.conf`. |
 | `service FAILED (result exit-code, exit N)` from `trigger` | The sync exited non-zero under systemd. | Read the journal lines printed above it, or run `./build.sh logs`. |
@@ -446,7 +450,7 @@ bash tests/build.test.sh
 
 - **Expected:** the last line reads `passed N, failed 0`.
 
-The tests of the database scripts (`setup-database.sh`, `catalog-report.sh`, `robot-seed.sh`, `purge-catalog.sh`) are listed in [DATABASE.md](DATABASE.md), section 8. They cannot show that the SQL runs on PostgreSQL; steps 8 and 10 of *Test the robot mapping* do.
+The tests of the database scripts (`setup-database.sh`, `catalog-report.sh`, `robot-seed.sh`, `purge-catalog.sh`) are listed in [DATABASE.md](DATABASE.md), section 8. They cannot show that the SQL runs on PostgreSQL; steps 10 and 12 of *Test the robot mapping* do.
 
 ---
 

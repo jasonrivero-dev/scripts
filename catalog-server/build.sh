@@ -214,10 +214,37 @@ step_aws_setup() { # creates only NOVARC_HOME/NOVARC_AWS_DIR and its config; not
   return $rc
 }
 
+config_backup_name() { # a backup name that no earlier backup of the same second has
+  local base="$RUN_CONFIG.bak-$(date -u +%Y%m%d%H%M%S)" b n=0
+  b="$base"; while prv_test -e "$b"; do n=$((n + 1)); b="$base-$n"; done
+  printf '%s' "$b"
+}
+
+step_robot_tables() { # appends the repo config's [robot_data.<key>] tables that the installed config lacks
+  local repo="$CATALOG_REPO/$SYNC_CONFIG" awk_file="$SCRIPT_DIR/sync-profiles.awk" repo_ids have missing="" id wantlines="" blocks backup n=0
+  repo_ids="$(awk -v mode=map -f "$awk_file" "$repo" | sed -n 's/^\(robot_data:[^=]*\)=.*/\1/p')"
+  [ -n "$repo_ids" ] || { log "robot_data: the repository config has no robot_data table"; return 0; }
+  have="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="" -f "$awk_file" | sed -n 's/^seen //p')"
+  while IFS= read -r id; do
+    grep -qxF "$id" <<<"$have" || { missing="$missing $id"; wantlines="${wantlines}${id}=x"$'\n'; n=$((n + 1)); }
+  done <<<"$repo_ids"
+  if [ "$n" -eq 0 ]; then log "robot_data: $RUN_CONFIG already has the robot_data tables"; return 0; fi
+  blocks="$(awk -v mode=tables -v want="$wantlines" -f "$awk_file" "$repo")"
+  private_tmp || return 1
+  { prv_read "$RUN_CONFIG"; printf '\n%s\n' "$blocks"; } >"$PRIVATE_TMP"
+  backup="$(config_backup_name)"
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$RUN_CONFIG" "$backup" || { error "robot_data: cannot back up $RUN_CONFIG"; return 1; }
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PRIVATE_TMP" "$RUN_CONFIG" || { error "robot_data: cannot write $RUN_CONFIG"; return 1; }
+  have="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="" -f "$awk_file" | sed -n 's/^seen //p')"
+  for id in $missing; do grep -qxF "$id" <<<"$have" || { error "robot_data: $id still missing after the write"; return 1; }; done
+  log "robot_data: $n table(s) added to $RUN_CONFIG (created; backup $backup):$(printf ' %s' ${missing//robot_data:/})"
+}
+
 step_sync_profiles() { # adds the repo config's aws_profile lines to the installed config; every other line stays as it is
   local repo="$CATALOG_REPO/$SYNC_CONFIG" awk_file="$SCRIPT_DIR/sync-profiles.awk" want plan add differs line backup
   [ -f "$repo" ] || { error "sync config: $repo not found"; return 1; }
   prv_test -f "$RUN_CONFIG" || { warn "sync config: $RUN_CONFIG is not installed yet (the package creates it): deferred"; return 0; }
+  step_robot_tables || return 1
   want="$(awk -v mode=map -f "$awk_file" "$repo")"
   [ -n "$want" ] || { error "sync config: no aws_profile lines in $repo"; return 1; }
   plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="$want" -f "$awk_file")"
@@ -228,7 +255,7 @@ step_sync_profiles() { # adds the repo config's aws_profile lines to the install
   if [ "$add" -eq 0 ]; then log "sync config: $RUN_CONFIG already has the aws_profile lines"; return 0; fi
   private_tmp || return 1
   prv_read "$RUN_CONFIG" | awk -v mode=apply -v want="$want" -f "$awk_file" >"$PRIVATE_TMP"
-  backup="$RUN_CONFIG.bak-$(date -u +%Y%m%d%H%M%S)"
+  backup="$(config_backup_name)"
   prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$RUN_CONFIG" "$backup" || { error "sync config: cannot back up $RUN_CONFIG"; return 1; }
   prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PRIVATE_TMP" "$RUN_CONFIG" || { error "sync config: cannot write $RUN_CONFIG"; return 1; }
   plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan -v want="$want" -f "$awk_file" | grep -c '^add ')"
@@ -243,7 +270,7 @@ set_profiles() { # want = lines "id=profile"; rewrites those aws_profile lines i
   [ "$n" -gt 0 ] || return 3
   private_tmp || return 1
   prv_read "$RUN_CONFIG" | awk -v mode=apply_set -v want="$want" -f "$awk_file" >"$PRIVATE_TMP"
-  backup="$RUN_CONFIG.bak-$(date -u +%Y%m%d%H%M%S)"
+  backup="$(config_backup_name)"
   prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$RUN_CONFIG" "$backup" || { error "cannot back up $RUN_CONFIG"; return 1; }
   prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PRIVATE_TMP" "$RUN_CONFIG" || { error "cannot write $RUN_CONFIG"; return 1; }
   [ "$(prv_read "$RUN_CONFIG" | awk -v mode=plan_set -v want="$want" -f "$awk_file" | grep -c '^set ')" -eq 0 ] || { error "$RUN_CONFIG still differs after the write"; return 1; }

@@ -9,6 +9,7 @@ source "$REPO_ROOT/lib/dev-log-lib"
 source "$SCRIPT_DIR/protected-lib.sh"
 
 DB_CONF="$SCRIPT_DIR/database.conf"
+BUILD_CONF="$SCRIPT_DIR/build.conf"
 REPORT_CONF="$SCRIPT_DIR/report.conf"
 DB_ROLE=""; DB_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""
 REPORT_LIMIT=""; REPORT_ERROR_CHARS=""
@@ -31,7 +32,8 @@ Read-only report of the catalog database ($(basename "$DB_CONF"): database, role
   7 the last sync runs
   8 robots per bucket: robots, snapshots, change records, last check
 
-  --robot BUCKET   instead of the sections: the robots of that bucket (limit as below) with their snapshot time, entry count, bundles and
+  --robot BUCKET   (BUCKET is the bucket name in the robot table, or the key of a [robot_data.<key>] table of the repo's sync config such as novai-test)
+              instead of the sections: the robots of that bucket (limit as below) with their snapshot time, entry count, bundles and
               Novarc packages outside a bundle, to pick a robot id from
   --robot BUCKET:ROBOT_ID   instead of the sections: what the catalog holds for that one robot (ids repeat across buckets). Prints the
               robot, its bundles (in_catalog says whether the name and version are in the catalog), the components of each
@@ -64,6 +66,22 @@ load_conf() {
     [ -n "${!k}" ] || { error "$k is missing from the configuration"; exit 1; }
   done
   [[ "$REPORT_LIMIT" =~ ^[0-9]+$ && "$REPORT_ERROR_CHARS" =~ ^[0-9]+$ ]] || { error "report.conf numbers must be whole numbers"; exit 1; }
+}
+
+resolve_robot_bucket() { # a [robot_data.<key>] key of the repo's sync config becomes its bucket name; anything else stays as given
+  local line key val repo="" cfg="" found
+  [ -f "$BUILD_CONF" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    case "$key" in CATALOG_REPO) repo="${val/#\$HOME/$HOME}" ;; SYNC_CONFIG) cfg="$val" ;; esac
+  done <"$BUILD_CONF"
+  [ -f "$repo/$cfg" ] || return 0
+  found="$(awk -v k="$RBUCKET" '
+    /^\[/ { in_t = ($0 ~ "^\\[robot_data\\." k "\\][ \t]*$") }
+    in_t && /^bucket[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*#.*$/, "", v); gsub(/^"|"$/, "", v); print v; exit }
+  ' "$repo/$cfg")"
+  [ -z "$found" ] || { log "robot: $RBUCKET is the key of the bucket $found"; RBUCKET="$found"; }
 }
 
 cleanup() { [ -n "$PGPASS" ] && rm -f "$PGPASS"; return 0; }
@@ -246,6 +264,7 @@ main() {
   if [ "$ROBOT_GIVEN" -eq 1 ]; then
     [[ "$ROBOT" =~ ^[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$ ]] || { error "--robot must be BUCKET or BUCKET:ROBOT_ID (letters, digits, . _ - only)"; exit 2; }
     RBUCKET="${ROBOT%%:*}"; RID=""; case "$ROBOT" in *:*) RID="${ROBOT#*:}" ;; esac
+    resolve_robot_bucket
   fi
   command -v psql >/dev/null 2>&1 || { error "psql is not installed: run install-prerequisites.sh"; exit 1; }
   read_password || exit 1

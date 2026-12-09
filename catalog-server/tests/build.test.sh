@@ -556,6 +556,14 @@ check "config: robot_data lines sit right after the bucket line, other lines unc
 run config; check "config again with robot_data: already" has "already has the aws_profile lines" "$TMP/out"
 RT='\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "ota3-prod"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\naws_profile = "ota3-prod"\n'
 dworld() { world; mkinstalled; printf "$RT" >>"$C/config/catalog-sync.toml"; printf "$RT" | grep -v '^aws_profile' >>"$IC"; sed -i 's/^\(\[robot_data.*\)$/\1/' "$IC"; run config; cp "$IC" "$TMP/pre-deny.toml"; : >"$CALLS"; }
+world; mkinstalled; printf "$RT" >>"$C/config/catalog-sync.toml"; cp "$IC" "$TMP/before.toml"; run config
+check "config: robot_data tables missing in the installed file are appended, created, backup made" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data: 2 table(s) added' '$TMP/out' && [ \$(grep -c '^\\[robot_data' '$IC') -eq 2 ] && grep -q 'novarc-data-us-west-2-cat-prod' '$IC' && cmp -s \$(ls '$ETC'/catalog-sync.toml.bak-* | head -1) '$TMP/before.toml'"
+check "config: the old content stays in front, in order; each table has its aws_profile" bash -c "diff <(grep -v '^aws_profile' '$IC' | head -n \$(wc -l <'$TMP/before.toml')) '$TMP/before.toml' && awk '/^\\[robot_data/{t=\$0} /^aws_profile/&&t!=\"\"{print t, \$3}' '$IC' | grep -c 'ota3-prod' | grep -qx 2"
+check "config: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+run config; check "config again: robot_data tables already present, nothing appended" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has the robot_data tables' '$TMP/out' && [ \$(grep -c '^\\[robot_data' '$IC') -eq 2 ]"
+world; mkinstalled; run config
+check "config with no robot_data table in the repository config: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'has no robot_data table' '$TMP/out'"
+
 dworld; run deny swr-test
 check "deny: exit 0, only the swr-test table gets ota3-dev, backup made, message says allow" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data:swr-test now uses profile ota3-dev' '$TMP/out' && diff <(awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC') <(echo '\"ota3-dev\"') && ! diff -q '$IC' '$TMP/pre-deny.toml' >/dev/null && grep -l -x 'aws_profile = \"ota3-prod\"' '$ETC'/catalog-sync.toml.bak-* >/dev/null"
 check "deny: every other line unchanged (one line differs)" bash -c "[ \$(diff '$IC' '$TMP/pre-deny.toml' | grep -c '^<') -eq 1 ]"
