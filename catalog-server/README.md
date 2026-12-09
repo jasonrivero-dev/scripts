@@ -101,8 +101,8 @@ Tests: `bash tests/purge-catalog.test.sh` (fake `sudo`, `psql`, `apt-get`, `carg
 
 ## catalog-report.sh
 
-Prints what the catalog database holds, in seven plain-text sections: row counts, versions per source key and stage,
-bundles with their newest version, pairs seen in several sources, artifact state, components, last sync runs. Settings
+Prints what the catalog database holds, in eight plain-text sections: row counts, versions per source key and stage,
+bundles with their newest version, pairs seen in several sources, artifact state, components, last sync runs, robots per bucket. Settings
 in `database.conf` and `report.conf` (`REPORT_LIMIT`). Read only: SELECT inside a READ ONLY transaction on a read-only
 session; the password stays in a temporary 0600 password file.
 
@@ -110,9 +110,13 @@ session; the password stays in a temporary 0600 password file.
 cd ~/dev/scripts/catalog-server
 ./catalog-report.sh
 ./catalog-report.sh --limit 50
+./catalog-report.sh --robot novai-test
+./catalog-report.sh --robot novai-test:ROBOT_ID
 ```
 
-**Expected:** sections `== 1.` to `== 7.` and exit 0. A connection failure exits 1 with the next step. The newest
+`--robot BUCKET` lists the robots of a bucket; `--robot BUCKET:ROBOT_ID` prints that robot's bundles, components and other software (what the catalog maps and what it does not). `./robot-seed.sh all` proves the bundle mapping on a synthetic robot. Steps and expected results: `docs/BUILD.md`, *Test the robot mapping*.
+
+**Expected:** sections `== 1.` to `== 8.` and exit 0. A connection failure exits 1 with the next step. The newest
 version follows the catalog-server rule (`X.Y.Z` above its `X.Y.Z-rcN`, integers compared; other shapes are counted in
 `other_shape`, not ordered). Depends differences between sources are not stored per source, so section 4 shows sha256,
 file name and size differences only. Tests: `bash tests/catalog-report.test.sh`. **Expected:** `N passed, 0 failed`.
@@ -147,6 +151,9 @@ cd ~/dev/scripts/catalog-server
 | `restart [--interval 30s\|1min\|default]` | AWS login, reload check, `reset-failed`, `systemctl restart` of the service (this runs a sync and waits for it; a run in progress is killed and started again), then `systemctl start` of the timer (never `restart`, which would reset its schedule); exit 1 if the run failed or the timer is not active afterwards |
 | `trigger` | AWS login, reload check, `reset-failed`, then `systemctl start novarc-catalog-sync.service` once (waits for the one-shot, joins a run already in progress); prints the result and exit code and only that invocation's journal lines (`_SYSTEMD_INVOCATION_ID`); exit 1 if the unit failed. Checks the unit file, the service user and the sandbox settings, which `run` does not |
 | `logs [--lines N] [--follow] [--files-only\|--journal-only]` | the file of the latest day (`catalog-sync_YYYY-MM-DD.log`, picked by the date in its name; other names are ignored) in the repository `logs/` and in `/var/log/novarc/catalog`, and the journal of the service |
+| `logout` | `aws sso logout` as novarc: removes the cached SSO tokens and credentials of every profile (it cannot do one); `already logged out of every profile` when none is logged in; `./build.sh aws` logs in again |
+| `deny KEY [--profile P]` | denied-bucket test: sets `aws_profile` of `[robot_data.KEY]` in the installed config to `P` (default `ROBOT_DENY_PROFILE`, `ota3-dev`); backup first, no other line changes, `already uses profile P` when set; `./build.sh run` then shows `F` above 0 for that bucket only |
+| `allow` | sets the `[robot_data.<key>]` profiles of the installed config back to the repo config's (backup first; `already as in the repository config`) |
 | `config` | adds the repo config's `aws_profile` lines (`ota3-dev` on `unstable-packages` and `artifacts.dev`; `ota3-prod` on `staging-packages`, `prod-packages` and `artifacts.prod`) to the installed `/etc/novarc/catalog/catalog-sync.toml`; backup `catalog-sync.toml.bak-<UTC time>` first, file stays `root:novarc 0640`, no other line changes, a different existing `aws_profile` is kept and reported, `already has the aws_profile lines` when present; laptop only (EC2 uses the instance role); runs by itself before the AWS steps of `init`, `start` and `run` |
 | `run [--force] [--source KEY]` | AWS login, then a one-off sync as the service user: `sudo -u novarc /usr/bin/catalog-sync --config /etc/novarc/catalog/catalog-sync.toml`; only `--force` and `--source KEY` are passed through; `not installed` (exit 1) when the binary, the user or the config is missing |
 | `deploy` | on hold |

@@ -67,6 +67,7 @@ p=""; for ((i=1;i<=$#;i++)); do [ "${!i}" = --profile ] && { j=$((i+1)); p="${!j
 case "$1 $2" in
   "sts get-caller-identity") [ -f "$FAKE/login_$p" ] && echo 123456789012 ;;
   "sso login") [ -f "$FAKE/login_fails" ] || touch "$FAKE/login_$p" ;;
+  "sso logout") rm -f "$FAKE"/login_ota3-* ;;
 esac
 X
 fake id <<'X'
@@ -520,6 +521,17 @@ run logs --lines x; check "logs bad --lines: exit 2" test "$RC" -eq 2
 world; mkdir -p "$TMP/syslog"; echo "system file line" >"$TMP/syslog/catalog-sync_2026-09-03.log"; run logs --files-only
 check "logs reads the packaged log directory too" has "system file line" "$TMP/out"
 
+world; touch "$FAKE/installed" "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run logout
+check "logout: exit 0, one aws sso logout as novarc, every profile logged out, created" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws sso logout' '$CALLS') -eq 1 ] && grep -q 'sudo -u novarc env' '$CALLS' && grep -q 'logged out of every profile (ota3-dev ota3-prod' '$TMP/out' && ! test -e '$FAKE/login_ota3-dev' && ! test -e '$FAKE/login_ota3-prod'"
+check "logout: ambient AWS keys unset" bash -c "! grep -q AMBIENT '$CALLS'"
+: >"$CALLS"; run logout
+check "logout again: already logged out, no second aws sso logout" bash -c "[ '$RC' -eq 0 ] && grep -q 'already logged out' '$TMP/out' && ! grep -q 'sso logout' '$CALLS'"
+world; touch "$FAKE/login_ota3-dev"; run logout; world; touch "$FAKE/login_ota3-prod"; run logout
+check "logout with only one profile logged in: still one logout" bash -c "[ '$RC' -eq 0 ] && grep -q 'logged out of every profile' '$TMP/out'"
+world; rm -f "$FAKE/user"; run logout
+check "logout without the service user: nothing to do, exit 0, no aws call" bash -c "[ '$RC' -eq 0 ] && grep -q 'does not exist yet' '$TMP/out' && ! grep -q '^aws' '$CALLS'"
+run logout --x; check "logout with an option: exit 2" test "$RC" -eq 2
+
 IC="$ETC/catalog-sync.toml"; IMETA="$FAKE/meta/$(printf '%s' "$IC" | tr / _)"
 world; mkinstalled; cp "$IC" "$TMP/before.toml"; run config
 check "config: exit 0, five lines added" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ] && grep -q '5 aws_profile line(s) added' '$TMP/out'"
@@ -542,6 +554,26 @@ printf "$ROBOT_T" >>"$C/config/catalog-sync.toml"; printf '\n[robot_data.swr-tes
 check "config: robot_data tables get their aws_profile (id robot_data:KEY), seven lines in all" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 7 ] && grep -q '7 aws_profile line(s) added' '$TMP/out' && diff <(awk '/^\\[robot_data/{t=\$0} /^aws_profile/&&t!=\"\"{print t, \$3}' '$IC') <(printf '%s\n' '[robot_data.swr-test] \"swr-test\"' '[robot_data.cat-prod] \"cat-prod\"')"
 check "config: robot_data lines sit right after the bucket line, other lines unchanged" bash -c "diff <(grep -v '^aws_profile' '$IC') '$TMP/before.toml' && grep -A1 'swr-test\"\$' '$IC' | grep -q '^aws_profile = \"swr-test\"'"
 run config; check "config again with robot_data: already" has "already has the aws_profile lines" "$TMP/out"
+RT='\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "ota3-prod"\n\n[robot_data.cat-prod]\nbucket = "novarc-data-us-west-2-cat-prod"\naws_profile = "ota3-prod"\n'
+dworld() { world; mkinstalled; printf "$RT" >>"$C/config/catalog-sync.toml"; printf "$RT" | grep -v '^aws_profile' >>"$IC"; sed -i 's/^\(\[robot_data.*\)$/\1/' "$IC"; run config; cp "$IC" "$TMP/pre-deny.toml"; : >"$CALLS"; }
+dworld; run deny swr-test
+check "deny: exit 0, only the swr-test table gets ota3-dev, backup made, message says allow" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data:swr-test now uses profile ota3-dev' '$TMP/out' && diff <(awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC') <(echo '\"ota3-dev\"') && ! diff -q '$IC' '$TMP/pre-deny.toml' >/dev/null && grep -l -x 'aws_profile = \"ota3-prod\"' '$ETC'/catalog-sync.toml.bak-* >/dev/null"
+check "deny: every other line unchanged (one line differs)" bash -c "[ \$(diff '$IC' '$TMP/pre-deny.toml' | grep -c '^<') -eq 1 ]"
+check "deny: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+cp "$IC" "$TMP/denied.toml"; run deny swr-test; check "deny again: already, exit 0, file unchanged" bash -c "[ '$RC' -eq 0 ] && grep -q 'already uses profile ota3-dev' '$TMP/out' && cmp -s '$IC' '$TMP/denied.toml'"
+run config; check "config after deny leaves the denied profile alone" bash -c "grep -q 'left as it is' '$TMP/out' && awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC' | grep -q ota3-dev"
+run allow; check "allow: the file is as before the deny, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'restored' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+run allow; check "allow again: already, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'already as in the repository config' '$TMP/out'"
+dworld; run deny swr-test --profile ota3-prod
+check "deny with the bucket's own profile: refused, exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q \"bucket's own profile\" '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny nope; check "deny unknown key: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q 'no \[robot_data.nope\] table' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny swr-test --profile not-in-config; check "deny with a profile outside the sync config: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q 'not one of the sync config' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
+dworld; run deny; check "deny without a key: exit 2" test "$RC" -eq 2
+run deny 'a;b'; check "deny with a bad key: exit 2" test "$RC" -eq 2
+run deny a b; check "deny with two keys: exit 2" test "$RC" -eq 2
+run allow x; check "allow with an argument: exit 2" test "$RC" -eq 2
+world; run deny swr-test; check "deny with no installed config: exit 1" test "$RC" -eq 1
+
 world; mkinstalled; printf 'x = 1\n' >"$IC"; run config
 check "config: installed file without sources: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && [ \"\$(cat '$IC')\" = 'x = 1' ]"
 

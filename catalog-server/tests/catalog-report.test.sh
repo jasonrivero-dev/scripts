@@ -60,7 +60,7 @@ world; run
 check "default run: exit 0" test "$RC" -eq 0
 check "default run: prints the psql output" has "fake report output" "$TMP/out"
 SQL="$FAKE/sql.in"
-for n in "1. Row counts per table" "2. Versions per source key and stage" "3. Bundles" "4. Pairs seen in more than one source" "5. artifact_state per kind and outcome" "6. Components" "7. Last sync runs"; do
+for n in "1. Row counts per table" "2. Versions per source key and stage" "3. Bundles" "4. Pairs seen in more than one source" "5. artifact_state per kind and outcome" "6. Components" "7. Last sync runs" "8. Robots per bucket"; do
   check "SQL has section: $n" has "== $n" "$SQL"
 done
 check "SQL opens a READ ONLY transaction" has "BEGIN READ ONLY;" "$SQL"
@@ -70,7 +70,7 @@ check "every statement is SELECT, WITH, BEGIN or ROLLBACK" bash -c "
   grep -v '^[\\\\]' '$SQL' | awk 'BEGIN{RS=\";\"} {gsub(/^[ \t\n]+/,\"\"); if (\$0 != \"\") { split(\$0,w,/[ \t\n(]/); print toupper(w[1]) }}' | sort -u > '$TMP/verbs'
   cat '$TMP/verbs'; ! grep -vxE 'SELECT|WITH|BEGIN|ROLLBACK' '$TMP/verbs'"
 check "SQL has no write or DDL word" bash -c "! grep -v '^[\\\\]' '$SQL' | grep -iwE 'insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|vacuum|comment'"
-check "SQL only reads the catalog tables" bash -c "grep -ioE '(from|join) +[a-z_]+' '$SQL' | awk '{print tolower(\$2)}' | sort -u | grep -vxE 'bundle|bundle_version|bundle_version_repository|bundle_component|release_note|sbom|artifact_state|source_state|sync_run|parsed|newest|s'; test \$? -eq 1"
+check "SQL only reads the catalog tables" bash -c "grep -ioE '(from|join) +[a-z_]+' '$SQL' | awk '{print tolower(\$2)}' | sort -u | grep -vxE 'bundle|bundle_version|bundle_version_repository|bundle_component|release_note|sbom|artifact_state|source_state|sync_run|robot|robot_snapshot|robot_snapshot_entry|robot_package_change|parsed|newest|s'; test \$? -eq 1"
 check "limit comes from report.conf (20)" has "LIMIT 20;" "$SQL"
 check "ordering rule: final above its rc via Infinity" has "COALESCE(m[4]::numeric, 'Infinity'::numeric) DESC" "$SQL"
 check "ordering rule: integers, not text" has "m[1]::numeric DESC, m[2]::numeric DESC, m[3]::numeric DESC" "$SQL"
@@ -81,6 +81,31 @@ check "login uses the pgpass file with host:port:db:role:password" has "127.0.0.
 check "pgpass file is 0600" has "600" "$FAKE/pgpass.mode"
 check "pgpass file is removed afterwards" bash -c "! test -e \"\$(cat '$FAKE/pgpass.path')\""
 check "connects with the configured host, port, role, database" bash -c "grep -q -- '-h 127.0.0.1 -p 5432 -U catalog -d catalog' '$FAKE/args.log'"
+
+check "row counts include the four robot tables" bash -c "for t in robot robot_snapshot robot_snapshot_entry robot_package_change; do grep -q \"'\$t', count\" '$SQL' || exit 1; done"
+check "help lists --robot" bash -c "bash '$S' --help | grep -q -- '--robot BUCKET:ROBOT_ID'"
+
+world; run --robot swr-test:SWR-1915
+RSQL="$FAKE/sql.in"
+check "--robot: exit 0, psql output shown" bash -c "[ '$RC' -eq 0 ] && grep -q 'fake report output' '$TMP/out'"
+check "--robot: bucket and id go in as psql variables, not in the SQL text" bash -c "grep -q -- '-v rbucket=swr-test -v rid=SWR-1915' '$FAKE/args.log' && ! grep -q 'SWR-1915' '$RSQL'"
+for n in "== Robot" "== Bundles installed" "== Components of the matched bundles" "== Other software, not mapped" "== Last change records"; do
+  check "--robot SQL has: $n" has "$n" "$RSQL"
+done
+check "--robot: the sections 1-8 are not printed" hasnt "== 1. Row counts" "$RSQL"
+check "--robot: reads the three views" bash -c "for v in v_robot_bundle v_robot_component v_robot_other_package; do grep -q \"\$v\" '$RSQL' || exit 1; done"
+check "--robot: other software ordered Novarc first, then by name" has "ORDER BY is_novarc DESC, name" "$RSQL"
+check "--robot: every view and table read is filtered by bucket and robot" bash -c "[ \$(grep -c \"bucket = :'rbucket' AND robot_id = :'rid'\" '$RSQL') -eq 3 ] && grep -q \"r.bucket = :'rbucket' AND r.robot_id = :'rid'\" '$RSQL'"
+check "--robot: still a READ ONLY transaction, no write word" bash -c "grep -q 'BEGIN READ ONLY;' '$RSQL' && grep -q 'default_transaction_read_only=on' '$FAKE/args.log' && ! grep -v '^[\\\\]' '$RSQL' | grep -iwE 'insert|update|delete|drop|alter|create|truncate|grant|revoke|copy'"
+world; run --robot swr-test:SWR-1915 --limit 3
+check "--robot with --limit: the change records use it" has "LIMIT 3;" "$FAKE/sql.in"
+for bad in ":id" "b:" "b:i:j" "b:i;DROP TABLE robot" "b:i d" "b:'x" ""; do
+  world; run --robot "$bad"
+  check "--robot '$bad' refused: exit 2, psql never called" bash -c "[ '$RC' -eq 2 ] && ! test -e '$FAKE/args.log'"
+done
+world; run --robot swr-test --limit 4
+check "--robot BUCKET lists the robots of the bucket, filtered by bucket, with the limit" bash -c "[ '$RC' -eq 0 ] && grep -q '== Robots of the bucket' '$FAKE/sql.in' && grep -q \"WHERE r.bucket = :'rbucket' ORDER BY r.robot_id LIMIT 4;\" '$FAKE/sql.in' && grep -q -- '-v rbucket=swr-test -v rid= ' '$FAKE/args.log' && ! grep -q '== Bundles installed' '$FAKE/sql.in'"
+world; run --robot; check "--robot without a value: exit 2" test "$RC" -eq 2
 
 world; run --limit 5
 check "--limit 5 reaches the SQL" bash -c "grep -c 'LIMIT 5;' '$SQL' | grep -qx 3"

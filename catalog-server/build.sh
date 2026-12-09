@@ -13,7 +13,7 @@ DB_CONF="$SCRIPT_DIR/database.conf"
 CATALOG_REPO=""; TEST_URL_VAR=""; SERVICE_USER=""
 DB_TEST_NAME=""; SERVICE_GROUP=""; CONF_DIR=""; CONF_DIR_MODE=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; FILE_MODE=""
 MIGRATIONS_DIR=""; SYNC_CONFIG=""; SYNC_BINARY=""; DEB_PACKAGE=""; PACKAGE_NAME=""; DEB_DIR=""; LOCAL_LOG_DIR=""; LOG_FILE_PREFIX=""
-RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""; AUDIT_ACCEPTED=""; AUDIT_DENY=""
+RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""; AUDIT_ACCEPTED=""; AUDIT_DENY=""; ROBOT_DENY_PROFILE=""; SET_BACKUP=""
 NOVARC_HOME=""; NOVARC_AWS_DIR=""; AWS_DIR_MODE=""; AWS_FILE_MODE=""; SSO_SESSION=""; OWNER_AWS_CONFIG=""
 UNIT=""; TIMER=""; SYSTEM_LOG_DIR=""; DROPIN_DIR=""; DROPIN_FILE=""; INTERVALS=""; LOG_LINES=""; AWS_UNSET=""
 UNSET_ARGS=()
@@ -28,6 +28,9 @@ Usage: $(basename "$0") <command> [options]
   access                   check the novarc group, the owner's membership and the modes and ACLs of the novarc files
   migrate                  apply the pending migrations (sqlx migrate run) with the URL from the env file
   aws                      create $NOVARC_HOME/$NOVARC_AWS_DIR with the profiles, then the device-code login as $SERVICE_USER
+  logout                   log $SERVICE_USER out of AWS: removes the cached SSO tokens and credentials of every profile (aws sso logout works on all of them); ./build.sh aws logs in again
+  deny KEY [--profile P]   denied-bucket test: put profile P (default $ROBOT_DENY_PROFILE) on [robot_data.KEY] of the installed $RUN_CONFIG (backup first); run, then allow
+  allow                    put the robot_data profiles of the repo's sync config back (the other lines stay)
   config                   add the aws_profile lines of the repo's sync config to the installed $RUN_CONFIG (laptop; backup first)
   install                  install the package built by build --deb (sudo apt-get install; reinstalls when the binary differs)
   build [--deb]            cargo build --workspace --release; --deb also builds the package (cargo deb)
@@ -67,7 +70,7 @@ load_conf() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
-      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET|AUDIT_ACCEPTED|AUDIT_DENY)
+      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET|AUDIT_ACCEPTED|AUDIT_DENY|ROBOT_DENY_PROFILE)
         printf -v "$key" '%s' "$val" ;;
     esac
   done <"$CONF"
@@ -80,7 +83,7 @@ load_conf() {
   for k in SERVICE_GROUP CONF_DIR CONF_DIR_MODE SECRETS_FILE ENV_FILE ENV_KEY FILE_MODE; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$DB_CONF")"; exit 1; }
   done
-  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET AUDIT_ACCEPTED AUDIT_DENY; do
+  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET AUDIT_ACCEPTED AUDIT_DENY ROBOT_DENY_PROFILE; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$CONF")"; exit 1; }
   done
   [[ "$LOG_LINES" =~ ^[0-9]+$ ]] || { error "LOG_LINES must be a whole number"; exit 1; }
@@ -233,6 +236,60 @@ step_sync_profiles() { # adds the repo config's aws_profile lines to the install
   log "sync config: $add aws_profile line(s) added to $RUN_CONFIG (created; backup $backup)"
 }
 
+set_profiles() { # want = lines "id=profile"; rewrites those aws_profile lines in the installed config, backup first, every other line stays
+  local want="$1" awk_file="$SCRIPT_DIR/sync-profiles.awk" plan n backup
+  plan="$(prv_read "$RUN_CONFIG" | awk -v mode=plan_set -v want="$want" -f "$awk_file")"
+  n="$(printf '%s\n' "$plan" | grep -c '^set ')"
+  [ "$n" -gt 0 ] || return 3
+  private_tmp || return 1
+  prv_read "$RUN_CONFIG" | awk -v mode=apply_set -v want="$want" -f "$awk_file" >"$PRIVATE_TMP"
+  backup="$RUN_CONFIG.bak-$(date -u +%Y%m%d%H%M%S)"
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$RUN_CONFIG" "$backup" || { error "cannot back up $RUN_CONFIG"; return 1; }
+  prv install -o root -g "$SERVICE_GROUP" -m "$FILE_MODE" "$PRIVATE_TMP" "$RUN_CONFIG" || { error "cannot write $RUN_CONFIG"; return 1; }
+  [ "$(prv_read "$RUN_CONFIG" | awk -v mode=plan_set -v want="$want" -f "$awk_file" | grep -c '^set ')" -eq 0 ] || { error "$RUN_CONFIG still differs after the write"; return 1; }
+  SET_BACKUP="$backup"
+}
+
+cmd_deny() { # puts a profile without robot data access on one robot_data bucket of the installed config
+  local key="" prof="$ROBOT_DENY_PROFILE" rc have known own
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --profile) [ "$#" -ge 2 ] || { error "--profile needs a profile name"; return 2; }; prof="$2"; shift 2 ;;
+      -*) error "unknown option: $1"; return 2 ;;
+      *) [ -z "$key" ] || { error "deny takes one bucket key"; return 2; }; key="$1"; shift ;;
+    esac
+  done
+  [ -n "$key" ] || { error "deny needs a robot_data key (for example swr-test)"; return 2; }
+  [[ "$key" =~ ^[A-Za-z0-9_-]+$ && "$prof" =~ ^[A-Za-z0-9_-]+$ ]] || { error "key and profile: letters, digits, _ and - only"; return 2; }
+  need_repo || return 1
+  prv_test -f "$RUN_CONFIG" || { error "deny: $RUN_CONFIG is not installed yet"; return 1; }
+  prv_read "$RUN_CONFIG" | grep -qx "\[robot_data\.$key\][[:space:]]*" || { error "deny: $RUN_CONFIG has no [robot_data.$key] table"; return 1; }
+  sync_profiles | grep -qx "$prof" || { error "deny: profile $prof is not one of the sync config's profiles"; return 1; }
+  own="$(awk -v mode=map -f "$SCRIPT_DIR/sync-profiles.awk" "$CATALOG_REPO/$SYNC_CONFIG" | sed -n "s/^robot_data:$key=//p")"
+  [ "$prof" != "$own" ] || { error "deny: $prof is the bucket's own profile"; return 1; }
+  set_profiles "robot_data:$key=$prof"; rc=$?
+  case "$rc" in
+    0) warn "deny: robot_data:$key now uses profile $prof (created; backup $SET_BACKUP); run, then ./build.sh allow" ;;
+    3) log "deny: robot_data:$key: already uses profile $prof" ;;
+    *) return 1 ;;
+  esac
+}
+
+cmd_allow() { # puts the repo's robot_data profiles back in the installed config
+  local want rc
+  [ "$#" -eq 0 ] || { error "allow takes no options"; return 2; }
+  need_repo || return 1
+  prv_test -f "$RUN_CONFIG" || { error "allow: $RUN_CONFIG is not installed yet"; return 1; }
+  want="$(awk -v mode=map -f "$SCRIPT_DIR/sync-profiles.awk" "$CATALOG_REPO/$SYNC_CONFIG" | grep '^robot_data:')"
+  [ -n "$want" ] || { error "allow: no robot_data profiles in $CATALOG_REPO/$SYNC_CONFIG"; return 1; }
+  set_profiles "$want"; rc=$?
+  case "$rc" in
+    0) log "allow: robot_data profiles restored from the repository config (created; backup $SET_BACKUP)" ;;
+    3) log "allow: robot_data profiles already as in the repository config" ;;
+    *) return 1 ;;
+  esac
+}
+
 cmd_config() { need_repo || return 1; step_sync_profiles; }
 
 ensure_service_aws() { step_sync_profiles && step_aws_setup && { ! service_user_exists || aws_login_all; }; }
@@ -312,6 +369,19 @@ cmd_init() {
 cmd_access() { step_novarc_access; }
 cmd_migrate() { need_repo || return 1; step_migrations; }
 cmd_aws() { ensure_service_aws; }
+
+cmd_logout() { # aws sso logout removes the cached tokens and credentials of every profile, not of one
+  local p profiles any=0
+  [ "$#" -eq 0 ] || { error "logout takes no options"; return 2; }
+  need_repo || return 1
+  service_user_exists || { log "logout: user $SERVICE_USER does not exist yet: nothing to log out"; return 0; }
+  profiles="$(sync_profiles)" || { error "cannot read the AWS profiles from $CATALOG_REPO/$SYNC_CONFIG"; return 1; }
+  for p in $profiles; do aws_logged_in "$p" && any=1; done
+  if [ "$any" -eq 0 ]; then log "logout: $SERVICE_USER: already logged out of every profile"; return 0; fi
+  service_aws sso logout || { error "logout: aws sso logout failed"; return 1; }
+  for p in $profiles; do aws_logged_in "$p" && { error "logout: $p is still logged in"; return 1; }; done
+  log "logout: $SERVICE_USER: logged out of every profile ($(printf '%s' "$profiles" | tr '\n' ' ')) (created); ./build.sh aws logs in again"
+}
 
 cmd_install() { # installs the newest built package; reinstalls when the installed binary differs from the built one
   need_repo || return 1
@@ -658,6 +728,9 @@ main() {
     access) cmd_access "$@" ;;
     migrate) cmd_migrate "$@" ;;
     aws) cmd_aws "$@" ;;
+    logout) cmd_logout "$@" ;;
+    deny) cmd_deny "$@" ;;
+    allow) cmd_allow "$@" ;;
     install) cmd_install "$@" ;;
     config) cmd_config "$@" ;;
     build) cmd_build "$@" ;;
