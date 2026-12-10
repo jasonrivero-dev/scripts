@@ -374,6 +374,9 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 60 | 11 | How a record opens | Tapping the `bundle:version` line on the batch, list and robots screens; a robot bundle with `record: null` is not tappable | user | 2026-12-10 |
 | 61 | 11 | Record dialog content | Every key of the record in received order as `key: value`; `null` shown as `null`; lists and objects as compact JSON on one line | user | 2026-12-10 |
 | 62 | 11 | Raw JSON toggle | A switch below each screen's results (off at first) showing the whole reply body indented with 2 spaces; the dialog has its own switch for the record | user | 2026-12-10 |
+| 63 | 12 | Whether `flutter build web` can run | `flutter --version` works and `flutter config --list` does not say `enable-web: false`; a real build is the full proof | user | 2026-12-10 |
+| 64 | 12 | Lock files after `pub get` | The launcher touches `pubspec.lock` after a successful `pub get`, so an unchanged lock file does not repeat the work | user | 2026-12-10 |
+| 65 | 12 | `web-test.conf` parsing | `KEY=value`; a leading `$HOME` expanded; a relative path is relative to the conf's folder; an unknown key is refused; the script lives in `catalog-server/web-test/` and the test in `catalog-server/tests/` | user | 2026-12-10 |
 
 ## Traceability Matrix
 

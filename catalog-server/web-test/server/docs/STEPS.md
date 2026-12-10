@@ -16,20 +16,28 @@ Updated by the agent after every implementation step. Every command below exists
 | 8 | Robot batch screen | Done, tested by you, committed | `0ef714b` |
 | 9 | Mock SBOM and release notes | Done, tested by you, committed | `787910e` |
 | 10 | Diagnostics panel | Done, tested by you, committed | `1fb84c7` |
-| 11 | Record view and raw JSON | Written, waiting for your test | not yet |
-| 12 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
+| 11 | Record view and raw JSON | Done, tested by you, committed | `fb470c9` |
+| 12 | Launcher `web-test.sh` | Written, waiting for your test | not yet |
+| 13 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 11 (record view and raw JSON)
+## Current cycle: TRD step 12 (the launcher `web-test.sh`)
 
-Tapping a `bundle:version` line on the batch, list or robots tab opens a dialog with every field of its record. Each tab also has a "Raw JSON" switch below its results that shows the whole reply as the API sent it, indented, and the dialog has its own switch for the record. A robot bundle that is not in the catalog has no record and cannot be opened.
+`web-test/web-test.sh` replaces the long server command: `build` (packages and the page), `run [--endpoint NAME]` (checks, then starts the server) and `--check`. It reads `web-test/web-test.conf` and `api.conf`. The token never goes on a command line; the server gets the token file's path.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
-| 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (79 tests) | Send me the failing test names and messages |
-| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` ten times, then `created: <hash> feat(web-test): add the full record view ...` | Send me the output |
+| 1 | You | To do | `catalog-server` | `bash tests/web-test.test.sh` | last line `passed: 44  failed: 0` | Send me the lines that start with `FAIL` |
+| 2 | You | To do | `catalog-server` | `./web-test/web-test.sh --help` | the usage text | Send me the output |
+| 3 | You | To do | `catalog-server` | `./web-test/web-test.sh build` | `dart pub get ... already done` or `created`, the same for `flutter pub get`, then `flutter build web: created (...)`; the first run downloads and compiles for a while | Send me the output |
+| 4 | You | To do | `catalog-server` | `./web-test/web-test.sh build` (again) | `already` on all three lines | Send me the output |
+| 5 | You | To do | `catalog-server` | `./api-token.sh` | `token: already valid` or `token: created` | Run `./api-keys.sh` first |
+| 6 | You | To do | `catalog-server` | `./api-run.sh` (terminal 1, asks for sudo, stays busy) | the API listens on 127.0.0.1:8480 | Send me the output |
+| 7 | You | To do | `catalog-server` | `./web-test/web-test.sh --check` (terminal 2) | all lines `log`, then `check: everything is in place` | each failing line names the script to run |
+| 8 | You | To do | `catalog-server` | `./web-test/web-test.sh run` (terminal 2, stays busy) | `listening on http://127.0.0.1:8490 endpoint local http://127.0.0.1:8480` | Send me the output |
+| 9 | You | To do (optional now; this is the trial of TRD step 14) | browser | open `http://127.0.0.1:8490/` | the banner `Endpoint: local (http://127.0.0.1:8480)` and three tabs; the three lookups, the Diagnostics panel, the record dialog and the raw JSON switch work | Send me what you see; Ctrl-C in terminal 2 and terminal 1 stops both |
+| 10 | You | To do, after 1 to 8 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` eleven times, then `created: <hash> feat(web-test): add the launcher ...` | Send me the output |
 
-I ran steps 1 and 2 here with the results above. The dialog and the switches are not tried in a browser yet; that needs the launcher (TRD step 12).
+I ran step 1 here: `passed: 44  failed: 0`, with a fake `dart`, `flutter` and `api-token.sh`. I did not run steps 2 to 9, because they build, start the API or reach a live service.
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 
@@ -50,4 +58,4 @@ Expected: `/endpoint` 200 with the name, address and kind `local`; the list 200 
 
 ## Later
 
-The launcher `web-test.sh` (TRD step 12) will replace the long server command with `./web-test.sh run`, and the page build comes with it. This file is extended at that point.
+TRD step 13 turns this file into the final steps document.
