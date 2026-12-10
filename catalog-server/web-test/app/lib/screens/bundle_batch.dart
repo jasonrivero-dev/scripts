@@ -144,7 +144,6 @@ class _BatchResult extends StatelessWidget {
         for (final pair in notFound)
           if (pair is Map)
             ListTile(
-              key: const Key('not-found-item'),
               dense: true,
               title: Text('${pair['bundle']}:${pair['version']}'),
             ),
@@ -162,7 +161,6 @@ class _FoundRecord extends StatelessWidget {
   Widget build(BuildContext context) {
     final components = (record['components'] as List?) ?? const [];
     return Card(
-      key: const Key('found-item'),
       child: ListTile(
         title: Text('${record['bundle']}:${record['version']}'),
         subtitle: Text(

@@ -12,20 +12,21 @@ Updated by the agent after every implementation step. Every command below exists
 | 4 | Static files and the fixed 404 | Done, tested by you, committed | `03cd552` |
 | 5 | Page skeleton, API client, error display, banner, notes field | Done, tested by you, committed | `6f8cb8e` |
 | 6 | Bundle batch screen | Done, tested by you, committed | `d812264` |
-| 7 | Bundle list screen | Written, waiting for your test | not yet |
-| 8 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
+| 7 | Bundle list screen | Done, tested by you, committed | `d5a18f3` |
+| 8 | Robot batch screen | Written, waiting for your test | not yet |
+| 9 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 7 (bundle list screen)
+## Current cycle: TRD step 8 (robot batch screen)
 
-The second tab has four free-text filters (bundle, released, stage, per_page), a Search button, the list of items, the total and page, and Next and Previous buttons that are disabled at the ends. Values are sent as typed, so an invalid `stage` shows the API's 400.
+The third tab takes one `robot_id` or `bucket:robot_id` per line and shows each found robot (bucket, id, report outcome, snapshot and last-checked times, bundles with components, other packages) and the not-found references. All three tabs now have their screens.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
 | 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (46 tests) | Send me the failing test names and messages |
-| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` six times, then `created: <hash> feat(web-test): add the bundle list screen ...` | Send me the output |
+| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (52 tests) | Send me the failing test names and messages |
+| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` seven times, then `created: <hash> feat(web-test): add the robot batch screen` | Send me the output |
 
-I ran steps 1 and 2 here with the results above. The screen is not tried in a browser yet; that needs the launcher (TRD step 12).
+I ran steps 1 and 2 here with the results above. The screens are not tried in a browser yet; that needs the launcher (TRD step 12).
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 

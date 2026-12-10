@@ -362,6 +362,8 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 48 | 7 | Paging and filters | Search goes to page 1; next and previous reuse the filters of the last search, not the text now in the fields | user | 2026-12-10 |
 | 49 | 7 | Paging limits | Next is disabled when `page * per_page >= total`; previous when `page <= 1`; both while a request runs | user | 2026-12-10 |
 | 50 | 7 | List display | Header `Total: N, page P`; each item shows `bundle:version`, stage and released | user | 2026-12-10 |
+| 51 | 8 | Robot reference parsing | Trimmed; blank lines skipped; text before the first colon is the `bucket`, the rest the `robot_id`; a line without a colon is only the `robot_id` | user | 2026-12-10 |
+| 52 | 8 | Robot display | Each found robot is a card: `bucket:robot_id`, report outcome, snapshot and last-checked times (`none` when null), bundles (`in_catalog`) with components (`installed`), other packages (`is_novarc`); a not-found reference shows `bucket:robot_id` or `robot_id`; headings carry the counts | user | 2026-12-10 |
 
 ## Traceability Matrix
 

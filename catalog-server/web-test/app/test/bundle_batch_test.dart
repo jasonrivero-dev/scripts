@@ -104,6 +104,31 @@ void main() {
       expect(find.text('novarc-bundle-nope:1.0.0'), findsOneWidget);
     });
 
+    testWidgets('several found records and several not found pairs render', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        (r) => http.Response(
+          jsonEncode({
+            'found': [
+              for (final v in ['1.0.0', '1.0.1'])
+                {'bundle': 'novarc-bundle-a', 'version': v, 'components': []},
+            ],
+            'not_found': [
+              for (final v in ['2.0.0', '2.0.1'])
+                {'bundle': 'novarc-bundle-b', 'version': v},
+            ],
+          }),
+          200,
+        ),
+      );
+      await submit(tester, 'a:1.0.0');
+      expect(find.text('Found (2)'), findsOneWidget);
+      expect(find.text('Not found (2)'), findsOneWidget);
+      expect(find.text('novarc-bundle-b:2.0.1'), findsOneWidget);
+    });
+
     testWidgets('an empty input is sent and the API 400 is shown', (
       tester,
     ) async {

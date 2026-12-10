@@ -4,16 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'api_client.dart';
 import 'error_display.dart';
 import 'models.dart';
-import 'notes_field.dart';
 import 'screens/bundle_batch.dart';
 import 'screens/bundle_list.dart';
+import 'screens/robots.dart';
 
 const screens = [
   ('bundle-batch', 'Bundle batch'),
   ('bundle-list', 'Bundle list'),
   ('robots', 'Robots'),
 ];
-const placeholderText = 'This screen is added in a later step.';
 
 void main() {
   runApp(WebTestApp(client: ApiClient(http.Client(), Uri.base)));
@@ -63,17 +62,9 @@ class _ShellState extends State<Shell> {
               Expanded(
                 child: TabBarView(
                   children: [
-                    for (final s in screens)
-                      if (s.$1 == batchScreen)
-                        BundleBatchScreen(client: widget.client, endpoint: info)
-                      else if (s.$1 == listScreen)
-                        BundleListScreen(client: widget.client, endpoint: info)
-                      else
-                        ScreenStub(
-                          client: widget.client,
-                          screen: s.$1,
-                          endpoint: info,
-                        ),
+                    BundleBatchScreen(client: widget.client, endpoint: info),
+                    BundleListScreen(client: widget.client, endpoint: info),
+                    RobotsScreen(client: widget.client, endpoint: info),
                   ],
                 ),
               ),
@@ -109,27 +100,4 @@ class EndpointBanner extends StatelessWidget {
       child: Text(text),
     );
   }
-}
-
-class ScreenStub extends StatelessWidget {
-  const ScreenStub({
-    super.key,
-    required this.client,
-    required this.screen,
-    this.endpoint,
-  });
-
-  final ApiClient client;
-  final String screen;
-  final EndpointInfo? endpoint;
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      const Text(placeholderText),
-      const SizedBox(height: 16),
-      NotesField(client: client, screen: screen, endpoint: endpoint),
-    ],
-  );
 }
