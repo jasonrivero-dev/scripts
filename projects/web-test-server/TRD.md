@@ -95,7 +95,7 @@ Fields: UTC time (RFC 3339, seconds), screen name (one of `bundle-batch`, `bundl
 
 The endpoint is chosen once, at start, by `run --endpoint NAME` (default `DEFAULT_ENDPOINT`). The launcher resolves its address and token file and passes `--endpoint-name`, `--api-url`, `--token-file` to the server. The page cannot change it, and the proxy never takes a target from a request. The page has no control for the endpoint: the banner is read-only.
 
-Address rules, checked by the launcher and again by the server at start: scheme `https`, or `http` only when the host is `127.0.0.1` or `localhost`; a host; no user name or password; no path other than `/`, no query, no fragment. An empty address for the chosen endpoint stops the start with `endpoint cloud: no address set in web-test.conf`. The token file must be owned by the owner with mode 600.
+Address rules, checked by the launcher and again by the server at start: scheme `https`, or `http` only when the host is `127.0.0.1` or `localhost`; a host; no user name or password; no path other than `/`, no query, no fragment. An empty address for the chosen endpoint stops the start with `endpoint cloud: no address set in web-test.conf`. The token file must have mode 600 (checked by the launcher and the server) and be owned by the owner (checked by the launcher; Clarifications #16).
 
 ### Migration Steps
 
@@ -320,6 +320,14 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 6 | 1, 12 | How the endpoint is chosen | Named endpoints (`local`, `cloud`) in `web-test.conf`, `run --endpoint NAME`, default `local`; banner on every screen; fixed at start, not changeable from the page | Owner, /trd-review | 2026-12-10 |
 | 7 | 1, 12 | Token for the cloud endpoint | One token file per endpoint; how the cloud token is made is outside this tool | Owner, /trd-review | 2026-12-10 |
 | 8 | 1, 12 | Cloud address rule | `https://` required except for 127.0.0.1 and localhost; the real address is a configuration value set when the cloud API exists | Owner, /trd-review | 2026-12-10 |
+| 9 | 1 | How packages enter `server/pubspec.yaml` and get downloaded | The agent writes the pubspec with open version ranges (`shelf ^1.4.0`, `shelf_static ^1.1.0`, `http ^1.0.0`, `test ^1.24.0`); the owner runs `dart pub get` once in `catalog-server/web-test/server`, which writes `pubspec.lock` | user | 2026-12-10 |
+| 10 | 1 | Contents of `web-test/.gitignore` | `.dart_tool/`, `build/`, `.flutter-plugins*`, `*.log`; `pubspec.lock` stays tracked | user | 2026-12-10 |
+| 11 | 1 | Request log line format | `2026-12-10T19:42:07Z GET /proxy/bundle-versions 200 12ms` to standard output (UTC time, method, path, status, milliseconds) | user | 2026-12-10 |
+| 12 | 1 | Token file exists but is unreadable | Treated as missing: 401 `token_missing` | user | 2026-12-10 |
+| 13 | 1 | Bind host other than `127.0.0.1` or `localhost` | Refused at start | user | 2026-12-10 |
+| 14 | 1 | A limit missing from the command line | Refused at start, naming the missing key; no defaults in code | user | 2026-12-10 |
+| 15 | 1 | Server start-up check of the token file | The file must exist with mode 600, as in the launcher | user | 2026-12-10 |
+| 16 | 1, 12 | Owner check of the token file | `dart:io` gives the mode but not the owner: the server checks mode 600 only; the launcher checks the owner with `stat` | user | 2026-12-10 |
 
 ## Traceability Matrix
 
