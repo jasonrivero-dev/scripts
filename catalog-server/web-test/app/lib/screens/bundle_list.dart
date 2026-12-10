@@ -6,6 +6,7 @@ import '../api_client.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
+import '../widgets/mock_panel.dart';
 
 const listPath = '/proxy/bundle-versions';
 const listScreen = 'bundle-list';
@@ -161,11 +162,22 @@ class _BundleListScreenState extends State<BundleListScreen> {
 
   Widget _item(Object? item) {
     if (item is! Map) return const SizedBox.shrink();
-    return ListTile(
+    return Column(
       key: const Key('list-item'),
-      dense: true,
-      title: Text('${item['bundle']}:${item['version']}'),
-      subtitle: Text('stage ${item['stage']}, released ${item['released']}'),
+      children: [
+        ListTile(
+          dense: true,
+          title: Text('${item['bundle']}:${item['version']}'),
+          subtitle: Text(
+            'stage ${item['stage']}, released ${item['released']}',
+          ),
+        ),
+        MockPanel(
+          bundle: '${item['bundle']}',
+          version: '${item['version']}',
+          components: (item['components'] as List?) ?? const [],
+        ),
+      ],
     );
   }
 }

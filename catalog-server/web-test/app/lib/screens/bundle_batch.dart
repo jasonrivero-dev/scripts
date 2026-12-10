@@ -6,6 +6,7 @@ import '../api_client.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
+import '../widgets/mock_panel.dart';
 
 const bundlePrefix = 'novarc-bundle-';
 const batchPath = '/proxy/bundle-versions/batch';
@@ -161,14 +162,23 @@ class _FoundRecord extends StatelessWidget {
   Widget build(BuildContext context) {
     final components = (record['components'] as List?) ?? const [];
     return Card(
-      child: ListTile(
-        title: Text('${record['bundle']}:${record['version']}'),
-        subtitle: Text(
-          'stage ${record['stage']}, released ${record['released']}\n'
-          'components: ${components.length}'
-          '${components.isEmpty ? '' : '\n${components.map((c) => c is Map ? '${c['package']} ${c['pinned_version']}' : '').join('\n')}'}',
-        ),
-        isThreeLine: true,
+      child: Column(
+        children: [
+          ListTile(
+            title: Text('${record['bundle']}:${record['version']}'),
+            subtitle: Text(
+              'stage ${record['stage']}, released ${record['released']}\n'
+              'components: ${components.length}'
+              '${components.isEmpty ? '' : '\n${components.map((c) => c is Map ? '${c['package']} ${c['pinned_version']}' : '').join('\n')}'}',
+            ),
+            isThreeLine: true,
+          ),
+          MockPanel(
+            bundle: '${record['bundle']}',
+            version: '${record['version']}',
+            components: components,
+          ),
+        ],
       ),
     );
   }

@@ -13,20 +13,21 @@ Updated by the agent after every implementation step. Every command below exists
 | 5 | Page skeleton, API client, error display, banner, notes field | Done, tested by you, committed | `6f8cb8e` |
 | 6 | Bundle batch screen | Done, tested by you, committed | `d812264` |
 | 7 | Bundle list screen | Done, tested by you, committed | `d5a18f3` |
-| 8 | Robot batch screen | Written, waiting for your test | not yet |
-| 9 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
+| 8 | Robot batch screen | Done, tested by you, committed | `0ef714b` |
+| 9 | Mock SBOM and release notes | Written, waiting for your test | not yet |
+| 10 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 8 (robot batch screen)
+## Current cycle: TRD step 9 (mock SBOM and release notes)
 
-The third tab takes one `robot_id` or `bucket:robot_id` per line and shows each found robot (bucket, id, report outcome, snapshot and last-checked times, bundles with components, other packages) and the not-found references. All three tabs now have their screens.
+Every bundle version on the three tabs has a collapsed panel titled "MOCK SBOM and release notes". Opening it shows a made-up SBOM (two fixed entries plus one per component) and made-up release notes. The content is the same every time for the same bundle, version and components, and is shown whatever `has_sbom` and `has_release_notes` say.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
 | 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (52 tests) | Send me the failing test names and messages |
-| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` seven times, then `created: <hash> feat(web-test): add the robot batch screen` | Send me the output |
+| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (61 tests) | Send me the failing test names and messages |
+| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` eight times, then `created: <hash> feat(web-test): add the mock SBOM and release notes panel ...` | Send me the output |
 
-I ran steps 1 and 2 here with the results above. The screens are not tried in a browser yet; that needs the launcher (TRD step 12).
+I ran steps 1 and 2 here with the results above. The panels are not tried in a browser yet; that needs the launcher (TRD step 12).
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 

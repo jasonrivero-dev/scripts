@@ -6,6 +6,7 @@ import '../api_client.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
+import '../widgets/mock_panel.dart';
 
 const robotsPath = '/proxy/robots/batch';
 const robotsScreen = 'robots';
@@ -207,6 +208,11 @@ class _Robot extends StatelessWidget {
                   'installed ${c['installed']}',
                 ),
               ),
+          MockPanel(
+            bundle: '${bundle['package']}',
+            version: '${bundle['version']}',
+            components: components,
+          ),
         ],
       ),
     );

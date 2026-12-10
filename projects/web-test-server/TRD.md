@@ -364,6 +364,9 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 50 | 7 | List display | Header `Total: N, page P`; each item shows `bundle:version`, stage and released | user | 2026-12-10 |
 | 51 | 8 | Robot reference parsing | Trimmed; blank lines skipped; text before the first colon is the `bucket`, the rest the `robot_id`; a line without a colon is only the `robot_id` | user | 2026-12-10 |
 | 52 | 8 | Robot display | Each found robot is a card: `bucket:robot_id`, report outcome, snapshot and last-checked times (`none` when null), bundles (`in_catalog`) with components (`installed`), other packages (`is_novarc`); a not-found reference shows `bucket:robot_id` or `robot_id`; headings carry the counts | user | 2026-12-10 |
+| 53 | 9 | Mock SBOM content | Two fixed base entries (`libc 2.39`, `openssl 3.0.13`) plus one entry per component (package, pinned version); the license comes from a fixed list of four by a hash of the package name written in the page (not `String.hashCode`) | user | 2026-12-10 |
+| 54 | 9 | Mock release notes | Fixed text built from the bundle, the version and the component count, stating that the page generated it | user | 2026-12-10 |
+| 55 | 9 | Panel form | A collapsed expansion tile whose title holds the `MOCK` label; the content builds when opened | user | 2026-12-10 |
 
 ## Traceability Matrix
 
