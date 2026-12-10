@@ -21,3 +21,4 @@ bashrc/.keys
 catalog-server/commit-api-scripts.sh
 catalog-server/commit-api.sh
 catalog-server/reword-commits.sh
+catalog-server/commit-*.sh
