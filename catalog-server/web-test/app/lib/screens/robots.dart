@@ -8,6 +8,8 @@ import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
 import '../widgets/mock_panel.dart';
+import '../widgets/raw_json.dart';
+import '../widgets/record_dialog.dart';
 
 const robotsPath = '/proxy/robots/batch';
 const robotsScreen = 'robots';
@@ -97,7 +99,10 @@ class _RobotsScreenState extends State<RobotsScreen> {
         const SizedBox(height: 16),
         if (result is ApiFailure)
           ErrorDisplay(failure: result, endpoint: widget.endpoint),
-        if (result is ApiOk) _RobotsResult(body: result.body),
+        if (result is ApiOk) ...[
+          _RobotsResult(body: result.body),
+          RawJson(body: result.body),
+        ],
         const SizedBox(height: 16),
         NotesField(
           client: widget.client,
@@ -180,7 +185,7 @@ class _Robot extends StatelessWidget {
             const SizedBox(height: 8),
             Text('Bundles (${bundles.length})'),
             for (final bundle in bundles)
-              if (bundle is Map) _bundle(bundle),
+              if (bundle is Map) _bundle(context, bundle),
             const SizedBox(height: 8),
             Text('Other packages (${others.length})'),
             for (final other in others)
@@ -195,16 +200,22 @@ class _Robot extends StatelessWidget {
     );
   }
 
-  Widget _bundle(Map<dynamic, dynamic> bundle) {
+  Widget _bundle(BuildContext context, Map<dynamic, dynamic> bundle) {
     final components = (bundle['components'] as List?) ?? const [];
+    final record = bundle['record'];
     return Padding(
       padding: const EdgeInsets.only(left: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${bundle['package']}:${bundle['version']}, '
-            'in_catalog ${bundle['in_catalog']}',
+          InkWell(
+            onTap: record is Map
+                ? () => showRecordDialog(context, record)
+                : null,
+            child: Text(
+              '${bundle['package']}:${bundle['version']}, '
+              'in_catalog ${bundle['in_catalog']}',
+            ),
           ),
           for (final c in components)
             if (c is Map)

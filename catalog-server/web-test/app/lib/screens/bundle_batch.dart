@@ -8,6 +8,8 @@ import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
 import '../widgets/mock_panel.dart';
+import '../widgets/raw_json.dart';
+import '../widgets/record_dialog.dart';
 
 const bundlePrefix = 'novarc-bundle-';
 const batchPath = '/proxy/bundle-versions/batch';
@@ -99,7 +101,10 @@ class _BundleBatchScreenState extends State<BundleBatchScreen> {
         const SizedBox(height: 16),
         if (result is ApiFailure)
           ErrorDisplay(failure: result, endpoint: widget.endpoint),
-        if (result is ApiOk) _BatchResult(body: result.body),
+        if (result is ApiOk) ...[
+          _BatchResult(body: result.body),
+          RawJson(body: result.body),
+        ],
         const SizedBox(height: 16),
         NotesField(
           client: widget.client,
@@ -172,6 +177,7 @@ class _FoundRecord extends StatelessWidget {
       child: Column(
         children: [
           ListTile(
+            onTap: () => showRecordDialog(context, record),
             title: Text('${record['bundle']}:${record['version']}'),
             subtitle: Text(
               'stage ${record['stage']}, released ${record['released']}\n'

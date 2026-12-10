@@ -371,6 +371,9 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 57 | 10 | Where the panel sits | One panel in the shell below the tabs, visible on every screen, sharing one session list | user | 2026-12-10 |
 | 58 | 10 | How lookups are recorded | The recorder lives on `ApiClient`; a screen records its lookup after the frame that draws the result; notes posts are not lookups | user | 2026-12-10 |
 | 59 | 10 | Line formats | Lookups newest first, numbered; timing `browser 12.3 ms; token 0.1, api 9.4, total 9.9 ms`; details `sent: <X-Upstream-Request>; reply: <status> <content type> <n> bytes`; `no reply` when none came; `-` for a missing value | user | 2026-12-10 |
+| 60 | 11 | How a record opens | Tapping the `bundle:version` line on the batch, list and robots screens; a robot bundle with `record: null` is not tappable | user | 2026-12-10 |
+| 61 | 11 | Record dialog content | Every key of the record in received order as `key: value`; `null` shown as `null`; lists and objects as compact JSON on one line | user | 2026-12-10 |
+| 62 | 11 | Raw JSON toggle | A switch below each screen's results (off at first) showing the whole reply body indented with 2 spaces; the dialog has its own switch for the record | user | 2026-12-10 |
 
 ## Traceability Matrix
 

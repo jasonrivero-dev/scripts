@@ -15,20 +15,21 @@ Updated by the agent after every implementation step. Every command below exists
 | 7 | Bundle list screen | Done, tested by you, committed | `d5a18f3` |
 | 8 | Robot batch screen | Done, tested by you, committed | `0ef714b` |
 | 9 | Mock SBOM and release notes | Done, tested by you, committed | `787910e` |
-| 10 | Diagnostics panel | Written, waiting for your test | not yet |
-| 11 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
+| 10 | Diagnostics panel | Done, tested by you, committed | `1fb84c7` |
+| 11 | Record view and raw JSON | Written, waiting for your test | not yet |
+| 12 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 10 (diagnostics panel)
+## Current cycle: TRD step 11 (record view and raw JSON)
 
-A Diagnostics panel sits under the tabs on every screen, with three checkboxes (all off at first): Timing (browser time and the server's token, api and total times), Request details (what was sent to the API and what came back) and Statistics (count, errors, min, average, 95th percentile, max per route). It keeps the last 100 lookups of the session and never shows a token value.
+Tapping a `bundle:version` line on the batch, list or robots tab opens a dialog with every field of its record. Each tab also has a "Raw JSON" switch below its results that shows the whole reply as the API sent it, indented, and the dialog has its own switch for the record. A robot bundle that is not in the catalog has no record and cannot be opened.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
 | 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (72 tests) | Send me the failing test names and messages |
-| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` nine times, then `created: <hash> feat(web-test): add the diagnostics panel ...` | Send me the output |
+| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (79 tests) | Send me the failing test names and messages |
+| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` ten times, then `created: <hash> feat(web-test): add the full record view ...` | Send me the output |
 
-I ran steps 1 and 2 here with the results above. The panel is not tried in a browser yet; that needs the launcher (TRD step 12).
+I ran steps 1 and 2 here with the results above. The dialog and the switches are not tried in a browser yet; that needs the launcher (TRD step 12).
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 
