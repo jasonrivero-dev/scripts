@@ -6,6 +6,7 @@ import 'package:shelf/shelf.dart';
 import 'config.dart';
 import 'guards.dart';
 import 'log.dart';
+import 'notes.dart';
 import 'proxy.dart';
 import 'token.dart';
 
@@ -25,6 +26,13 @@ Handler buildHandler(
     client: client,
     maxBodyBytes: config.proxyBodyMaxBytes,
     timeout: Duration(seconds: config.apiTimeoutSeconds),
+  );
+  final notes = Notes(
+    file: config.notesFile,
+    maxChars: config.noteMaxChars,
+    maxBodyBytes: config.noteBodyMaxBytes,
+    token: token,
+    clock: clock,
   );
 
   Future<Response> route(Request request) async {
@@ -46,6 +54,7 @@ Handler buildHandler(
         headers: {'content-type': 'application/json'},
       );
     }
+    if (path == '/notes') return notes.handle(request);
     final target = proxyRoutes[path];
     if (target != null) return proxy.handle(request, target);
     return errorReply(404, 'not_found', messageNotFound);

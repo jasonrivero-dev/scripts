@@ -335,6 +335,13 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 21 | 2 | Self-signed certificate for the TLS test | Generated with `openssl` into a temporary folder at test time and deleted; no key file committed; the test is skipped when `openssl` is missing | user | 2026-12-10 |
 | 22 | 2 | Fixed texts of the prototype's own errors | 401 "The token file is missing or empty."; 405 "Method not allowed."; 413 "Request body too large."; 502 "The API server cannot be reached."; 404 "No such page." | user | 2026-12-10 |
 | 23 | 2 | A repeated allowed query key | Every occurrence is forwarded as received; `query=` lists each key name once | user | 2026-12-10 |
+| 24 | 3 | Status for a missing or wrong `Content-Type` on `POST /notes` | 400 `invalid_input`, the same code as a body that is not JSON | user | 2026-12-10 |
+| 25 | 3 | Trimming and length of the note text | Trim leading and trailing whitespace, then check for empty; the length counts characters, not bytes; a note over `NOTE_MAX_CHARS` is refused, not cut | user | 2026-12-10 |
+| 26 | 3 | Extra keys, and a `screen` or `text` that is missing or not a string | Extra keys are ignored; a missing or non-string `screen` or `text` gives 400 `invalid_input` | user | 2026-12-10 |
+| 27 | 3 | Folder of `API-GAPS.md` missing | Created | user | 2026-12-10 |
+| 28 | 3 | Token check when the token file is missing or empty | Skipped; the note is saved | user | 2026-12-10 |
+| 29 | 3 | `application/json; charset=utf-8` | Accepted: `application/json` with any parameters | user | 2026-12-10 |
+| 30 | 3 | File layout | Heading, a blank line, then one line per note, each ending with a newline | user | 2026-12-10 |
 
 ## Traceability Matrix
 

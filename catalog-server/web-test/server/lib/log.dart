@@ -2,7 +2,7 @@ import 'package:shelf/shelf.dart';
 
 import 'guards.dart';
 
-String _stamp(DateTime time) =>
+String utcStamp(DateTime time) =>
     '${time.toUtc().toIso8601String().split('.').first}Z';
 
 Middleware requestLog(
@@ -22,7 +22,7 @@ Middleware requestLog(
     }
     final suffix = failure == null ? '' : ' error=$failure';
     sink(
-      '${_stamp(now())} ${request.method} ${request.requestedUri.path} ${response.statusCode} ${watch.elapsedMilliseconds}ms$suffix',
+      '${utcStamp(now())} ${request.method} ${request.requestedUri.path} ${response.statusCode} ${watch.elapsedMilliseconds}ms$suffix',
     );
     return response;
   };
