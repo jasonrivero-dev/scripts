@@ -1,10 +1,9 @@
 import 'dart:io';
 
-import 'package:shelf/shelf.dart';
+import 'package:http/http.dart' as http;
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:web_test_server/config.dart';
-import 'package:web_test_server/guards.dart';
-import 'package:web_test_server/log.dart';
+import 'package:web_test_server/server.dart';
 import 'package:web_test_server/token.dart';
 
 Future<void> main(List<String> args) async {
@@ -16,10 +15,12 @@ Future<void> main(List<String> args) async {
     stderr.writeln('error: ${e.message}');
     exit(2);
   }
-  final handler = const Pipeline()
-      .addMiddleware(requestLog(stdout.writeln))
-      .addMiddleware(hostGuard(config.bind.port))
-      .addHandler((request) => errorReply(404, 'not_found', 'No such page.'));
+  final handler = buildHandler(
+    config,
+    token: TokenSource(config.tokenFile),
+    client: http.Client(),
+    log: stdout.writeln,
+  );
   final server = await io.serve(
     handler,
     InternetAddress.loopbackIPv4,

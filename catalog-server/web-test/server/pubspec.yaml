@@ -3,7 +3,7 @@ description: Server of the web test tool for the catalog read API; holds the tok
 publish_to: none
 
 environment:
-  sdk: ^3.5.0
+  sdk: ^3.7.0
 
 dependencies:
   shelf: ^1.4.0

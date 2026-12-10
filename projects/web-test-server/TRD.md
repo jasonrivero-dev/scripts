@@ -328,6 +328,13 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 14 | 1 | A limit missing from the command line | Refused at start, naming the missing key; no defaults in code | user | 2026-12-10 |
 | 15 | 1 | Server start-up check of the token file | The file must exist with mode 600, as in the launcher | user | 2026-12-10 |
 | 16 | 1, 12 | Owner check of the token file | `dart:io` gives the mode but not the owner: the server checks mode 600 only; the launcher checks the owner with `stat` | user | 2026-12-10 |
+| 17 | 2 | Outbound request headers | `Authorization` and, for POST, `Content-Type: application/json`; nothing else is passed on | user | 2026-12-10 |
+| 18 | 2 | Precision of `Server-Timing` `dur` | Milliseconds with one decimal, for example `dur=9.4` | user | 2026-12-10 |
+| 19 | 2 | `X-Upstream-Request` when nothing was sent upstream (401, 405, 413) | Both diagnostics headers stay on every proxy reply; the value is the literal `not-sent` | user | 2026-12-10 |
+| 20 | 2 | API answers with a redirect | Never followed; the 3xx reply is relayed as received | user | 2026-12-10 |
+| 21 | 2 | Self-signed certificate for the TLS test | Generated with `openssl` into a temporary folder at test time and deleted; no key file committed; the test is skipped when `openssl` is missing | user | 2026-12-10 |
+| 22 | 2 | Fixed texts of the prototype's own errors | 401 "The token file is missing or empty."; 405 "Method not allowed."; 413 "Request body too large."; 502 "The API server cannot be reached."; 404 "No such page." | user | 2026-12-10 |
+| 23 | 2 | A repeated allowed query key | Every occurrence is forwarded as received; `query=` lists each key name once | user | 2026-12-10 |
 
 ## Traceability Matrix
 
