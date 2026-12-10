@@ -354,6 +354,10 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 40 | 5 | Banner format | `Endpoint: local (http://127.0.0.1:8480)`; a `remote` endpoint uses an orange banner | user | 2026-12-10 |
 | 41 | 5 | Material library for the page | `material_ui` (the supported package; `package:flutter/material.dart` is deprecated in Flutter 3.50.0); added to the page packages | user | 2026-12-10 |
 | 42 | 5 | Package versions | The latest, even where the PRD and TRD name none: the owner owns the project and has told the agent not to stall on package choices | user | 2026-12-10 |
+| 43 | 6 | Input lines | Trimmed; blank lines skipped; a line without a colon is sent with an empty version (the API's 400 is shown) | user | 2026-12-10 |
+| 44 | 6 | Submit while a request runs | The button is disabled until the reply arrives | user | 2026-12-10 |
+| 45 | 6 | Prefix rule | `novarc-bundle-` is added to the bundle when it does not start with it, including an empty bundle | user | 2026-12-10 |
+| 46 | 6 | Found and not-found display | A found record shows `bundle:version`, stage, released and its components (package and pinned version); a not-found pair shows `bundle:version`; headings carry the counts | user | 2026-12-10 |
 
 ## Traceability Matrix
 

@@ -241,23 +241,24 @@ void main() {
       },
     );
 
-    testWidgets('three tabs with their labels and the placeholder text', (
-      tester,
-    ) async {
-      final client = ApiClient(
-        MockClient((request) async => endpointReply(local)),
-        origin,
-      );
-      await tester.pumpWidget(WebTestApp(client: client));
-      await tester.pumpAndSettle();
-      for (final label in ['Bundle batch', 'Bundle list', 'Robots']) {
-        expect(find.widgetWithText(Tab, label), findsOneWidget);
-      }
-      expect(find.text(placeholderText), findsOneWidget);
-      await tester.tap(find.widgetWithText(Tab, 'Robots'));
-      await tester.pumpAndSettle();
-      expect(find.text(placeholderText), findsOneWidget);
-    });
+    testWidgets(
+      'three tabs with their labels, the batch screen and the placeholder',
+      (tester) async {
+        final client = ApiClient(
+          MockClient((request) async => endpointReply(local)),
+          origin,
+        );
+        await tester.pumpWidget(WebTestApp(client: client));
+        await tester.pumpAndSettle();
+        for (final label in ['Bundle batch', 'Bundle list', 'Robots']) {
+          expect(find.widgetWithText(Tab, label), findsOneWidget);
+        }
+        expect(find.byKey(const Key('batch-input')), findsOneWidget);
+        await tester.tap(find.widgetWithText(Tab, 'Robots'));
+        await tester.pumpAndSettle();
+        expect(find.text(placeholderText), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'a web test server that cannot be reached shows its sentence, not a blank page',
@@ -274,7 +275,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text(placeholderText), findsOneWidget);
+        expect(find.byKey(const Key('batch-input')), findsOneWidget);
       },
     );
   });

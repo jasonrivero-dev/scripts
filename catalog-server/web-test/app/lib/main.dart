@@ -5,6 +5,7 @@ import 'api_client.dart';
 import 'error_display.dart';
 import 'models.dart';
 import 'notes_field.dart';
+import 'screens/bundle_batch.dart';
 
 const screens = [
   ('bundle-batch', 'Bundle batch'),
@@ -62,11 +63,14 @@ class _ShellState extends State<Shell> {
                 child: TabBarView(
                   children: [
                     for (final s in screens)
-                      ScreenStub(
-                        client: widget.client,
-                        screen: s.$1,
-                        endpoint: info,
-                      ),
+                      if (s.$1 == batchScreen)
+                        BundleBatchScreen(client: widget.client, endpoint: info)
+                      else
+                        ScreenStub(
+                          client: widget.client,
+                          screen: s.$1,
+                          endpoint: info,
+                        ),
                   ],
                 ),
               ),

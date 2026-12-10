@@ -10,21 +10,21 @@ Updated by the agent after every implementation step. Every command below exists
 | 2 | Proxy routes, `GET /endpoint`, diagnostics headers, error mapping | Done, tested by you, committed | `d206e25` |
 | 3 | Notes route: `POST /notes` appends to `API-GAPS.md` | Done, tested by you, committed | `334b8a1` |
 | 4 | Static files and the fixed 404 | Done, tested by you, committed | `03cd552` |
-| 5 | Page skeleton, API client, error display, banner, notes field | Written, waiting for your test | not yet |
-| 6 to 14 | Screens, diagnostics panel, launcher, documents | Not started | |
+| 5 | Page skeleton, API client, error display, banner, notes field | Done, tested by you, committed | `6f8cb8e` |
+| 6 | Bundle batch screen | Written, waiting for your test | not yet |
+| 7 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 5 (page skeleton, API client, error display)
+## Current cycle: TRD step 6 (bundle batch screen)
 
-The page is a Flutter web app in `catalog-server/web-test/app`. This step adds no screens yet: only the endpoint banner, three empty tabs, the API client, the error sentences and the notes field.
+The first tab now takes one `bundle:version` per line (the `novarc-bundle-` prefix is added when missing) and shows the found records and the not-found pairs. An empty or oversized list is sent as typed and the API's 400 is shown.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
-| 1 | You | To do | `catalog-server/web-test/app` | `flutter pub get` | `Got dependencies!` (needs the network; `material_ui` is new) | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 3 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` with the count shown | Send me the failing test names and messages |
-| 4 | You | To do, after 1 to 3 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` four times, then `created: <hash> feat(web-test): add the page skeleton ...` | Send me the output |
+| 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
+| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (40 tests) | Send me the failing test names and messages |
+| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` five times, then `created: <hash> feat(web-test): add the bundle batch screen` | Send me the output |
 
-I have not run steps 2 and 3: they need step 1 first, and `material_ui` was not in the local package cache.
+I ran steps 1 and 2 here: `No issues found!` and `All tests passed!`. The screen is not tried in a browser yet; that needs the launcher (TRD step 12).
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 
