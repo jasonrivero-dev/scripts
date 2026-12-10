@@ -13,11 +13,15 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `build.sh` | Builds, tests, packages, installs, runs and controls `catalog-sync` on this machine; applies the migrations; AWS login of the service user; the denied-bucket test (`deny`, `allow`). | [docs/BUILD.md](docs/BUILD.md) |
 | `catalog-report.sh` | Read-only report of the catalog database; `--robot` prints one robot or the robots of a bucket. | [docs/DATABASE.md](docs/DATABASE.md), section 4 |
 | `robot-seed.sh` | Seeds one synthetic robot, proves the bundle mapping on the robot views, removes it. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
+| `api-keys.sh`, `api-token.sh` | Create the signing key pair and the signed test token for the catalog read API. | [docs/API.md](docs/API.md) |
+| `setup-api-role.sh` | Creates the read-only role `catalog_api` (SELECT on nine tables and views) and proves it cannot write. | [docs/API.md](docs/API.md), section 4 |
+| `api-setup.sh` | Installs the API public key, config and env file in `/etc/novarc/catalog`. | [docs/API.md](docs/API.md), section 2 |
+| `api-install.sh`, `api-run.sh`, `api-client.sh` | Install the built server binary where `novarc` can execute it; run the read API server as `novarc`; call its three routes with the test token. | [docs/API.md](docs/API.md), section 2 |
 | `purge-catalog.sh` | Drops the databases and the role and removes the tools the installer recorded. | [docs/DATABASE.md](docs/DATABASE.md), section 7; the start-from-zero sequence is in [docs/BUILD.md](docs/BUILD.md) |
 | `e2e.sh` | Runs every phase from the prerequisites to the first real sync, the robot proof, status and report. Never calls `purge-catalog.sh`. | [docs/E2E-RUN.md](docs/E2E-RUN.md) |
 | `commit-catalog.sh` | Stages and commits the catalog-server script changes in groups (`--help`). | `--help` |
 
-`protected-lib.sh` is sourced by the scripts above (reads of `/etc/novarc/catalog` through sudo); it is not run.
+`protected-lib.sh` is sourced by the scripts above (reads of `/etc/novarc/catalog` through sudo) and `api-lib.sh` by the API scripts; neither is run.
 
 ## Settings
 
@@ -26,6 +30,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `database.conf` | `setup-database.sh`, `build.sh`, `catalog-report.sh`, `robot-seed.sh`, `purge-catalog.sh` |
 | `build.conf` | `build.sh` (keys listed in [docs/BUILD.md](docs/BUILD.md), section 6) |
 | `prerequisites.conf` | `install-prerequisites.sh`, `purge-catalog.sh` |
+| `api.conf` | `api-keys.sh`, `api-token.sh`, `api-setup.sh`, `setup-api-role.sh`, `api-client.sh`, `api-install.sh`, `api-run.sh`, `build.sh` (role name and secrets file) |
 | `report.conf` | `catalog-report.sh` |
 | `robot-seed.conf` | `robot-seed.sh` |
 
@@ -37,6 +42,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | Build, test, run, control the service | [docs/BUILD.md](docs/BUILD.md) |
 | Test the robot mapping | [docs/BUILD.md](docs/BUILD.md), *Test the robot mapping* |
 | See what the database holds, understand the robot views | [docs/DATABASE.md](docs/DATABASE.md) |
+| Run the read API locally and call it | [docs/API.md](docs/API.md) |
 | Start again from zero | [docs/BUILD.md](docs/BUILD.md), *Start again from zero* |
 
 ## Tests

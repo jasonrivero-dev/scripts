@@ -37,6 +37,7 @@ for p in "$@"; do case "$p" in -*|install|update) continue ;; esac
     build-essential) printf '#!/bin/sh\necho "cc (Ubuntu 11.4.0-1) 11.4.0"\n' >"$BIN/cc"; chmod +x "$BIN/cc" ;;
     cmake) printf '#!/bin/sh\necho "cmake version 3.22.1"\n' >"$BIN/cmake"; chmod +x "$BIN/cmake" ;;
     pkg-config) printf '#!/bin/sh\necho 0.29.2\n' >"$BIN/pkg-config"; chmod +x "$BIN/pkg-config" ;;
+    openssl) printf '#!/bin/sh\necho "OpenSSL 3.0.13 30 Jan 2024"\n' >"$BIN/openssl"; chmod +x "$BIN/openssl" ;;
     acl) printf '#!/bin/sh\necho "getfacl 2.3.1"\n' >"$BIN/getfacl"; chmod +x "$BIN/getfacl" ;;
     postgresql) echo "16+257" >"$FAKE/pkgver/postgresql"
       printf '#!/bin/sh\necho "psql (PostgreSQL) 16.4"\n' >"$BIN/psql"
@@ -106,7 +107,7 @@ export PATH="$BIN"
 run() { bash "$S" "$@" >"$TMP/out" 2>&1; RC=$?; }
 reset_world() {
   local t
-  for t in cc cmake pkg-config getfacl psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
+  for t in cc cmake pkg-config getfacl openssl psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
   rm -rf "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp" "$HOMEDIR/.cargo" "$FAKE/pg_up" "$FAKE/calls.log"
   mkdir -p "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp"; echo 16+257 >"$FAKE/cand"
 }
@@ -183,7 +184,7 @@ run
 check "manifest: second run adds nothing" test "$(wc -l <"$MAN")" = "$LINES"
 
 reset_world; rm -rf "$TMP/repo/novhub-local-stack"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 touch "$FAKE/pkgs/curl" "$FAKE/pkgs/ca-certificates" "$FAKE/pkgs/unzip"
@@ -199,7 +200,7 @@ rm -rf "$HOMEDIR/.cargo"
 
 SCR="$TMP/scratch"
 reset_world; rm -rf "$TMP/repo/novhub-local-stack" "$SCR"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 run --scratch-home "$SCR"

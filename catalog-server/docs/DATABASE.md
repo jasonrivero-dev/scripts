@@ -14,6 +14,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `./build.sh migrate` | Applies the pending migrations (`sqlx migrate run`). See [BUILD.md](BUILD.md), command `migrate`. | Yes (schema) |
 | `catalog-report.sh` | Prints what the database holds; `--robot` prints one robot or the robots of a bucket. | No (read only) |
 | `robot-seed.sh` | Seeds one synthetic robot, proves the robot views on it, removes it. | Only its own synthetic robot |
+| `setup-api-role.sh` | Creates the read-only role `catalog_api` for the read API. See [API.md](API.md), section 4. | Yes (set-up) |
 | `purge-catalog.sh` | Drops the databases and the role and removes the tools the installer recorded. | Yes (removes) |
 
 Settings: `database.conf` (database, role, host, port, secrets and env file), `report.conf` (`REPORT_LIMIT`, `REPORT_ERROR_CHARS`), `robot-seed.conf` (the synthetic robot).
