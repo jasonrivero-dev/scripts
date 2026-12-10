@@ -358,6 +358,10 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 44 | 6 | Submit while a request runs | The button is disabled until the reply arrives | user | 2026-12-10 |
 | 45 | 6 | Prefix rule | `novarc-bundle-` is added to the bundle when it does not start with it, including an empty bundle | user | 2026-12-10 |
 | 46 | 6 | Found and not-found display | A found record shows `bundle:version`, stage, released and its components (package and pinned version); a not-found pair shows `bundle:version`; headings carry the counts | user | 2026-12-10 |
+| 47 | 7 | Empty filter fields | Left out of the query, so the API default applies | user | 2026-12-10 |
+| 48 | 7 | Paging and filters | Search goes to page 1; next and previous reuse the filters of the last search, not the text now in the fields | user | 2026-12-10 |
+| 49 | 7 | Paging limits | Next is disabled when `page * per_page >= total`; previous when `page <= 1`; both while a request runs | user | 2026-12-10 |
+| 50 | 7 | List display | Header `Total: N, page P`; each item shows `bundle:version`, stage and released | user | 2026-12-10 |
 
 ## Traceability Matrix
 

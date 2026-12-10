@@ -6,6 +6,7 @@ import 'error_display.dart';
 import 'models.dart';
 import 'notes_field.dart';
 import 'screens/bundle_batch.dart';
+import 'screens/bundle_list.dart';
 
 const screens = [
   ('bundle-batch', 'Bundle batch'),
@@ -65,6 +66,8 @@ class _ShellState extends State<Shell> {
                     for (final s in screens)
                       if (s.$1 == batchScreen)
                         BundleBatchScreen(client: widget.client, endpoint: info)
+                      else if (s.$1 == listScreen)
+                        BundleListScreen(client: widget.client, endpoint: info)
                       else
                         ScreenStub(
                           client: widget.client,

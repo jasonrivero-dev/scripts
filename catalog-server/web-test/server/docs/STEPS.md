@@ -11,20 +11,21 @@ Updated by the agent after every implementation step. Every command below exists
 | 3 | Notes route: `POST /notes` appends to `API-GAPS.md` | Done, tested by you, committed | `334b8a1` |
 | 4 | Static files and the fixed 404 | Done, tested by you, committed | `03cd552` |
 | 5 | Page skeleton, API client, error display, banner, notes field | Done, tested by you, committed | `6f8cb8e` |
-| 6 | Bundle batch screen | Written, waiting for your test | not yet |
-| 7 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
+| 6 | Bundle batch screen | Done, tested by you, committed | `d812264` |
+| 7 | Bundle list screen | Written, waiting for your test | not yet |
+| 8 to 14 | Other screens, diagnostics panel, launcher, documents | Not started | |
 
-## Current cycle: TRD step 6 (bundle batch screen)
+## Current cycle: TRD step 7 (bundle list screen)
 
-The first tab now takes one `bundle:version` per line (the `novarc-bundle-` prefix is added when missing) and shows the found records and the not-found pairs. An empty or oversized list is sent as typed and the API's 400 is shown.
+The second tab has four free-text filters (bundle, released, stage, per_page), a Search button, the list of items, the total and page, and Next and Previous buttons that are disabled at the ends. Values are sent as typed, so an invalid `stage` shows the API's 400.
 
 | # | Who | Status | Directory | Command | Expected | If it differs |
 |---|-----|--------|-----------|---------|----------|---------------|
 | 1 | You | To do | `catalog-server/web-test/app` | `flutter analyze` | `No issues found!` | Send me the output |
-| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (40 tests) | Send me the failing test names and messages |
-| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` five times, then `created: <hash> feat(web-test): add the bundle batch screen` | Send me the output |
+| 2 | You | To do | `catalog-server/web-test/app` | `flutter test` | `All tests passed!` (46 tests) | Send me the failing test names and messages |
+| 3 | You | To do, after 1 and 2 pass | `catalog-server` | `./commit-web-test.sh` | `already committed: ...` six times, then `created: <hash> feat(web-test): add the bundle list screen ...` | Send me the output |
 
-I ran steps 1 and 2 here: `No issues found!` and `All tests passed!`. The screen is not tried in a browser yet; that needs the launcher (TRD step 12).
+I ran steps 1 and 2 here with the results above. The screen is not tried in a browser yet; that needs the launcher (TRD step 12).
 
 ## Earlier cycles still available: TRD steps 2 to 4 (proxy, notes, static files)
 
