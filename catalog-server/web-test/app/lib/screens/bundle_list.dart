@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../api_client.dart';
+import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
@@ -51,6 +52,7 @@ class _BundleListScreenState extends State<BundleListScreen> {
   };
 
   Future<void> _load(Map<String, String> filters, int page) async {
+    final watch = Stopwatch()..start();
     setState(() => _busy = true);
     final result = await widget.client.get(
       listPath,
@@ -63,6 +65,11 @@ class _BundleListScreenState extends State<BundleListScreen> {
       _page = page;
       _result = result;
     });
+    widget.client.recorder.recordAfterFrame(
+      routeLabel('GET', listPath),
+      result,
+      watch,
+    );
   }
 
   Widget _field(String key, String label, TextEditingController controller) =>

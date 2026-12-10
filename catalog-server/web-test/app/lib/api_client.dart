@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'diagnostics/recorder.dart';
 import 'models.dart';
 
 const tokenRefusedStatus = 401;
@@ -12,6 +13,7 @@ class ApiClient {
   ApiClient(this._client, this._origin);
 
   final http.Client _client;
+  final Recorder recorder = Recorder();
   final Uri _origin;
 
   Uri _uri(String path, Map<String, String>? query) => Uri(
@@ -51,8 +53,13 @@ class ApiClient {
 
   static ApiResult classify(http.Response response) {
     final status = response.statusCode;
+    final facts = ReplyFacts.fromResponse(
+      status,
+      response.headers,
+      response.bodyBytes.length,
+    );
     if (status >= 200 && status < 300) {
-      return ApiOk(status, response.body, response.headers);
+      return ApiOk(status, response.body, response.headers, facts: facts);
     }
     String? code;
     String? message;
@@ -66,7 +73,11 @@ class ApiClient {
       // not JSON: handled below
     }
     if (code == null || message == null) {
-      return ApiFailure(ApiFailureKind.unexpectedReply, status: status);
+      return ApiFailure(
+        ApiFailureKind.unexpectedReply,
+        status: status,
+        facts: facts,
+      );
     }
     if (status == tokenRefusedStatus) {
       return ApiFailure(
@@ -74,6 +85,7 @@ class ApiClient {
         status: status,
         code: code,
         message: message,
+        facts: facts,
       );
     }
     if (status == apiUnreachableStatus && code == apiUnreachableCode) {
@@ -82,6 +94,7 @@ class ApiClient {
         status: status,
         code: code,
         message: message,
+        facts: facts,
       );
     }
     return ApiFailure(
@@ -89,6 +102,7 @@ class ApiClient {
       status: status,
       code: code,
       message: message,
+      facts: facts,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../api_client.dart';
+import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
@@ -52,6 +53,7 @@ class _RobotsScreenState extends State<RobotsScreen> {
   }
 
   Future<void> _submit() async {
+    final watch = Stopwatch()..start();
     setState(() => _busy = true);
     final body = jsonEncode({'robots': parseRobots(_controller.text)});
     final result = await widget.client.post(robotsPath, body);
@@ -60,6 +62,11 @@ class _RobotsScreenState extends State<RobotsScreen> {
       _busy = false;
       _result = result;
     });
+    widget.client.recorder.recordAfterFrame(
+      routeLabel('POST', robotsPath),
+      result,
+      watch,
+    );
   }
 
   @override

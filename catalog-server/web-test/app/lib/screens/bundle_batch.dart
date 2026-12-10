@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../api_client.dart';
+import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
@@ -54,6 +55,7 @@ class _BundleBatchScreenState extends State<BundleBatchScreen> {
   }
 
   Future<void> _submit() async {
+    final watch = Stopwatch()..start();
     setState(() => _busy = true);
     final body = jsonEncode({'pairs': parsePairs(_controller.text)});
     final result = await widget.client.post(batchPath, body);
@@ -62,6 +64,11 @@ class _BundleBatchScreenState extends State<BundleBatchScreen> {
       _busy = false;
       _result = result;
     });
+    widget.client.recorder.recordAfterFrame(
+      routeLabel('POST', batchPath),
+      result,
+      watch,
+    );
   }
 
   @override

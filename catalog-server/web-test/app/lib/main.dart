@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api_client.dart';
 import 'error_display.dart';
+import 'diagnostics/panel.dart';
 import 'models.dart';
 import 'screens/bundle_batch.dart';
 import 'screens/bundle_list.dart';
@@ -13,6 +14,8 @@ const screens = [
   ('bundle-list', 'Bundle list'),
   ('robots', 'Robots'),
 ];
+
+const diagnosticsMaxHeight = 240.0;
 
 void main() {
   runApp(WebTestApp(client: ApiClient(http.Client(), Uri.base)));
@@ -66,6 +69,14 @@ class _ShellState extends State<Shell> {
                     BundleListScreen(client: widget.client, endpoint: info),
                     RobotsScreen(client: widget.client, endpoint: info),
                   ],
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight: diagnosticsMaxHeight,
+                ),
+                child: SingleChildScrollView(
+                  child: DiagnosticsPanel(recorder: widget.client.recorder),
                 ),
               ),
             ],

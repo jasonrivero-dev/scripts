@@ -28,12 +28,42 @@ class EndpointInfo {
   }
 }
 
+class ReplyFacts {
+  const ReplyFacts({
+    required this.status,
+    required this.contentType,
+    required this.length,
+    this.serverTiming,
+    this.upstreamRequest,
+  });
+
+  factory ReplyFacts.fromResponse(
+    int status,
+    Map<String, String> headers,
+    int length,
+  ) => ReplyFacts(
+    status: status,
+    contentType: headers['content-type'],
+    length: length,
+    serverTiming: headers['server-timing'],
+    upstreamRequest: headers['x-upstream-request'],
+  );
+
+  final int status;
+  final String? contentType;
+  final int length;
+  final String? serverTiming;
+  final String? upstreamRequest;
+}
+
 sealed class ApiResult {
-  const ApiResult();
+  const ApiResult({this.facts});
+
+  final ReplyFacts? facts;
 }
 
 class ApiOk extends ApiResult {
-  const ApiOk(this.status, this.body, this.headers);
+  const ApiOk(this.status, this.body, this.headers, {super.facts});
 
   final int status;
   final String body;
@@ -49,7 +79,13 @@ enum ApiFailureKind {
 }
 
 class ApiFailure extends ApiResult {
-  const ApiFailure(this.kind, {this.status, this.code, this.message});
+  const ApiFailure(
+    this.kind, {
+    this.status,
+    this.code,
+    this.message,
+    super.facts,
+  });
 
   final ApiFailureKind kind;
   final int? status;

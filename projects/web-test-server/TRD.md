@@ -367,6 +367,10 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 53 | 9 | Mock SBOM content | Two fixed base entries (`libc 2.39`, `openssl 3.0.13`) plus one entry per component (package, pinned version); the license comes from a fixed list of four by a hash of the package name written in the page (not `String.hashCode`) | user | 2026-12-10 |
 | 54 | 9 | Mock release notes | Fixed text built from the bundle, the version and the component count, stating that the page generated it | user | 2026-12-10 |
 | 55 | 9 | Panel form | A collapsed expansion tile whose title holds the `MOCK` label; the content builds when opened | user | 2026-12-10 |
+| 56 | 10 | Checkbox defaults | All three off when the page opens | user | 2026-12-10 |
+| 57 | 10 | Where the panel sits | One panel in the shell below the tabs, visible on every screen, sharing one session list | user | 2026-12-10 |
+| 58 | 10 | How lookups are recorded | The recorder lives on `ApiClient`; a screen records its lookup after the frame that draws the result; notes posts are not lookups | user | 2026-12-10 |
+| 59 | 10 | Line formats | Lookups newest first, numbered; timing `browser 12.3 ms; token 0.1, api 9.4, total 9.9 ms`; details `sent: <X-Upstream-Request>; reply: <status> <content type> <n> bytes`; `no reply` when none came; `-` for a missing value | user | 2026-12-10 |
 
 ## Traceability Matrix
 
