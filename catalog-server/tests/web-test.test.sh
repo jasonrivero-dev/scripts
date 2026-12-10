@@ -141,5 +141,5 @@ wt run --endpoint cloud;         check "run with the cloud endpoint needs no loc
 check "run passes the cloud address" has "https://catalog.example.com" "$FAKE/run.args"
 check "run passes the cloud token file" has "$ST/cloud-token.jwt" "$FAKE/run.args"
 
-echo "---"; echo "passed: $PASSES  failed: $FAILS"
+echo "---"; echo "passed $PASSES, failed $FAILS"
 [ "$FAILS" -eq 0 ]

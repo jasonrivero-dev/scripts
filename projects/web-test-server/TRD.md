@@ -377,6 +377,8 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 63 | 12 | Whether `flutter build web` can run | `flutter --version` works and `flutter config --list` does not say `enable-web: false`; a real build is the full proof | user | 2026-12-10 |
 | 64 | 12 | Lock files after `pub get` | The launcher touches `pubspec.lock` after a successful `pub get`, so an unchanged lock file does not repeat the work | user | 2026-12-10 |
 | 65 | 12 | `web-test.conf` parsing | `KEY=value`; a leading `$HOME` expanded; a relative path is relative to the conf's folder; an unknown key is refused; the script lives in `catalog-server/web-test/` and the test in `catalog-server/tests/` | user | 2026-12-10 |
+| 66 | 13 | Name and place of the final steps document | `catalog-server/web-test/docs/WEB-TEST.md` as the TRD says; it replaces the working file `web-test/server/docs/STEPS.md`, which is deleted so one document owns the procedure | user | 2026-12-10 |
+| 67 | 13 | README test line | The launcher test ends with `passed N, failed 0`, the form the README names | user | 2026-12-10 |
 
 ## Traceability Matrix
 

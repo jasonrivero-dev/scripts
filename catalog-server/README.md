@@ -17,6 +17,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `setup-api-role.sh` | Creates the read-only role `catalog_api` (SELECT on nine tables and views) and proves it cannot write. | [docs/API.md](docs/API.md), section 4 |
 | `api-setup.sh` | Installs the API public key, config and env file in `/etc/novarc/catalog`. | [docs/API.md](docs/API.md), section 2 |
 | `api-install.sh`, `api-run.sh`, `api-client.sh` | Install the built server binary where `novarc` can execute it; run the read API server as `novarc`; call its three routes with the test token. | [docs/API.md](docs/API.md), section 2 |
+| `web-test/web-test.sh` | Builds and runs the web test server and page for the read API; `--check` reports what is missing. | [web-test/docs/WEB-TEST.md](web-test/docs/WEB-TEST.md) |
 | `purge-catalog.sh` | Drops the databases and the role and removes the tools the installer recorded. | [docs/DATABASE.md](docs/DATABASE.md), section 7; the start-from-zero sequence is in [docs/BUILD.md](docs/BUILD.md) |
 | `e2e.sh` | Runs every phase from the prerequisites to the first real sync, the robot proof, status and report. Never calls `purge-catalog.sh`. | [docs/E2E-RUN.md](docs/E2E-RUN.md) |
 | `commit-catalog.sh` | Stages and commits the catalog-server script changes in groups (`--help`). | `--help` |
@@ -31,6 +32,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `build.conf` | `build.sh` (keys listed in [docs/BUILD.md](docs/BUILD.md), section 6) |
 | `prerequisites.conf` | `install-prerequisites.sh`, `purge-catalog.sh` |
 | `api.conf` | `api-keys.sh`, `api-token.sh`, `api-setup.sh`, `setup-api-role.sh`, `api-client.sh`, `api-install.sh`, `api-run.sh`, `build.sh` (role name and secrets file) |
+| `web-test/web-test.conf` | `web-test/web-test.sh` (also reads `api.conf`) |
 | `report.conf` | `catalog-report.sh` |
 | `robot-seed.conf` | `robot-seed.sh` |
 
@@ -43,6 +45,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | Test the robot mapping | [docs/BUILD.md](docs/BUILD.md), *Test the robot mapping* |
 | See what the database holds, understand the robot views | [docs/DATABASE.md](docs/DATABASE.md) |
 | Run the read API locally and call it | [docs/API.md](docs/API.md) |
+| Look at the read API results in a browser | [web-test/docs/WEB-TEST.md](web-test/docs/WEB-TEST.md) |
 | Start again from zero | [docs/BUILD.md](docs/BUILD.md), *Start again from zero* |
 
 ## Tests
