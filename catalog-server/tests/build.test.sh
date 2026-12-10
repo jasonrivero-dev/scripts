@@ -17,7 +17,9 @@ mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 cp "$SRC/sync-profiles.awk" "$R/catalog-server/"
-cp "$SRC/build.sh" "$SRC/build.conf" "$SRC/database.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+cp "$SRC/build.sh" "$SRC/build.conf" "$SRC/database.conf" "$SRC/api.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+sed -i "s|^PROGRESS_POLL_SECONDS=.*|PROGRESS_POLL_SECONDS=0.05|; s|^PROGRESS_HEARTBEAT_SECONDS=.*|PROGRESS_HEARTBEAT_SECONDS=1|" "$R/catalog-server/build.conf"
+sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|" "$R/catalog-server/api.conf"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
 for s in install-prerequisites setup-database; do
   printf '#!/bin/bash\necho "%s $*" >>"$FAKE/calls.log"\n[ -f "$FAKE/fail_%s" ] && exit 1\nexit 0\n' "$s" "$s" >"$R/catalog-server/$s.sh"; chmod +x "$R/catalog-server/$s.sh"
@@ -31,7 +33,8 @@ done
 fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
 fake cargo <<'X'
 #!/bin/bash
-echo "cargo $* | KEY=${AWS_ACCESS_KEY_ID-unset} SECRET=${AWS_SECRET_ACCESS_KEY-unset} TESTURL=${CATALOG_SYNC_TEST_DATABASE_URL:+set}" >>"$FAKE/calls.log"
+echo "cargo $* | KEY=${AWS_ACCESS_KEY_ID-unset} SECRET=${AWS_SECRET_ACCESS_KEY-unset} TESTURL=${CATALOG_SYNC_TEST_DATABASE_URL:+set} APIURL=${CATALOG_API_TEST_DATABASE_URL:+set}" >>"$FAKE/calls.log"
+[ -n "${CATALOG_API_TEST_DATABASE_URL-}" ] && echo "${CATALOG_API_TEST_DATABASE_URL}" >>"$FAKE/apiurl.seen"
 [ -n "${CATALOG_SYNC_TEST_DATABASE_URL-}" ] && echo "${CATALOG_SYNC_TEST_DATABASE_URL}" >>"$FAKE/testurl.seen"
 case "$1" in
   build) [ -f "$FAKE/fail_build" ] && exit 101
@@ -41,7 +44,8 @@ case "$1" in
   clippy) [ -f "$FAKE/fail_lint" ] && { echo "error: unused variable"; exit 101; }; exit 0 ;;
   test) case "$*" in
           *--lib*) echo "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured"; echo "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured" ;;
-          *--test*) if [ -f "$FAKE/fail_int" ]; then echo "test pg::broken ... FAILED"; echo "test result: FAILED. 6 passed; 1 failed; 0 ignored"; exit 101; fi
+          *--test*) echo "     Running tests/postgres_api.rs (target/debug/deps/postgres_api-abc)"; [ -f "$FAKE/slow" ] && sleep 3
+                    if [ -f "$FAKE/fail_int" ]; then echo "test pg::broken ... FAILED"; printf 'failures:\n\n---- pg::broken stdout ----\nthread panicked: p95 1200 ms\n\nfailures:\n    pg::broken\n\n'; echo "test result: FAILED. 6 passed; 1 failed; 0 ignored"; exit 101; fi
                     echo "test result: ok. 7 passed; 0 failed; 0 ignored" ;;
         esac ;;
   audit) echo "AUDIT_ARGS $*" >>"$FAKE/audit.args"; [ -f "$FAKE/fail_audit" ] && { echo "ID:       RUSTSEC-2099-0001"; echo "Crate:    badcrate"; echo "error: 1 vulnerability found!"; exit 1; }; exit 0 ;;
@@ -261,11 +265,42 @@ check "test: URL reaches cargo through the environment only" bash -c "grep -q 'T
 check "test: URL is the env file one with the test database" has "postgres://catalog:$PWS@127.0.0.1:5432/catalog_test" "$FAKE/testurl.seen"
 check "test: the note names the test database" has "postgres tests on (database catalog_test)" "$TMP/out"
 check "test: only the integration stage gets the URL" bash -c "grep 'test --workspace --lib' '$CALLS' | grep -vq 'TESTURL=set'"
+check "test: no API role secrets: the role test is skipped, noted" bash -c "! grep -q 'APIURL=set' '$CALLS' && grep -q 'read-only role test skipped' '$TMP/out'"
+world; APW=apisecretpw99; printf 'CATALOG_API_ROLE=catalog_api\nCATALOG_API_PASSWORD=%s\n' "$APW" >"$ETC/API-DB.secrets"; run test
+check "test: API role URL is the test database with the role login" has "postgres://catalog_api:$APW@127.0.0.1:5432/catalog_test" "$FAKE/apiurl.seen"
+check "test: API role URL reaches only the integration stage" bash -c "grep -c 'APIURL=set' '$CALLS' | grep -qx 1 && grep 'test --workspace --test' '$CALLS' | grep -q 'APIURL=set'"
+check "test: API role password is never printed or logged" bash -c "! grep -q '$APW' '$CALLS' && ! grep -q '$APW' '$TMP/out'"
+check "test: the note names the read-only role" has "read-only role catalog_api on" "$TMP/out"
 world; touch "$FAKE/fail_int"; run test
+check "test: a failed stage prints the failures block with the panic message" bash -c "grep -q 'thread panicked: p95 1200 ms' '$TMP/out' && grep -q '^failures:' '$TMP/out'"
 check "test: failing stage: exit 1" test "$RC" -eq 1
 check "test: failing stage shown FAIL with counts" bash -c "grep -E '^FAIL +integration +6 +1' '$TMP/out'"
 check "test: failing test name shown" has "test pg::broken ... FAILED" "$TMP/out"
 check "test: other stages still reported" bash -c "grep -qE '^PASS +unit' '$TMP/out'"
+world; run test --stage integration
+check "test: progress lines for the target start and end, with seconds" bash -c "grep -q 'integration: postgres_api ... started' '$TMP/out' && grep -qE 'integration: postgres_api \.\.\. ok \([0-9]+ s\)' '$TMP/out'"
+check "test: progress lines come before the table" bash -c "[ \$(grep -n 'postgres_api ... started' '$TMP/out' | cut -d: -f1) -lt \$(grep -n '^RESULT' '$TMP/out' | cut -d: -f1) ]"
+check "test: the sudo read is announced before the stages" bash -c "grep -q 'reading the database passwords from $ETC for the integration stage (sudo may ask' '$TMP/out'"
+check "test: progress lines hold no URL or password" bash -c "! grep -q '$PWS' '$TMP/out'"
+touch "$FAKE/slow"; run test --stage integration
+check "test: a slow target gets a heartbeat line" bash -c "grep -q 'integration: postgres_api ... still running' '$TMP/out'"
+rm -f "$FAKE/slow"; touch "$FAKE/fail_int"; run test --stage integration
+check "test: a failed target is reported FAILED in the progress line" bash -c "grep -qE 'integration: postgres_api \.\.\. FAILED' '$TMP/out'"
+rm -f "$FAKE/fail_int"
+run test --stage fmt
+check "test: the sudo announcement only for the integration stage" bash -c "! grep -q 'reading the database passwords' '$TMP/out'"
+world; printf 'CATALOG_API_ROLE=catalog_api\nCATALOG_API_PASSWORD=apionlypw\n' >"$ETC/API-DB.secrets"; run test --stage integration --only postgres_api_perf --nocapture
+check "test --only: one target of the configured crate, with --nocapture" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo test -p catalog-server --test postgres_api_perf -- --nocapture |' '$CALLS' && ! grep -q 'test --workspace --test' '$CALLS'"
+check "test --only: same URLs as the integration stage, never printed" bash -c "grep -q 'TESTURL=set APIURL=set' '$CALLS' && ! grep -q '$PWS' '$TMP/out' && ! grep -q apionlypw '$TMP/out' && ! grep -q apionlypw '$CALLS'"
+check "test --only: cargo output is shown and the table names the target" bash -c "grep -q 'test result: ok. 7 passed' '$TMP/out' && grep -qE '^PASS +integration .*only postgres_api_perf' '$TMP/out'"
+run test --stage integration --only postgres_api_perf
+check "test --only without --nocapture: no -- --nocapture" bash -c "[ '$RC' -eq 0 ] && grep -c -- '--nocapture' '$CALLS' | grep -qx 1 && grep -q 'cargo test -p catalog-server --test postgres_api_perf |' '$CALLS'"
+touch "$FAKE/fail_int"; run test --stage integration --only postgres_api_perf --nocapture
+check "test --only failing: exit 1 and the full output shown" bash -c "[ '$RC' -eq 1 ] && grep -q 'thread panicked: p95 1200 ms' '$TMP/out' && grep -qE '^FAIL +integration' '$TMP/out'"
+run test --only postgres_api_perf; check "test --only needs --stage integration, exit 2" test "$RC" -eq 2
+run test --stage unit --only x; check "test --only with another stage, exit 2" test "$RC" -eq 2
+run test --nocapture; check "test --nocapture without --only, exit 2" test "$RC" -eq 2
+run test --stage integration --only 'a b'; check "test --only with a bad name, exit 2" test "$RC" -eq 2
 world; touch "$FAKE/fail_fmt"; run test
 check "test: format failure: exit 1, other stages still ran" bash -c "[ '$RC' -eq 1 ] && grep -qE '^FAIL +fmt' '$TMP/out' && grep -qE '^PASS +lint' '$TMP/out'"
 world; run test --stage fmt

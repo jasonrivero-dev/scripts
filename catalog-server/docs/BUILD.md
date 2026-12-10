@@ -299,9 +299,13 @@ A profile that is already logged in prints `already logged in as novarc` and no 
 | `fmt` | `cargo fmt --all -- --check` |
 | `lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `unit` | `cargo test --workspace --lib --bins` |
-| `integration` | `cargo test --workspace --test '*'`; the PostgreSQL tests use the database `catalog_test` (URL from `catalog.env` with the database name swapped in). Without a test database name the PostgreSQL tests are skipped and the note says so. |
+| `integration` | `cargo test --workspace --test '*'`; the PostgreSQL tests use the database `catalog_test` (URL from `catalog.env` with the database name swapped in). Without a test database name the PostgreSQL tests are skipped and the note says so. When `setup-api-role.sh` has stored the password of the read-only role, the stage also gets `CATALOG_API_TEST_DATABASE_URL` (the same URL with that role's login) and the note says `read-only role catalog_api on`; otherwise it says `read-only role test skipped`. See [API.md](API.md), section 4. |
 | `audit` | `cargo audit --deny warnings` with every accepted advisory passed as `--ignore`. |
 
+- **Progress:** while a stage runs, one line per test target says `integration: <target> ... started` and `integration: <target> ... ok (N s)` (or `FAILED`); a target that prints nothing for `PROGRESS_HEARTBEAT_SECONDS` gets `integration: <target> ... still running (N s)`. The table stays at the end. The lines hold names and seconds only, never a URL or a password. The performance test `postgres_api_perf` takes 4 to 6 minutes.
+- **Sudo prompt:** before the integration stage, `test` prints `reading the database passwords from /etc/novarc/catalog for the integration stage (sudo may ask for your password)`. That read (the env file and, for the read-only role test, `API-DB.secrets`, both root:novarc 0640) goes through sudo when your login is not yet in the group `novarc`; `./build.sh access` shows whether it is.
+- **Failures:** a failed stage prints the `failures:` block of cargo (test names and panic messages), then the matching lines.
+- **One test target:** `./build.sh test --stage integration --only <target> [--nocapture]` runs `cargo test -p <ONLY_CRATE> --test <target>` (with `-- --nocapture` when given) with the same two database URLs as the stage, passed through the environment only, and shows cargo's full output as it comes. Use it for the output of one test, for example the p95 times of `postgres_api_perf`. `--only` works with `--stage integration` alone.
 - **Robot integration coverage:** The `integration` stage includes the robot tests `postgres_robot_formats` (old, new and Windows reports through the real pass) and `postgres_robot_views` (the bundle mapping, the `installed` flags and the other-software section on seeded data). They are the proof of the bundle part until real robots list a `novarc-bundle-*` package.
 - **Counts & failure output:** The counts of the `unit` and `integration` rows are summed from the `test result` lines. A failing stage prints its failing test names or error lines.
 - **Accepted advisories (`audit-accepted.txt`):** Listed in `audit-accepted.txt` in the `catalog-server` repository, one per line: `RUSTSEC-YYYY-NNNN | reason | review-by YYYY-MM-DD`; blank lines and lines starting with `#` are ignored. A missing file means none are accepted. Each accepted advisory is printed in the audit output and counted in the table note. A malformed entry, or one whose review date has passed, fails the stage and `cargo audit` is not run. There is no other way to suppress an advisory. `cargo audit` fetches the RustSec database, so it needs network access.
@@ -408,7 +412,9 @@ The views, the matching rules, the history tables and the log line per bucket ar
 | **Repository & Run Paths** | `CATALOG_REPO` | Checkout of the `catalog-server` repository (`$HOME/dev/catalog-server`). |
 | | `MIGRATIONS_DIR`, `SYNC_CONFIG`, `SYNC_BINARY` | Paths inside the repository. |
 | | `RUN_BINARY`, `RUN_CONFIG`, `RUN_PATH` | Installed binary, installed config and `PATH` of `run`. |
-| **Database & Audit** | `TEST_URL_VAR` | Variable the PostgreSQL tests read their URL from (`CATALOG_SYNC_TEST_DATABASE_URL`). |
+| **Database & Audit** | `TEST_URL_VAR`, `API_TEST_URL_VAR` | Variables the PostgreSQL tests read their URL from (`CATALOG_SYNC_TEST_DATABASE_URL`; `CATALOG_API_TEST_DATABASE_URL` for the read-only role test). |
+| | `ONLY_CRATE` | Crate whose test target `test --only` runs (`catalog-server`). |
+| | `PROGRESS_POLL_SECONDS`, `PROGRESS_HEARTBEAT_SECONDS` | How often `test` looks for new cargo lines (`1`) and after how many silent seconds it prints a heartbeat (`20`). |
 | | `AUDIT_ACCEPTED`, `AUDIT_DENY` | Accepted-advisory file (`audit-accepted.txt`) and the `cargo audit --deny` class (`warnings`). |
 | **Packaging & Systemd** | `SERVICE_USER` | OS account of the packaged service (`novarc`). |
 | | `DEB_PACKAGE`, `PACKAGE_NAME`, `DEB_DIR` | Cargo package, installed Debian package (`novarc-catalog-sync`) and the directory of the built `.deb`. |

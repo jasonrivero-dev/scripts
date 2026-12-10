@@ -10,7 +10,8 @@ source "$SCRIPT_DIR/protected-lib.sh"
 
 CONF="$SCRIPT_DIR/build.conf"
 DB_CONF="$SCRIPT_DIR/database.conf"
-CATALOG_REPO=""; TEST_URL_VAR=""; SERVICE_USER=""
+CATALOG_REPO=""; TEST_URL_VAR=""; API_TEST_URL_VAR=""; ONLY_CRATE=""; PROGRESS_POLL_SECONDS=""; PROGRESS_HEARTBEAT_SECONDS=""; STAGE_SHOW=0; SERVICE_USER=""
+API_CONF="$SCRIPT_DIR/api.conf"; API_ROLE=""; API_SECRETS_FILE=""; STAGE_API_URL=""
 DB_TEST_NAME=""; SERVICE_GROUP=""; CONF_DIR=""; CONF_DIR_MODE=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; FILE_MODE=""
 MIGRATIONS_DIR=""; SYNC_CONFIG=""; SYNC_BINARY=""; DEB_PACKAGE=""; PACKAGE_NAME=""; DEB_DIR=""; LOCAL_LOG_DIR=""; LOG_FILE_PREFIX=""
 RUN_BINARY=""; RUN_CONFIG=""; RUN_PATH=""; AUDIT_ACCEPTED=""; AUDIT_DENY=""; ROBOT_DENY_PROFILE=""; SET_BACKUP=""
@@ -35,7 +36,7 @@ Usage: $(basename "$0") <command> [options]
   install                  install the package built by build --deb (sudo apt-get install; reinstalls when the binary differs)
   build [--deb]            cargo build --workspace --release; --deb also builds the package (cargo deb)
   format                   cargo fmt over the workspace (rewrites files; prints already formatted when nothing changes)
-  test [--stage S]         format check, lint, unit and integration tests and the dependency audit (S = fmt, lint, unit, integration or audit, repeatable); one PASS/FAIL table; exit 1 if any row failed
+  test [--stage S] [--only T [--nocapture]]  format check, lint, unit and integration tests and the dependency audit (S = fmt, lint, unit, integration or audit, repeatable); one PASS/FAIL table; exit 1 if any row failed. A failed stage prints the failures block of cargo. --only T (with --stage integration) runs the one test target T of $ONLY_CRATE with the same database URLs and shows the full output; --nocapture adds -- --nocapture
                            audit: cargo audit --deny $AUDIT_DENY; accepted advisories are read from $AUDIT_ACCEPTED in the repository (one per line: RUSTSEC-ID | reason | review-by YYYY-MM-DD; # comments), listed in the output, and fail once the review date has passed
   status                   binary, database, migrations, systemd service and timer, AWS login per profile
   start [--interval V]     AWS login as $SERVICE_USER, then start the timer (never enables it; warns when the package left it disabled); V is ${INTERVALS//,/, } or default
@@ -70,7 +71,7 @@ load_conf() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in
-      CATALOG_REPO|TEST_URL_VAR|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET|AUDIT_ACCEPTED|AUDIT_DENY|ROBOT_DENY_PROFILE)
+      CATALOG_REPO|TEST_URL_VAR|API_TEST_URL_VAR|ONLY_CRATE|PROGRESS_POLL_SECONDS|PROGRESS_HEARTBEAT_SECONDS|SERVICE_USER|MIGRATIONS_DIR|SYNC_CONFIG|SYNC_BINARY|DEB_PACKAGE|PACKAGE_NAME|DEB_DIR|LOCAL_LOG_DIR|LOG_FILE_PREFIX|RUN_BINARY|RUN_CONFIG|RUN_PATH|NOVARC_HOME|NOVARC_AWS_DIR|AWS_DIR_MODE|AWS_FILE_MODE|SSO_SESSION|OWNER_AWS_CONFIG|UNIT|TIMER|SYSTEM_LOG_DIR|DROPIN_DIR|DROPIN_FILE|INTERVALS|LOG_LINES|AWS_UNSET|AUDIT_ACCEPTED|AUDIT_DENY|ROBOT_DENY_PROFILE)
         printf -v "$key" '%s' "$val" ;;
     esac
   done <"$CONF"
@@ -83,9 +84,14 @@ load_conf() {
   for k in SERVICE_GROUP CONF_DIR CONF_DIR_MODE SECRETS_FILE ENV_FILE ENV_KEY FILE_MODE; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$DB_CONF")"; exit 1; }
   done
-  for k in CATALOG_REPO TEST_URL_VAR SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET AUDIT_ACCEPTED AUDIT_DENY ROBOT_DENY_PROFILE; do
+  for k in CATALOG_REPO TEST_URL_VAR API_TEST_URL_VAR ONLY_CRATE PROGRESS_POLL_SECONDS PROGRESS_HEARTBEAT_SECONDS SERVICE_USER MIGRATIONS_DIR SYNC_CONFIG SYNC_BINARY DEB_PACKAGE PACKAGE_NAME DEB_DIR LOCAL_LOG_DIR LOG_FILE_PREFIX RUN_BINARY RUN_CONFIG RUN_PATH NOVARC_HOME NOVARC_AWS_DIR AWS_DIR_MODE AWS_FILE_MODE SSO_SESSION OWNER_AWS_CONFIG UNIT TIMER SYSTEM_LOG_DIR DROPIN_DIR DROPIN_FILE INTERVALS LOG_LINES AWS_UNSET AUDIT_ACCEPTED AUDIT_DENY ROBOT_DENY_PROFILE; do
     [ -n "${!k}" ] || { error "$k is missing from $(basename "$CONF")"; exit 1; }
   done
+  [ -f "$API_CONF" ] && while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    case "$key" in API_ROLE|API_SECRETS_FILE) printf -v "$key" '%s' "$val" ;; esac
+  done <"$API_CONF"
   [[ "$LOG_LINES" =~ ^[0-9]+$ ]] || { error "LOG_LINES must be a whole number"; exit 1; }
   [ -z "$DB_TEST_NAME" ] || [[ "$DB_TEST_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_TEST_NAME must be a plain lowercase identifier"; exit 1; }
   CATALOG_REPO="${CATALOG_REPO/#\$HOME/$HOME}"; OWNER_AWS_CONFIG="${OWNER_AWS_CONFIG/#\$HOME/$HOME}"
@@ -119,6 +125,13 @@ test_url() { # the URL with DB_TEST_NAME swapped in; fails when no test database
   head="${url%%\?*}"
   [ "$head" = "$url" ] || query="?${url#*\?}"
   printf '%s/%s%s' "${head%/*}" "$DB_TEST_NAME" "$query"
+}
+
+api_test_url() { # the test URL with the login of the read-only role (setup-api-role.sh); fails when that role has no stored password
+  local url pw
+  [ -n "$API_ROLE" ] && [ -n "$API_SECRETS_FILE" ] && url="$(test_url)" || return 1
+  pw="$(env_get "$API_SECRETS_FILE" CATALOG_API_PASSWORD)" || return 1
+  printf '%s://%s:%s@%s' "${url%%://*}" "$API_ROLE" "$pw" "${url#*@}"
 }
 
 sync_profiles() { # distinct aws_profile values of the sync config
@@ -473,16 +486,48 @@ audit_run() { # cargo audit with every accepted advisory passed as --ignore and 
   clean_env cargo audit --deny "$AUDIT_DENY" "${args[@]}"
 }
 
-ROWS=(); STAGE_URL=""
+ROWS=(); STAGE_URL=""; FAILURE_LINES=60
+
+progress_monitor() { # stage outfile doneflag: one line per test target start and end and a heartbeat while one runs; names and times only, never output text
+  local stage="$1" out="$2" flag="$3" seen=0 total line cur="" t0=0 last now
+  last="$(date +%s)"
+  while :; do
+    total="$(wc -l <"$out")"
+    if [ "$total" -gt "$seen" ]; then
+      while IFS= read -r line; do
+        case "$line" in
+          *"Running "*) cur="${line#*Running }"; cur="${cur%% (*}"; cur="${cur#unittests }"; cur="${cur##*/}"; cur="${cur%.rs}"; t0="$(date +%s)"
+                        log "$stage: $cur ... started" ;;
+          "test result: "*) now="$(date +%s)"; [ -z "$cur" ] || log "$stage: $cur ... $([[ "$line" == "test result: ok."* ]] && echo ok || echo FAILED) ($((now - t0)) s)"; cur="" ;;
+        esac
+      done < <(tail -n +"$((seen + 1))" "$out" | head -n "$((total - seen))")
+      seen="$total"; last="$(date +%s)"
+    fi
+    now="$(date +%s)"
+    if [ -n "$cur" ] && [ $((now - last)) -ge "$PROGRESS_HEARTBEAT_SECONDS" ]; then log "$stage: $cur ... still running ($((now - t0)) s)"; last="$now"; fi
+    [ -e "$flag" ] && [ "$(wc -l <"$out")" -le "$seen" ] && return 0
+    sleep "$PROGRESS_POLL_SECONDS"
+  done
+}
 run_stage() { # name note command...; the database URL, when STAGE_URL is set, goes to the command through its environment only
   local name="$1" note="$2" out p f g status; shift 2
   out="$(mktemp)"; TMPFILES+=("$out")
   log "test: $name"
-  (cd "$CATALOG_REPO" && { [ -z "$STAGE_URL" ] || export "$TEST_URL_VAR=$STAGE_URL"; } && "$@") >"$out" 2>&1; local rc=$?
+  local rc
+  if [ "$STAGE_SHOW" -eq 1 ]; then
+    (cd "$CATALOG_REPO" && { [ -z "$STAGE_URL" ] || export "$TEST_URL_VAR=$STAGE_URL"; } && { [ -z "$STAGE_API_URL" ] || export "$API_TEST_URL_VAR=$STAGE_API_URL"; } && "$@") 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
+  else
+    local flag mon
+    flag="$(mktemp -u)"; TMPFILES+=("$flag")
+    progress_monitor "$name" "$out" "$flag" & mon=$!
+    (cd "$CATALOG_REPO" && { [ -z "$STAGE_URL" ] || export "$TEST_URL_VAR=$STAGE_URL"; } && { [ -z "$STAGE_API_URL" ] || export "$API_TEST_URL_VAR=$STAGE_API_URL"; } && "$@") >"$out" 2>&1; rc=$?
+    touch "$flag"; wait "$mon"
+  fi
   read -r p f g <<<"$(sum_results "$out")"
   if [ "$rc" -eq 0 ]; then status=PASS; else status=FAIL; fi
   ROWS+=("$status|$name|$p|$f|$g|$note")
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && [ "$STAGE_SHOW" -eq 0 ]; then
+    awk '/^failures:$/ { f = 1 } f' "$out" | head -"$FAILURE_LINES" >&2
     grep -E '^test .* FAILED$|^error(\[|:)|^warning: unused|^  --> |^(ID|Crate|Title|Solution):|^accepted advisory|'"$AUDIT_ACCEPTED"' line [0-9]+:' "$out" | head -40 >&2
   fi
   return 0
@@ -496,21 +541,35 @@ cmd_format() {
 }
 
 cmd_test() {
-  local url="" note="postgres tests skipped: no test database URL" row fails=0 s n p f g c stages=" "
+  local only="" nocapture=0 url="" api_url="" note="postgres tests skipped: no test database URL" row fails=0 s n p f g c stages=" "
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --stage) [ "$#" -ge 2 ] && [[ "$2" =~ ^(fmt|lint|unit|integration|audit)$ ]] || { error "test: --stage needs fmt, lint, unit, integration or audit"; return 2; }
                stages="$stages$2 "; shift 2 ;;
+      --only) [ "$#" -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9_-]+$ ]] || { error "test: --only needs a test target name (letters, digits, _ -)"; return 2; }
+              only="$2"; shift 2 ;;
+      --nocapture) nocapture=1; shift ;;
       *) error "test: unknown option $1"; return 2 ;;
     esac
   done
+  [ -z "$only" ] || [ "$stages" = " integration " ] || { error "test: --only works with --stage integration and no other stage"; return 2; }
+  [ "$nocapture" -eq 0 ] || [ -n "$only" ] || { error "test: --nocapture needs --only"; return 2; }
   [ "$stages" != " " ] || stages=" fmt lint unit integration audit "
   need_repo || return 1
-  if url="$(test_url)"; then note="postgres tests on (database $DB_TEST_NAME)"; fi
+  case "$stages" in *" integration "*) [ -z "$DB_TEST_NAME" ] || log "test: reading the database passwords from $CONF_DIR for the integration stage (sudo may ask for your password)" ;; esac
+  if url="$(test_url)"; then
+    note="postgres tests on (database $DB_TEST_NAME)"
+    if api_url="$(api_test_url)"; then note="$note, read-only role $API_ROLE on"; else api_url=""; note="$note, read-only role test skipped (setup-api-role.sh)"; fi
+  fi
   case "$stages" in *" fmt "*) run_stage fmt "-" clean_env cargo fmt --all -- --check ;; esac
   case "$stages" in *" lint "*) run_stage lint "-" clean_env cargo clippy --workspace --all-targets -- -D warnings ;; esac
   case "$stages" in *" unit "*) run_stage unit "-" clean_env cargo test --workspace --lib --bins ;; esac
-  case "$stages" in *" integration "*) STAGE_URL="$url"; run_stage integration "$note" clean_env cargo test --workspace --test '*'; STAGE_URL="" ;; esac
+  case "$stages" in *" integration "*) STAGE_URL="$url"; STAGE_API_URL="$api_url"
+    if [ -n "$only" ]; then
+      local -a extra=(); [ "$nocapture" -eq 0 ] || extra=(-- --nocapture)
+      STAGE_SHOW=1; run_stage integration "$note, only $only" clean_env cargo test -p "$ONLY_CRATE" --test "$only" ${extra[@]+"${extra[@]}"}; STAGE_SHOW=0
+    else run_stage integration "$note" clean_env cargo test --workspace --test '*'; fi
+    STAGE_URL=""; STAGE_API_URL="" ;; esac
   case "$stages" in *" audit "*) run_stage audit "accepted advisories: $(accepted_ids 2>/dev/null | wc -l) ($AUDIT_ACCEPTED)" audit_run ;; esac
   printf '\n%-8s %-13s %7s %7s %8s  %s\n' RESULT STAGE PASSED FAILED IGNORED NOTE
   for row in "${ROWS[@]}"; do
