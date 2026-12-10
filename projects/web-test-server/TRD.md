@@ -47,7 +47,7 @@ The server re-reads the token file on every request, so a token renewed by `api-
 | Server language and framework | Dart 3.14, `shelf` | Owner's choice (PRD Constraints); Dart SDK 3.14.0 is installed |
 | Page | Flutter web, built with `flutter build web` | Owner's choice; the real UI may be Flutter, so widgets and models can carry over |
 | Server packages | `shelf`, `shelf_static`, `http`, `test` (dev) | Smallest set: routing by hand, static files, outbound call, unit tests |
-| Page packages | `http`, `flutter_test` (dev) | Calls to the same-origin server; widget tests run without a browser |
+| Page packages | `material_ui`, `http`, `flutter_test` (dev) | Calls to the same-origin server; widget tests run without a browser |
 | Routing | Plain `shelf` handler with a path switch | Four routes; no router package |
 | Server start | `dart run` from source through the launcher | No compiled binary to keep current |
 | Mock SBOM and release notes | Generated in the page from the bundle name, version and components | Held by the prototype (PRD Non-Goals); no extra route |
@@ -288,7 +288,7 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 | List screen filters and paging, 200 items | `app/test/bundle_list_test.dart` | list criterion, 2 seconds (render side) |
 | Robot screen fields | `app/test/robots_test.dart` | robot criterion |
 | Mock content deterministic and labeled for both flag values | `app/test/mock_content_test.dart` | mock criterion |
-| Same-origin relative URLs; the two diagnostics headers parsed | `app/test/api_client_test.dart` | Timing and Request details criteria |
+| Same-origin URLs and the result types of `ApiClient` (the diagnostics headers are parsed and tested in Step 10) | `app/test/api_client_test.dart` | all error criteria |
 | Notes field posts with the screen name | `app/test/error_display_test.dart` (notes group) | gap note criterion |
 
 ### Integration Tests
@@ -346,6 +346,14 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 32 | 4 | Methods answered for static files | `GET` and `HEAD` only; any other method on a static path gives 405 `method_not_allowed` with `allow: GET, HEAD` | user | 2026-12-10 |
 | 33 | 4 | Caching of static files | `Cache-Control: no-store` | user | 2026-12-10 |
 | 34 | 4 | Reserved paths | `/endpoint`, `/notes` and everything under `/proxy/` are never served from the web root; an unknown `/proxy/...` is a 404 | user | 2026-12-10 |
+| 35 | 5 | How the web scaffold is made | `flutter create --no-pub --platforms=web --project-name web_test_app .` once in `app/`; the counter app, its test and `analysis_options.yaml` are removed; `web/` and `.metadata` are kept | user | 2026-12-10 |
+| 36 | 5 | The web test server cannot be reached by the page | "The web test server cannot be reached; check that it is still running." | user | 2026-12-10 |
+| 37 | 5 | A reply that is not the expected JSON | `HTTP <status>` and "The reply was not the expected JSON." | user | 2026-12-10 |
+| 38 | 5 | Tab labels and content until Steps 6 to 8 | "Bundle batch", "Bundle list", "Robots"; each shows "This screen is added in a later step." and the notes field | user | 2026-12-10 |
+| 39 | 5 | Notes field after a save or a failure | A save clears the field and shows "Note saved."; a failure keeps the text and shows the error as defined | user | 2026-12-10 |
+| 40 | 5 | Banner format | `Endpoint: local (http://127.0.0.1:8480)`; a `remote` endpoint uses an orange banner | user | 2026-12-10 |
+| 41 | 5 | Material library for the page | `material_ui` (the supported package; `package:flutter/material.dart` is deprecated in Flutter 3.50.0); added to the page packages | user | 2026-12-10 |
+| 42 | 5 | Package versions | The latest, even where the PRD and TRD name none: the owner owns the project and has told the agent not to stall on package choices | user | 2026-12-10 |
 
 ## Traceability Matrix
 
