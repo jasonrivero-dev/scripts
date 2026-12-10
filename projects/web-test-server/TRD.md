@@ -1,0 +1,348 @@
+# TRD: Web Test Server for the Catalog Read API
+
+**Status:** Draft
+**Author:** Jason Jaguar Rivero
+**Date:** 2026-12-10
+**Related PRD:** [PRD.md](PRD.md)
+
+---
+
+## Architecture Overview
+
+One local process, started by one script. It serves the Flutter web page and relays three lookups to the catalog read API, holding the token of the active endpoint on the server side. The browser talks only to this process.
+
+```
+Browser (Flutter web page, mock SBOM / release notes live here)
+   │  same origin: http://127.0.0.1:<port of WEB_BIND>
+   ▼
+web-test server (Dart, shelf)  ──reads on every request──▶  token file of the active endpoint (Endpoints table)
+   │   GET  /                      static files of the Flutter build
+   │   POST /proxy/bundle-versions/batch ─┐
+   │   GET  /proxy/bundle-versions        ├─▶ catalog read API of the active endpoint  (Authorization: Bearer <token of that endpoint>)
+   │                                       local: http://127.0.0.1:8480   cloud: https://<address from web-test.conf>
+   │   POST /proxy/robots/batch          ─┘
+   │   GET  /endpoint   name, address and kind of the active endpoint (for the banner)
+   │   POST /notes   ─▶ appends one line to projects/web-test-server/API-GAPS.md
+   │   every proxy reply carries Server-Timing and X-Upstream-Request (page's Diagnostics panel reads them)
+   ▼
+(no database, no other network)
+```
+
+Launcher: `catalog-server/web-test/web-test.sh` (`build`, `run`, `--check`, `--help`; `run --endpoint NAME`) reads `web-test.conf` and `api.conf`, runs the checks of Step 12 for the active endpoint (for `local`: the API answers and `api-token.sh --check`), then starts the server in the foreground.
+
+Why a server process at all: the API sets no CORS headers and the token must never reach a browser (PRD Constraints, Non-Goals). A page that calls the API directly is therefore not possible.
+
+Existing scripts reused as they are: `api-token.sh` (token), `api-run.sh` (API server), `api-lib.sh` (`load_api_conf`), `api.conf` (`API_BIND`, `STATE_DIR`, `TOKEN_FILE`, `TOKEN_ISSUER`).
+
+The folder is `catalog-server/web-test/` (Clarifications #1).
+
+The server listens on `127.0.0.1:8490` (`WEB_BIND` in `web-test.conf`; Clarifications #2).
+
+The server re-reads the token file on every request, so a token renewed by `api-token.sh` works without a restart (Clarifications #5).
+
+## Stack Decisions
+
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| Server language and framework | Dart 3.14, `shelf` | Owner's choice (PRD Constraints); Dart SDK 3.14.0 is installed |
+| Page | Flutter web, built with `flutter build web` | Owner's choice; the real UI may be Flutter, so widgets and models can carry over |
+| Server packages | `shelf`, `shelf_static`, `http`, `test` (dev) | Smallest set: routing by hand, static files, outbound call, unit tests |
+| Page packages | `http`, `flutter_test` (dev) | Calls to the same-origin server; widget tests run without a browser |
+| Routing | Plain `shelf` handler with a path switch | Four routes; no router package |
+| Server start | `dart run` from source through the launcher | No compiled binary to keep current |
+| Mock SBOM and release notes | Generated in the page from the bundle name, version and components | Held by the prototype (PRD Non-Goals); no extra route |
+| Configuration | `web-test.conf` (bash `KEY=value`), read by the launcher, passed to the server as command-line values that are not secret | Project rule: no values inline, no ambient environment |
+| Token | Read from the token file of the active endpoint (`local`: `STATE_DIR/TOKEN_FILE` of `api.conf`); never in an argument, a log, a response or a file the prototype writes | CLAUDE.md Security |
+| Notes file | `projects/web-test-server/API-GAPS.md` in the scripts repository | PRD: "gaps file in the feature folder" |
+| Lint | `dart analyze` and `flutter analyze`; `bash -n` for the launcher | Tools already installed; Dart code has a lint tool the bash repo does not |
+
+`dart pub get` and `flutter pub get` download `shelf`, `shelf_static`, `http` and their dependencies from pub.dev; the owner runs the first `web-test.sh build` (Clarifications #3).
+
+`web-test.sh --check` reports whether `flutter build web` can run here (web support enabled); a failure is a decision for the owner (Clarifications #4).
+
+## Data Model
+
+No database and no schema change. One file is written:
+
+`projects/web-test-server/API-GAPS.md`, created on the first note with the heading `# API gaps found with the web test server`, then one line per note:
+
+```
+- 2026-12-10T19:42:07Z [bundle-batch] the batch reply has no release date for a found bundle
+```
+
+Fields: UTC time (RFC 3339, seconds), screen name (one of `bundle-batch`, `bundle-list`, `robots`), note text. A note is one line: newlines and control characters become a space, length at most `NOTE_MAX_CHARS`.
+
+### Limits (all in `web-test.conf`)
+
+| Key | Value |
+|-----|-------|
+| `WEB_BIND` | `127.0.0.1:8490` |
+| `NOTE_MAX_CHARS` | 500 |
+| `NOTE_BODY_MAX_BYTES` | 4096 |
+| `PROXY_BODY_MAX_BYTES` | 65536 (the API's own limit is 64 KB and answers 413) |
+| `API_TIMEOUT_SECONDS` | 10 |
+
+### Endpoints (in `web-test.conf`)
+
+| Key | Value |
+|-----|-------|
+| `ENDPOINT_NAMES` | `local,cloud` |
+| `DEFAULT_ENDPOINT` | `local` |
+| `ENDPOINT_local_URL` | empty: taken from `API_BIND` of `api.conf` as `http://<API_BIND>` |
+| `ENDPOINT_local_TOKEN_FILE` | empty: `STATE_DIR/TOKEN_FILE` of `api.conf` |
+| `ENDPOINT_cloud_URL` | empty until the cloud API exists; then an `https://` base address |
+| `ENDPOINT_cloud_TOKEN_FILE` | `$HOME/.config/novarc-catalog-api/cloud-token.jwt` |
+
+The endpoint is chosen once, at start, by `run --endpoint NAME` (default `DEFAULT_ENDPOINT`). The launcher resolves its address and token file and passes `--endpoint-name`, `--api-url`, `--token-file` to the server. The page cannot change it, and the proxy never takes a target from a request. The page has no control for the endpoint: the banner is read-only.
+
+Address rules, checked by the launcher and again by the server at start: scheme `https`, or `http` only when the host is `127.0.0.1` or `localhost`; a host; no user name or password; no path other than `/`, no query, no fragment. An empty address for the chosen endpoint stops the start with `endpoint cloud: no address set in web-test.conf`. The token file must be owned by the owner with mode 600.
+
+### Migration Steps
+
+1. None.
+2. Rollback: delete `catalog-server/web-test/`; `API-GAPS.md` is the owner's notes and stays.
+
+## API Contract
+
+The API of the catalog server is unchanged and is the source of truth: `~/dev/catalog-server/projects/catalog-read-api/TRD.md`, API Contract. This section is the contract of the prototype's own server. All replies are JSON except static files. Every request must carry `Host: 127.0.0.1:<port of WEB_BIND>` or `localhost:<port of WEB_BIND>`; anything else gets 403 (guards against a web page on another site reaching the local server).
+
+### `GET /` and `GET /<file>`
+
+Static files of the Flutter build (`web-test/app/build/web`). `index.html` for `/`. Unknown file: 404 `{"error":"not_found","message":"No such page."}`.
+
+### `POST /proxy/bundle-versions/batch`
+
+**Request:** the API's body, relayed byte for byte, `Content-Type: application/json`.
+```json
+{"pairs":[{"bundle":"novarc-bundle-luna","version":"7.0.2"}]}
+```
+**Response:** the API's status, `Content-Type` and body, unchanged (`{"found":[...],"not_found":[...]}` on 200).
+
+### `GET /proxy/bundle-versions?page=&per_page=&bundle=&released=&stage=`
+
+Only these five query keys are forwarded; any other key is dropped. **Response:** the API's status and body (`page`, `per_page`, `total`, `items`).
+
+### `POST /proxy/robots/batch`
+
+**Request / Response:** as for the batch route, with the API's robot body and reply.
+
+### Diagnostics headers on the three proxy replies
+
+Added to every reply of the three `/proxy/...` routes, including the prototype's own error replies, never to other paths:
+
+| Header | Value |
+|--------|-------|
+| `Server-Timing` | `token;dur=<ms>, api;dur=<ms>, total;dur=<ms>` (an unreached phase is left out) |
+| `X-Upstream-Request` | `<METHOD> <path> query=<forwarded keys, comma separated> body=<bytes> auth=<present|none>` |
+
+The page reads them for the Diagnostics panel. They hold no token, no header value and no body.
+
+### `GET /endpoint`
+
+**Response (200):** `{"name":"cloud","address":"https://host","kind":"remote"}`; `kind` is `local` when the host is `127.0.0.1` or `localhost`, `remote` otherwise. It never holds a token or a token path.
+
+### `POST /notes`
+
+**Request** (`Content-Type: application/json`, body at most `NOTE_BODY_MAX_BYTES`):
+```json
+{"screen":"bundle-list","text":"no way to filter by build_status"}
+```
+**Response (200):** `{"saved":true}`
+
+### Error replies of the prototype's own server
+
+All use `{"error":"<code>","message":"<fixed text>"}`.
+
+| Code | Condition |
+|------|-----------|
+| 400 | `invalid_input`: notes body not JSON, screen not in the list, text empty or over `NOTE_MAX_CHARS`, or text contains the token |
+| 401 | `token_missing`: the token file is absent or empty (the API's own 401 for a bad or expired token is relayed unchanged) |
+| 403 | `host_refused`: the `Host` header is not the server's own address |
+| 404 | `not_found`: any other path |
+| 405 | `method_not_allowed`: wrong method on a known path |
+| 413 | `too_large`: request body over `PROXY_BODY_MAX_BYTES` (relayed bodies) or `NOTE_BODY_MAX_BYTES` |
+| 502 | `api_unreachable`: connection refused, timeout (`API_TIMEOUT_SECONDS`), reset, or TLS handshake or certificate failure (bad or expired certificate, name mismatch) |
+| 500 | `internal`: anything else, fixed text, no detail |
+
+The page maps these as the PRD's Error display: an API reply (any non-2xx relayed from the API) is shown as status, `error` code and `message`; `api_unreachable` and `token_missing` or a relayed 401 are one sentence each, built from the endpoint's name and kind from `GET /endpoint`. For `local`: `Endpoint local: the API server cannot be reached; start it with api-run.sh.` and `Endpoint local: the token was refused; run api-token.sh.` For `cloud`: `Endpoint cloud: the API server cannot be reached; check the address in web-test.conf and the network.` and `Endpoint cloud: the token was refused; renew the file named for cloud in web-test.conf.`
+
+## Security
+
+- **Sensitive data:** the service token (RS256 JWT, 3600 seconds). It is read from the owner-only token file (`STATE_DIR` mode 700, file mode 600, made by `api-token.sh`).
+- **Where it goes:** into the `Authorization` header of the outbound request only. It is not in a command-line argument, not in an environment variable of the prototype, not in a log line, not in a response, not in a static file and not in `API-GAPS.md`.
+- **Logging:** one line per request: method, path, status, milliseconds. No query string, no body, no header. Exceptions are logged by type only.
+- **Responses never contain:** the token, the token's path, the API's request headers, a stack trace. Relayed API replies contain what the API returns (the API returns no secrets).
+- **Diagnostics:** the `Server-Timing` and `X-Upstream-Request` headers hold phase times, method, path, query key names, body size and whether a token was sent (`auth=present|none`); never a token, a header value or a body. The panel shows the token as `Bearer ****` or `none`.
+- **Notes:** the server refuses a note whose text contains the token value; the line holds only time, screen and text; it never holds a reply body.
+- **Endpoints:** the target is fixed at start from `web-test.conf`; no request can name another target; a non-local endpoint must be `https://` and Dart's certificate checks stay on (no bad-certificate callback); the address may hold no user name or password; each endpoint has its own token file, owner-only mode 600, and a token is sent only to its own endpoint. The cloud token is read from a file the owner provides; creating it is outside this tool.
+- **Local only:** the prototype's own server binds `127.0.0.1`; the `Host` check blocks DNS-rebinding; `POST /notes` also requires `Content-Type: application/json` (a cross-site form cannot send it).
+- **Read-only:** the allow-list is three API routes with fixed methods; there is no generic proxy path. The prototype can change one local file (`API-GAPS.md`) and nothing in the catalog.
+- **New environment variables:** none. New configuration: `web-test.conf` (no secrets), so no `.env.example` entry.
+- **External services:** only the active endpoint (the local catalog API, or the cloud one once it exists), with that endpoint's token. pub.dev is contacted by `pub get` at build time only.
+- **Dependency audit:** the package versions are pinned by `pubspec.lock`; `dart pub outdated` and `dart pub deps` are read at the first build and any advisory is documented, not suppressed.
+
+## Implementation Plan
+
+> Ordered steps. Each step is a commit boundary. All paths are under `catalog-server/web-test/` unless stated.
+
+Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptance criterion of their own. They trace to the PRD constraints (no secrets, reuse of the `api-*.sh` scripts) and to the owner's rules (every script has `--help`; instructions are one steps table).
+
+### Step 1: Server skeleton, configuration, guards
+
+- **Files:** `server/pubspec.yaml`, `server/bin/server.dart`, `server/lib/config.dart`, `server/lib/token.dart`, `server/lib/guards.dart`, `server/lib/log.dart`, `server/test/guards_test.dart`, `server/test/log_test.dart`, `web-test.conf`, `.gitignore`
+- **What:** parse the command-line values (`--bind`, `--endpoint-name`, `--api-url`, `--token-file`, `--notes-file`, `--web-root`, limits); `TokenSource` reads and trims the file on each call; the endpoint address rules and the token-file mode check; the `Host` guard; the fixed error reply builder; the request log middleware (method, path, status, ms).
+- **Verify:** `dart analyze` clean; each address rule refusal prints its own message (https required, no user name, no path other than `/`, no query or fragment, not empty) and `guards_test.dart` asserts the text; unit tests of the config parser, the token reader (missing, empty, trimmed), the host guard and the address rules (https accepted; http accepted for 127.0.0.1 and localhost only; user name, path, query, fragment and empty value refused; token file with another mode refused) pass.
+
+### Step 2: Proxy routes, endpoint route and error mapping
+
+- **Files:** `server/lib/proxy.dart`, `server/lib/server.dart`, `server/test/proxy_test.dart`
+- **What:** `GET /endpoint`; the three routes (target fixed to the active endpoint), the diagnostics headers (timing taken around the token read, the API call and the whole request), the query allow-list, body relay with the size limit, the outbound `Authorization` header, relay of status, `Content-Type` and body, mapping of connection failures to 502 `api_unreachable`, a missing token to 401 `token_missing`.
+- **Verify:** tests against a stub API started inside the test (a local `HttpServer`): relays 200, 400, 401, 503 and 500 unchanged; drops unknown query keys; sends the bearer header; every proxy reply carries the two diagnostics headers with the expected phases and no token; the stub's received request is the only place the token appears; a stopped stub gives 502; a stub with a self-signed certificate reached over `https` gives 502; a missing token file gives 401 before any outbound call; wrong method gives 405.
+
+### Step 3: Notes route
+
+- **Files:** `server/lib/notes.dart`, `server/test/notes_test.dart`
+- **What:** `POST /notes` validation (screen list, length, token refusal, JSON content type), one-line formatting, create the file with its heading on first use, append otherwise.
+- **Verify:** tests with a temporary directory: line format, heading once, newline and control characters replaced, 400 for bad screen / empty / too long / text containing the token, the written file never contains the token.
+
+### Step 4: Static files and not-found
+
+- **Files:** `server/lib/server.dart`, `server/test/static_test.dart`
+- **What:** serve `--web-root` with `shelf_static`; `/` gives `index.html`; unknown path gives the fixed 404; the `Host` guard wraps everything.
+- **Verify:** tests with a temporary web root: `/`, a file, an unknown path, a refused `Host`.
+
+### Step 5: Page skeleton, API client, error display
+
+- **Files:** `app/pubspec.yaml`, `app/lib/main.dart`, `app/lib/api_client.dart`, `app/lib/models.dart`, `app/lib/error_display.dart`, `app/lib/notes_field.dart`, `app/test/error_display_test.dart`, `app/test/api_client_test.dart`
+- **What:** three-tab shell with a banner showing the endpoint name and address (from `GET /endpoint`); `ApiClient` (same-origin relative URLs through `package:http`); an `ApiResult` that is a success body or a defined error (status, code, message / sentence); the error widget implementing the PRD's Error display, with the sentence chosen by endpoint kind; the notes field widget posting to `/notes`.
+- **Verify:** widget tests: each of 400, 503, 500, 401, 502 renders the defined text (the 401 and 502 sentences for both `local` and `cloud`) and leaves the form usable; the banner shows name and address and has no input or control that changes the endpoint; a notes submit calls `/notes` with the screen name.
+
+### Step 6: Bundle batch screen
+
+- **Files:** `app/lib/screens/bundle_batch.dart`, `app/test/bundle_batch_test.dart`
+- **What:** multi-line input (one `bundle:version` per line; the `novarc-bundle-` prefix is added when missing, as in `api-client.sh`), submit (the input is sent as typed: an empty or oversized list is not blocked on the page, so the API's 400 is what is shown), found list with each record, not-found list.
+- **Verify:** widget test with a fake client: found and not-found rendering; an empty input and more than 200 pairs are sent and the API's 400 is shown.
+
+### Step 7: Bundle list screen
+
+- **Files:** `app/lib/screens/bundle_list.dart`, `app/test/bundle_list_test.dart`
+- **What:** bundle, released, stage and per-page as free-text inputs sent as typed (an invalid `stage` reaches the API and its 400 is shown); items in a `ListView.builder` (200 items stay within the 2-second limit); total and page; next and previous page disabled at the ends.
+- **Verify:** widget test: filters appear in the request, paging walks to the last page, 200 items render, an invalid `stage` shows the API's 400.
+
+### Step 8: Robot batch screen
+
+- **Files:** `app/lib/screens/robots.dart`, `app/test/robots_test.dart`
+- **What:** one reference per line (`ID` or `BUCKET:ID`), sent as typed (an empty list is not blocked on the page); each found robot shows bucket, id, report outcome, snapshot and last-checked times, bundles with components (`installed`, `in_catalog`) and other packages (`is_novarc`); not-found list.
+- **Verify:** widget test with a recorded reply of the shape in the API TRD.
+
+### Step 9: Mock SBOM and release notes
+
+- **Files:** `app/lib/mock_content.dart`, `app/lib/widgets/mock_panel.dart`, `app/test/mock_content_test.dart`
+- **What:** a pure function of bundle name, version and components returning the same mock SBOM entries and release-note text every time; a panel with a visible `MOCK` label, shown beside every bundle version on the batch, list and robot screens whatever `has_sbom` and `has_release_notes` say.
+- **Verify:** tests: same input gives the same output; the panel always shows the `MOCK` label; the label shows when both flags are false and when both are true.
+
+### Step 10: Diagnostics panel
+
+- **Files:** `app/lib/diagnostics/recorder.dart`, `app/lib/diagnostics/stats.dart`, `app/lib/diagnostics/panel.dart`, `app/test/diagnostics_test.dart`
+- **What:** `ApiClient` records, for each lookup, the browser time (stopwatch from submit to the result being drawn), the parsed `Server-Timing` and `X-Upstream-Request`, and the reply's status, content type and length; the last 100 are kept in memory; `Stats` computes count, errors, minimum, average and 95th percentile per route (nearest-rank); the panel has the three checkboxes and shows the timing line, the request details and the statistics table; every screen embeds the panel.
+- **Verify:** unit tests of `Stats` on known sets (including one item, errors, the 100-item limit); widget tests: each checkbox shows and hides its part; the details never show a token value (the fake reply carries a token-like string only in the test's own fake token field, which the panel must not display).
+
+### Step 11: Record view and raw reply (P1, P2)
+
+- **Files:** `app/lib/widgets/record_dialog.dart`, `app/lib/widgets/raw_json.dart`, tests beside them
+- **What:** opening a bundle version shows all its fields; a toggle shows the raw JSON the API sent (formatted, as received).
+- **Verify:** widget tests: every field of a record appears; the toggle shows the reply.
+
+### Step 12: Launcher script
+
+- **Files:** `web-test.sh`, `web-test.conf`, `../tests/web-test.test.sh`
+- **What:** `build` (`dart pub get` and `flutter pub get` when the lock files are older than the pubspecs, `flutter build web` when the sources are newer than the build; prints `already ...` / `created`), `run [--endpoint NAME]` (resolves the endpoint from `web-test.conf` and `api.conf`; for `local` checks `api-token.sh --check` and that the API port answers; for any endpoint checks the address rules, that the token file exists with mode 600, and that the web port is free; then `dart run server/bin/server.dart` with the config values; Ctrl-C stops it), `--check` (prints the same checks as `run` and whether `flutter build web` can run here, then exits), `--help`. Every value comes from `web-test.conf` or `api.conf`.
+- **Verify:** `bash -n`; the bash test with fake `dart`, `flutter` and `api-token.sh`: `--help` and an unknown option, each check failing with the script to run, `build` idempotent, `run` starting the server with the expected arguments and none of them being the token; `--endpoint bogus` exits 2; `--endpoint cloud` with an empty address stops with its message; an `http://` non-local address and a token file with the wrong mode are refused, each with the same message text that `guards_test.dart` asserts.
+
+### Step 13: Documentation and the owner's steps document
+
+- **Files:** `web-test/docs/WEB-TEST.md`, `catalog-server/README.md` (index rows)
+- **What:** the one steps table (Step, Who, Status, Directory, Command, Expected, If it differs) from nothing to a result on screen, including the timing check in the browser's developer tools and what to do when a check fails.
+- **Verify:** every command in the table exists; every expected line matches the script's real output.
+
+### Step 14: Owner test and the gaps file
+
+- **Files:** `projects/web-test-server/API-GAPS.md` (written by the tool as the owner uses it)
+- **What:** the owner follows `docs/WEB-TEST.md` against the `local` endpoint (the cloud API does not exist yet; its behavior is covered by the automated tests and a second run once it is deployed); the PRD's live criteria are checked by hand (timing, token absent from browser requests, unreachable API, expired token).
+- **Verify:** the table in `docs/WEB-TEST.md` is green; `API-GAPS.md` holds the owner's notes.
+
+## Test Plan
+
+### Unit Tests
+
+| Test | File | PRD Criterion |
+|------|------|---------------|
+| Config parser, token reader, host guard, endpoint address rules, token-file mode | `server/test/guards_test.dart` | token not in log, `Host` check, bad address refuses to start |
+| Proxy relays 200/400/401/503/500 unchanged; query allow-list; bearer header; 502 when stopped; 401 `token_missing`; 405; `GET /endpoint`; target fixed, never taken from a request | `server/test/proxy_test.dart` | 400 reply display, 503/500 reply display, API unreachable, token refused, cannot change catalog data |
+| Notes validation, format, token refusal | `server/test/notes_test.dart` | gap note criterion, no token in files |
+| Static files and 404 | `server/test/static_test.dart` | token appears in no served file |
+| Log lines hold no token, query or body | `server/test/log_test.dart` | token not in log output |
+| Stats on known sets; checkboxes show and hide their parts; no token value in the details | `app/test/diagnostics_test.dart` | Timing, Request details and Statistics criteria |
+| Error display for 400, 401, 502, 503, 500 | `app/test/error_display_test.dart` | all error criteria |
+| Batch screen found / not found | `app/test/bundle_batch_test.dart` | batch criterion |
+| List screen filters and paging, 200 items | `app/test/bundle_list_test.dart` | list criterion, 2 seconds (render side) |
+| Robot screen fields | `app/test/robots_test.dart` | robot criterion |
+| Mock content deterministic and labeled for both flag values | `app/test/mock_content_test.dart` | mock criterion |
+| Same-origin relative URLs; the two diagnostics headers parsed | `app/test/api_client_test.dart` | Timing and Request details criteria |
+| Notes field posts with the screen name | `app/test/error_display_test.dart` (notes group) | gap note criterion |
+
+### Integration Tests
+
+| Scenario | Tool | PRD Criterion |
+|----------|------|---------------|
+| Launcher checks, build idempotency, server arguments without the token | `tests/web-test.test.sh` (fake dart, flutter, api-token.sh) | token not on a command line |
+| Server against a stub API in one process, full request through the proxy | `server/test/proxy_test.dart` | all three lookups reach the API with the token |
+| Real API, real token, real browser by the owner: three lookups, the filters, 2-second timing read from the Diagnostics panel, the browser's network tab holds no token, API stopped, token expired | Manual, `docs/WEB-TEST.md` | timing, token in no browser request, unreachable, token refused, live lookups |
+
+Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run is the end-to-end test.
+
+## Rollout
+
+- [ ] Owner runs `./web-test.sh build` (downloads packages, builds the page)
+- [ ] Owner runs `./web-test.sh run` (`local` endpoint) and follows `docs/WEB-TEST.md`; once the cloud API is deployed: `./web-test.sh run --endpoint cloud`
+- [ ] Smoke test: open the page, run one lookup per screen
+- [ ] Rollback plan: stop the server (Ctrl-C); delete `catalog-server/web-test/`; nothing else was installed or changed
+
+## Clarifications
+
+| # | Step | Question | Answer | Source | Date |
+|---|------|----------|--------|--------|------|
+| 1 | 1 | Folder name | `catalog-server/web-test/` | Owner, /trd-review | 2026-12-10 |
+| 2 | 1 | Port | `127.0.0.1:8490` | Owner, /trd-review | 2026-12-10 |
+| 3 | 12 | Download from pub.dev | Accepted; the owner runs the first build | Owner, /trd-review | 2026-12-10 |
+| 4 | 12 | Is `flutter build web` possible here | Reported by `web-test.sh --check`; a failure is the owner's decision | Owner, /trd-review | 2026-12-10 |
+| 5 | 1 | Token read | On every request | Owner, /trd-review | 2026-12-10 |
+| 6 | 1, 12 | How the endpoint is chosen | Named endpoints (`local`, `cloud`) in `web-test.conf`, `run --endpoint NAME`, default `local`; banner on every screen; fixed at start, not changeable from the page | Owner, /trd-review | 2026-12-10 |
+| 7 | 1, 12 | Token for the cloud endpoint | One token file per endpoint; how the cloud token is made is outside this tool | Owner, /trd-review | 2026-12-10 |
+| 8 | 1, 12 | Cloud address rule | `https://` required except for 127.0.0.1 and localhost; the real address is a configuration value set when the cloud API exists | Owner, /trd-review | 2026-12-10 |
+
+## Traceability Matrix
+
+| PRD Acceptance Criterion | TRD Step | Test |
+|--------------------------|----------|------|
+| Batch lookup shows found / not found within 2 s | 2, 5, 6 | `bundle_batch_test.dart`, Diagnostics timing (manual) |
+| List filters, total, paging within 2 s | 2, 5, 7 | `bundle_list_test.dart`, Diagnostics timing (manual) |
+| Robot lookup shows fields within 2 s | 2, 5, 8 | `robots_test.dart`, Diagnostics timing (manual) |
+| Over 200 / empty / refused filter shows the API's 400 as defined | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
+| Stub API 503 or 500 shown as defined | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
+| API not reachable shows the sentence naming the endpoint and its hint (local or cloud) | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
+| Missing or expired token shows the sentence naming the endpoint and its hint (`api-token.sh` for local) | 1, 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
+| Timing checkbox shows browser and server times | 2, 10 | `proxy_test.dart`, `diagnostics_test.dart` |
+| Request details checkbox shows the request that reached the API and the reply, no token value | 2, 10 | `proxy_test.dart`, `diagnostics_test.dart` |
+| Statistics checkbox shows per-route count, errors, min, average, p95, max | 10 | `diagnostics_test.dart` |
+| Mock SBOM and release notes, labeled, whatever the flags | 9 | `mock_content_test.dart` |
+| Token in no browser request or served file | 1, 2, 4 | `static_test.dart`, `proxy_test.dart`, manual network tab |
+| Active endpoint's name and address shown on every screen | 2, 5, 12 | `proxy_test.dart` (`/endpoint`), `error_display_test.dart`, `web-test.test.sh` |
+| Bad or empty endpoint address refuses to start | 1, 12 | `guards_test.dart`, `web-test.test.sh` |
+| No endpoint change from the page; no lookup to another address | 1, 2, 5 | `proxy_test.dart` (target fixed; request cannot name one), `error_display_test.dart` (banner read-only) |
+| A token goes only to its own endpoint | 1, 2, 12 | `proxy_test.dart`, `web-test.test.sh` |
+| Token not in server log, command line or written file | 1, 3, 12 | `log_test.dart`, `notes_test.dart`, `web-test.test.sh` |
+| Tool cannot create, change or delete catalog data | 2 | `proxy_test.dart` (only three routes, fixed methods; other paths 404/405) |
+| A note is added to `API-GAPS.md` with text, screen and time | 3, 5 | `notes_test.dart`, `error_display_test.dart` |
+| P1: open a record's full fields | 11 | `record_dialog` test |
+| P2: raw JSON on demand | 11 | `raw_json` test |
