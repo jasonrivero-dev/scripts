@@ -11,6 +11,7 @@ Future<void> main(List<String> args) async {
   try {
     config = Config.fromArgs(args);
     checkTokenFile(config.tokenFile);
+    checkWebRoot(config.webRoot);
   } on ConfigError catch (e) {
     stderr.writeln('error: ${e.message}');
     exit(2);

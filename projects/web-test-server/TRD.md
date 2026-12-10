@@ -342,6 +342,10 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 28 | 3 | Token check when the token file is missing or empty | Skipped; the note is saved | user | 2026-12-10 |
 | 29 | 3 | `application/json; charset=utf-8` | Accepted: `application/json` with any parameters | user | 2026-12-10 |
 | 30 | 3 | File layout | Heading, a blank line, then one line per note, each ending with a newline | user | 2026-12-10 |
+| 31 | 4 | Web root missing at start | The server refuses to start with `error: web root is missing: <path>`; the handler itself tolerates a missing folder and answers 404 | user | 2026-12-10 |
+| 32 | 4 | Methods answered for static files | `GET` and `HEAD` only; any other method on a static path gives 405 `method_not_allowed` with `allow: GET, HEAD` | user | 2026-12-10 |
+| 33 | 4 | Caching of static files | `Cache-Control: no-store` | user | 2026-12-10 |
+| 34 | 4 | Reserved paths | `/endpoint`, `/notes` and everything under `/proxy/` are never served from the web root; an unknown `/proxy/...` is a 404 | user | 2026-12-10 |
 
 ## Traceability Matrix
 
