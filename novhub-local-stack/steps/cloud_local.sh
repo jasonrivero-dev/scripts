@@ -363,6 +363,7 @@ _cloud_local_rollback_start() {
 cloud_local_start() {
   local env_name="${1:-}"
   local app_is_novai="${2:-true}"
+  local app_mode="${3:-dev}"
   if [ "$env_name" != "dev" ]; then
     error "cloud-local supports only --env dev"
     return 2
@@ -406,12 +407,30 @@ cloud_local_start() {
   fi
 
   if ! _cloud_local_is_running "$CLOUD_LOCAL_APP_PROCESS"; then
-    _cloud_local_start_background "$CLOUD_LOCAL_APP_PROCESS" env -i \
-      "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
-      VITE_SERVER_URL=http://localhost:3000 VITE_IS_NOVAI="$app_is_novai" \
-      VITE_PRODUCTION=false VITE_PORT="$CLOUD_LOCAL_APP_PORT" \
-      bash -c 'cd "$1" && exec npm run dev -- --port "$2" --strictPort' _ \
-      "$NOVAPP_REPO" "$CLOUD_LOCAL_APP_PORT"
+    if [ "$app_mode" = "preview" ]; then
+      log "building NovApp for preview (tsc -b && vite build) - slower than a dev start"
+      if ! env -i "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
+          VITE_SERVER_URL=http://localhost:3000 VITE_IS_NOVAI="$app_is_novai" \
+          VITE_PRODUCTION=false VITE_PORT="$CLOUD_LOCAL_APP_PORT" \
+          bash -c 'cd "$1" && npm run build' _ "$NOVAPP_REPO" \
+          > "$CLOUD_LOCAL_STATE_DIR/$CLOUD_LOCAL_APP_PROCESS-build.log" 2>&1; then
+        error "NovApp production build failed; see $CLOUD_LOCAL_STATE_DIR/$CLOUD_LOCAL_APP_PROCESS-build.log"
+        _cloud_local_rollback_start "$app_started" "$api_started" || true
+        return 1
+      fi
+      log "NovApp build complete"
+      _cloud_local_start_background "$CLOUD_LOCAL_APP_PROCESS" env -i \
+        "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
+        bash -c 'cd "$1" && exec npm run preview -- --port "$2" --strictPort' _ \
+        "$NOVAPP_REPO" "$CLOUD_LOCAL_APP_PORT"
+    else
+      _cloud_local_start_background "$CLOUD_LOCAL_APP_PROCESS" env -i \
+        "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
+        VITE_SERVER_URL=http://localhost:3000 VITE_IS_NOVAI="$app_is_novai" \
+        VITE_PRODUCTION=false VITE_PORT="$CLOUD_LOCAL_APP_PORT" \
+        bash -c 'cd "$1" && exec npm run dev -- --port "$2" --strictPort' _ \
+        "$NOVAPP_REPO" "$CLOUD_LOCAL_APP_PORT"
+    fi
     app_started=1
   fi
   if ! _cloud_local_wait_for_port "$CLOUD_LOCAL_APP_PROCESS" "$CLOUD_LOCAL_APP_PORT" ||
@@ -427,12 +446,13 @@ cloud_local_start() {
 cloud_local_restart() {
   local env_name="${1:-}"
   local app_is_novai="${2:-true}"
+  local app_mode="${3:-dev}"
   if [ "$env_name" != "dev" ]; then
     error "cloud-local supports only --env dev"
     return 2
   fi
   cloud_local_stop "$env_name" || return 1
-  cloud_local_start "$env_name" "$app_is_novai"
+  cloud_local_start "$env_name" "$app_is_novai" "$app_mode"
 }
 
 cloud_local_stop() {

@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-local.sh start|status|stop|restart --env dev [--swr-app]
+Usage: cloud-local.sh start|status|stop|restart --env dev [--swr-app] [--preview]
 
 Runs this checkout's NovApi and NovApp against the existing dev Postgres and
 OpenSearch tunnels. Both forwards and the OpenSearch hosts mapping must already
@@ -24,6 +24,17 @@ checkouts, runs migrations, or writes/deletes dev data.
               affects which brand NovApp renders, not which backend data
               it reads. Only takes effect on start/restart; if cloud-local
               is already running, stop it first or this flag has no effect.
+  --preview   builds NovApp for production (tsc -b && vite build) and
+              serves that build with vite preview, instead of the normal
+              vite dev server - for ruling out dev-only behavior (for
+              example React 18 StrictMode's double-invoke of effects,
+              which does not happen in a production build) before
+              treating something as a real bug. Same backend, same
+              VITE_IS_NOVAI value (plain or via --swr-app), same port -
+              only the frontend's build/serve mode changes. Slower to
+              start than a dev start (runs a real build every time).
+              Only takes effect on start/restart; if cloud-local is
+              already running, stop it first or this flag has no effect.
 USAGE
   exit 0
 fi
@@ -36,6 +47,7 @@ ACTION="${1:-}"
 shift || true
 ENV_NAME=""
 APP_IS_NOVAI="true"
+APP_MODE="dev"
 while [ $# -gt 0 ]; do
   case "$1" in
     --env)
@@ -45,6 +57,10 @@ while [ $# -gt 0 ]; do
       ;;
     --swr-app)
       APP_IS_NOVAI="false"
+      shift
+      ;;
+    --preview)
+      APP_MODE="preview"
       shift
       ;;
     *)
@@ -60,10 +76,10 @@ if [ "$ENV_NAME" != "dev" ]; then
 fi
 
 case "$ACTION" in
-  start) cloud_local_start "$ENV_NAME" "$APP_IS_NOVAI" ;;
+  start) cloud_local_start "$ENV_NAME" "$APP_IS_NOVAI" "$APP_MODE" ;;
   status) cloud_local_status "$ENV_NAME" ;;
   stop) cloud_local_stop "$ENV_NAME" ;;
-  restart) cloud_local_restart "$ENV_NAME" "$APP_IS_NOVAI" ;;
+  restart) cloud_local_restart "$ENV_NAME" "$APP_IS_NOVAI" "$APP_MODE" ;;
   *)
     error "first argument must be start, status, stop, or restart"
     exit 2
