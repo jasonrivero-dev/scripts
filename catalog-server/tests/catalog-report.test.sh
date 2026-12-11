@@ -60,9 +60,11 @@ world; run
 check "default run: exit 0" test "$RC" -eq 0
 check "default run: prints the psql output" has "fake report output" "$TMP/out"
 SQL="$FAKE/sql.in"
-for n in "1. Row counts per table" "2. Versions per source key and stage" "3. Bundles" "4. Pairs seen in more than one source" "5. artifact_state per kind and outcome" "6. Components" "7. Last sync runs" "8. Robots per bucket"; do
+for n in "1. Row counts per table" "2. Versions per source key and stage" "3. Bundles" "4. Pairs seen in more than one source" "5. artifact_state per kind and outcome" "6. Components" "7. Last sync runs" "8. Robots per bucket" "9. Bundle versions with no components" "10. Bundle versions per build_status"; do
   check "SQL has section: $n" has "== $n" "$SQL"
 done
+check "section 9 lists versions with no row in bundle_component" has "WHERE NOT EXISTS (SELECT 1 FROM bundle_component c WHERE c.bundle_version_id = v.id)" "$SQL"
+check "section 10 counts per build_status, no status first" has "SELECT build_status, count(*) AS versions FROM bundle_version GROUP BY build_status ORDER BY build_status NULLS FIRST;" "$SQL"
 check "SQL opens a READ ONLY transaction" has "BEGIN READ ONLY;" "$SQL"
 check "SQL ends with ROLLBACK" bash -c "grep -v '^$' '$SQL' | tail -1 | grep -qx 'ROLLBACK;'"
 check "session is read-only through PGOPTIONS" has "PGOPTIONS=-c default_transaction_read_only=on" "$FAKE/args.log"

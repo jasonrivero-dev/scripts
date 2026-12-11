@@ -31,6 +31,8 @@ Read-only report of the catalog database ($(basename "$DB_CONF"): database, role
   6 components: total and how many have extends set
   7 the last sync runs
   8 robots per bucket: robots, snapshots, change records, last check
+  9 bundle versions with no components: the count, then every bundle name and version
+  10 bundle versions per build_status ('-' = no status file was read)
 
   --robot BUCKET   (BUCKET is the bucket name in the robot table, or the key of a [robot_data.<key>] table of the repo's sync config such as novai-test)
               instead of the sections: the robots of that bucket (limit as below) with their snapshot time, entry count, bundles and
@@ -185,6 +187,18 @@ SELECT r.bucket, count(*) AS robots, count(r.latest_snapshot_id) AS with_snapsho
        (SELECT count(*) FROM robot_package_change c JOIN robot r3 ON r3.id = c.robot_pk WHERE r3.bucket = r.bucket) AS changes,
        max(r.checked_at)::timestamp(0) AS last_checked
 FROM robot r GROUP BY r.bucket ORDER BY r.bucket;
+
+\\echo
+\\echo == 9. Bundle versions with no components
+SELECT count(*) AS versions_without_components FROM bundle_version v
+WHERE NOT EXISTS (SELECT 1 FROM bundle_component c WHERE c.bundle_version_id = v.id);
+SELECT v.bundle_name AS bundle, v.version FROM bundle_version v
+WHERE NOT EXISTS (SELECT 1 FROM bundle_component c WHERE c.bundle_version_id = v.id)
+ORDER BY v.bundle_name, v.version;
+
+\\echo
+\\echo == 10. Bundle versions per build_status (- = no status file was read)
+SELECT build_status, count(*) AS versions FROM bundle_version GROUP BY build_status ORDER BY build_status NULLS FIRST;
 
 ROLLBACK;
 SQL
