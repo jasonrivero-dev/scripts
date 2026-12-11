@@ -81,7 +81,7 @@ void main() {
       find.byKey(const Key('list-bundle')),
       'novarc-bundle-luna',
     );
-    await tester.enterText(find.byKey(const Key('list-released')), 'true');
+    await tapKey(tester, 'list-released-true');
     await tester.enterText(find.byKey(const Key('list-stage')), 'prod');
     await tester.enterText(find.byKey(const Key('list-per-page')), '2');
     await tapKey(tester, 'list-search');
@@ -93,6 +93,18 @@ void main() {
       'per_page': '2',
       'page': '1',
     });
+  });
+
+  testWidgets('released false is sent and Any removes the filter', (
+    tester,
+  ) async {
+    final sent = await pumpScreen(tester, (r) => pageReply(r, 3));
+    await tapKey(tester, 'list-released-false');
+    await tapKey(tester, 'list-search');
+    expect(sent.last.url.queryParameters, {'released': 'false', 'page': '1'});
+    await tapKey(tester, 'list-released-any');
+    await tapKey(tester, 'list-search');
+    expect(sent.last.url.queryParameters, {'page': '1'});
   });
 
   testWidgets('no filters sends only the page', (tester) async {

@@ -379,6 +379,7 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 65 | 12 | `web-test.conf` parsing | `KEY=value`; a leading `$HOME` expanded; a relative path is relative to the conf's folder; an unknown key is refused; the script lives in `catalog-server/web-test/` and the test in `catalog-server/tests/` | user | 2026-12-10 |
 | 66 | 13 | Name and place of the final steps document | `catalog-server/web-test/docs/WEB-TEST.md` as the TRD says; it replaces the working file `web-test/server/docs/STEPS.md`, which is deleted so one document owns the procedure | user | 2026-12-10 |
 | 67 | 13 | README test line | The launcher test ends with `passed N, failed 0`, the form the README names | user | 2026-12-10 |
+| 68 | 14 | `released` filter control | A three-choice `SegmentedButton` (any, true, false) replaces the free-text field; `any` is the default and sends no `released` key; the other filters stay free text | user | 2026-12-11 |
 
 ## Traceability Matrix
 

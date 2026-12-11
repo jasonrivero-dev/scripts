@@ -14,6 +14,7 @@ import '../widgets/record_dialog.dart';
 const listPath = '/proxy/bundle-versions';
 const listScreen = 'bundle-list';
 const firstPage = 1;
+const anyReleased = 'any';
 
 class BundleListScreen extends StatefulWidget {
   const BundleListScreen({super.key, required this.client, this.endpoint});
@@ -27,9 +28,9 @@ class BundleListScreen extends StatefulWidget {
 
 class _BundleListScreenState extends State<BundleListScreen> {
   final _bundle = TextEditingController();
-  final _released = TextEditingController();
   final _stage = TextEditingController();
   final _perPage = TextEditingController();
+  String _released = anyReleased;
   Map<String, String> _filters = {};
   bool _busy = false;
   ApiResult? _result;
@@ -37,7 +38,7 @@ class _BundleListScreenState extends State<BundleListScreen> {
 
   @override
   void dispose() {
-    for (final c in [_bundle, _released, _stage, _perPage]) {
+    for (final c in [_bundle, _stage, _perPage]) {
       c.dispose();
     }
     super.dispose();
@@ -46,11 +47,11 @@ class _BundleListScreenState extends State<BundleListScreen> {
   Map<String, String> _typedFilters() => {
     for (final (key, controller) in [
       ('bundle', _bundle),
-      ('released', _released),
       ('stage', _stage),
       ('per_page', _perPage),
     ])
       if (controller.text.isNotEmpty) key: controller.text,
+    if (_released != anyReleased) 'released': _released,
   };
 
   Future<void> _load(Map<String, String> filters, int page) async {
@@ -87,13 +88,35 @@ class _BundleListScreenState extends State<BundleListScreen> {
         ),
       );
 
+  Widget _releasedChoice() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Text('released'),
+      const SizedBox(width: 8),
+      SegmentedButton<String>(
+        key: const Key('list-released'),
+        showSelectedIcon: false,
+        segments: [
+          for (final value in [anyReleased, 'true', 'false'])
+            ButtonSegment(
+              value: value,
+              label: Text(value, key: Key('list-released-$value')),
+            ),
+        ],
+        selected: {_released},
+        onSelectionChanged: (chosen) =>
+            setState(() => _released = chosen.first),
+      ),
+    ],
+  );
+
   Widget _form() => Wrap(
     spacing: 8,
     runSpacing: 8,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       _field('list-bundle', 'bundle', _bundle),
-      _field('list-released', 'released', _released),
+      _releasedChoice(),
       _field('list-stage', 'stage', _stage),
       _field('list-per-page', 'per_page', _perPage),
       FilledButton(
