@@ -42,10 +42,19 @@ What to enter:
 | Tab | Input | Result |
 |-----|-------|--------|
 | Bundle batch | one `bundle:version` per line; `novarc-bundle-` is added when missing | found records and a not-found list |
-| Bundle list | free-text `bundle`, `released`, `stage`, `per_page`, then Search | items, `Total: N, page P`, Next and Previous |
-| Robots | one `robot_id` or `bucket:robot_id` per line | each robot with bundles, components and other packages, and a not-found list |
+| Bundle list | free-text `bundle`, `stage`, `per_page`; `released` as a choice any, true or false; then Search | items, `Total: N, page P`, Next and Previous |
+| Robots | one `robot_id` or `bucket:robot_id` per line; `bucket` is the full bucket name, for example `novarc-data-us-west-2-novai-test` | each robot with bundles, components and other packages, and a not-found list |
 
 Every `bundle:version` line opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a collapsed panel titled `MOCK SBOM and release notes`; the content is made up by the page, whatever `has_sbom` and `has_release_notes` say.
+
+### After a change to the page
+
+The web test server reads the page files from disk on every request and sends `cache-control: no-store`, so it needs no restart.
+
+| Step | Who | Directory | Command or action | Expected | If it differs |
+|------|-----|-----------|-------------------|----------|---------------|
+| 1 | You | `catalog-server`, a new terminal | `./web-test/web-test.sh build` | each part ends in `created` or `already`; `flutter build web` ends in `created` | the failing tool prints its own error |
+| 2 | You | browser | reload with Ctrl+Shift+R | the changed page shows | send a screenshot |
 
 ---
 
