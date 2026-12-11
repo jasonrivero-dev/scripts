@@ -362,6 +362,7 @@ _cloud_local_rollback_start() {
 
 cloud_local_start() {
   local env_name="${1:-}"
+  local app_is_novai="${2:-true}"
   if [ "$env_name" != "dev" ]; then
     error "cloud-local supports only --env dev"
     return 2
@@ -407,7 +408,7 @@ cloud_local_start() {
   if ! _cloud_local_is_running "$CLOUD_LOCAL_APP_PROCESS"; then
     _cloud_local_start_background "$CLOUD_LOCAL_APP_PROCESS" env -i \
       "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
-      VITE_SERVER_URL=http://localhost:3000 VITE_IS_NOVAI=true \
+      VITE_SERVER_URL=http://localhost:3000 VITE_IS_NOVAI="$app_is_novai" \
       VITE_PRODUCTION=false VITE_PORT="$CLOUD_LOCAL_APP_PORT" \
       bash -c 'cd "$1" && exec npm run dev -- --port "$2" --strictPort' _ \
       "$NOVAPP_REPO" "$CLOUD_LOCAL_APP_PORT"
@@ -425,12 +426,13 @@ cloud_local_start() {
 
 cloud_local_restart() {
   local env_name="${1:-}"
+  local app_is_novai="${2:-true}"
   if [ "$env_name" != "dev" ]; then
     error "cloud-local supports only --env dev"
     return 2
   fi
   cloud_local_stop "$env_name" || return 1
-  cloud_local_start "$env_name"
+  cloud_local_start "$env_name" "$app_is_novai"
 }
 
 cloud_local_stop() {
