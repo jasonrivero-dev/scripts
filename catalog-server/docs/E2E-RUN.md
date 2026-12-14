@@ -2,9 +2,9 @@
 
 ## What this tests
 
-`e2e.sh` installs the prerequisites, sets up the databases, builds, runs the unit and integration tests, builds and installs the package, logs `novarc` in to AWS, adds the `aws_profile` lines to the installed sync config and runs the first real sync and the robot proof (`robot-seed.sh all`). It never calls `purge-catalog.sh`.
+`./e2e.sh` installs the prerequisites, sets up the databases, builds, runs the unit and integration tests, builds and installs the package, logs `novarc` in to AWS, adds the `aws_profile` lines to the installed sync config and runs the first real sync and the robot proof (`./robot-seed.sh all`). It never calls `./purge-catalog.sh`.
 
-Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integration, audit) and shows one PASS/FAIL table. Accepted advisories are in `audit-accepted.txt` in the catalog-server repository.
+Before `./e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integration, audit) and shows one PASS/FAIL table. Accepted advisories are in `audit-accepted.txt` in the catalog-server repository.
 
 ## Steps
 
@@ -115,9 +115,9 @@ Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integr
 
    `./build.sh run --source KEY` skips the robot pass. A bucket whose profile is not logged in or not readable shows `F` above 0 with the error text; log in with `./build.sh aws`.
 
-   Phase 14 (`robot-seed`) runs `./robot-seed.sh all`, the proof of the bundle mapping on a synthetic robot (needs the catalog filled by phase 13; the views, the eight checks and what to do on a failure are in [DATABASE.md](DATABASE.md), section 6). The denied-bucket test (`./build.sh deny`, `./build.sh allow`) is manual: [BUILD.md](BUILD.md), *Test the robot mapping*, step 14.
+   Phase 14 (`robot-seed`) runs `./robot-seed.sh all`, the proof of the bundle mapping on a synthetic robot (needs the catalog filled by phase 13; the views, the eight checks and what to do on a failure are in [DATABASE.md](DATABASE.md), section 5). The denied-bucket test (`./build.sh deny`, `./build.sh allow`) is manual: [BUILD.md](BUILD.md), *Test the robot mapping*, step 14.
 
-   `purge-catalog.sh` drops the whole `catalog` database, so the tables `robot`, `robot_snapshot`, `robot_snapshot_entry`, `robot_package_change`, the five views `v_catalog_package`, `v_robot_entry`, `v_robot_bundle`, `v_robot_component`, `v_robot_other_package` and the trigger `robot_changes` go with it. Nothing else is needed there.
+   `./purge-catalog.sh` drops the whole `catalog` database, so the tables `robot`, `robot_snapshot`, `robot_snapshot_entry`, `robot_package_change`, the five views `v_catalog_package`, `v_robot_entry`, `v_robot_bundle`, `v_robot_component`, `v_robot_other_package` and the trigger `robot_changes` go with it. Nothing else is needed there.
 
 8. Test the service under systemd.
 
@@ -158,7 +158,7 @@ Before `e2e.sh`, `./build.sh test` runs the five stages (fmt, lint, unit, integr
 | Output | Cause | Action |
 |--------|-------|--------|
 | `audit` phase FAIL | `cargo audit --deny warnings` found an advisory that is not in `audit-accepted.txt`. | Send the output to the owner. Each advisory is the owner's decision; accepted ones go in `audit-accepted.txt` with a review-by date. |
-| `timer: disabled; the package enables it at install, reinstall the package to fix` | The package enables the timer only at a fresh install; `build.sh` never enables or disables. | Reinstall the package so its postinst enables the timer. `build.sh install` reinstalls only when the built binary differs from the installed one. |
+| `timer: disabled; the package enables it at install, reinstall the package to fix` | The package enables the timer only at a fresh install; `./build.sh` never enables or disables. | Reinstall the package so its postinst enables the timer. `./build.sh install` reinstalls only when the built binary differs from the installed one. |
 | `robot data '<key>': ... F>0` | The bucket's profile (`swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod`) is not in `~/.aws/config`, not logged in as `novarc`, or the role cannot read the bucket. | The log line names the error. `aws-profiles-setup.sh` creates profiles, `./build.sh aws` logs in. |
 | No `robot data` line in the `run` phase | The installed config has no `[robot_data.<key>]` table, so the sync skips the robot pass silently; or the installed binary is older than the code. | Phase 12 (`config`) appends the missing tables: `./build.sh config` (`robot_data: N table(s) added`, or `already has the robot_data tables`). Phase 10 (`install`) installs the built package. Then `./e2e.sh --from run`. |
 | `robot-seed` phase FAIL with `no bundle version with components` | The run in phase 13 stored no bundle version with components. | `./build.sh run --force`, then `./e2e.sh --from robot-seed`. |

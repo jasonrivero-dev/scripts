@@ -1,6 +1,6 @@
 # `build.sh`: Build, Test, Run and Control `catalog-sync` Locally
 
-`build.sh` wraps every step of working with the `catalog-sync` service from the `catalog-server` repository: set-up, migrations, AWS login of the service user, build, test, packaging, install, systemd control, one-off runs and logs.
+`./build.sh` wraps every step of working with the `catalog-sync` service from the `catalog-server` repository: set-up, migrations, AWS login of the service user, build, test, packaging, install, systemd control, one-off runs and logs.
 
 Run all commands from `~/dev/scripts/catalog-server`:
 
@@ -42,7 +42,7 @@ Each workflow starts from the state named in its heading.
 
    - **Expected:** `package: installed novarc-catalog-sync <version> (created)`; status shows the binary, database, service, timer and both AWS profiles.
 
-*(Note: The same sequence with a phase table is automated by `e2e.sh`; see `docs/E2E-RUN.md`.)*
+*(Note: The same sequence with a phase table is automated by `./e2e.sh`; see `docs/E2E-RUN.md`.)*
 
 ### Edit, build and test loop
 
@@ -120,7 +120,7 @@ Each workflow starts from the state named in its heading.
 
 ### Start again from zero
 
-`purge-catalog.sh` returns the machine to "nothing installed" for the catalog, as far as it is safe. `build.sh` does not call it; run it yourself, then `./build.sh init` rebuilds everything. Full reference: [DATABASE.md](DATABASE.md), section 7.
+`./purge-catalog.sh` returns the machine to "nothing installed" for the catalog, as far as it is safe. `./build.sh` does not call it; run it yourself, then `./build.sh init` rebuilds everything. Full reference: [DATABASE.md](DATABASE.md), section 8.
 
 1. Stop the service and the timer, so nothing runs against the database while it is dropped:
 
@@ -144,7 +144,7 @@ Each workflow starts from the state named in its heading.
    ./purge-catalog.sh
    ```
 
-   - **Expected:** the plan, a prompt (type `purge catalog`), one `removed` line per item and `purged: verified`. It removes the databases `catalog` and `catalog_test` (with every catalog and robot table, view and trigger in them), the role `catalog`, `/etc/novarc/catalog/DB.secrets`, the value of the database URL in `catalog.env`, and the tools `install-prerequisites.sh` recorded in its manifest. Options: `--yes` skips the prompt, `--tool NAME` also removes a tool with no manifest row, `--remove-postgresql` also removes the PostgreSQL packages the manifest lists (second prompt `remove postgresql`).
+   - **Expected:** the plan, a prompt (type `purge catalog`), one `removed` line per item and `purged: verified`. It removes the databases `catalog` and `catalog_test` (with every catalog and robot table, view and trigger in them), the role `catalog`, `/etc/novarc/catalog/DB.secrets`, the value of the database URL in `catalog.env`, and the tools `./install-prerequisites.sh` recorded in its manifest. Options: `--yes` skips the prompt, `--tool NAME` also removes a tool with no manifest row, `--remove-postgresql` also removes the PostgreSQL packages the manifest lists (second prompt `remove postgresql`).
 
 4. Check, then start again:
 
@@ -159,7 +159,7 @@ What stays, on purpose: the installed package and its `/etc/novarc/catalog/catal
 
 ### Test the robot mapping
 
-**Prerequisites:** package installed, `./build.sh init` done, and profiles `swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod` present in `~/.aws/config`. Steps 1 to 11 are also run by `e2e.sh` (phases `build`/`package`, `install`, `migrate`, `aws`, `run`, `robot-seed`, `report`; see [E2E-RUN.md](E2E-RUN.md)); steps 12 to 15 are manual. The views, rules and the report options used below are in [DATABASE.md](DATABASE.md), sections 4 to 6.
+**Prerequisites:** package installed, `./build.sh init` done, and profiles `swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod` present in `~/.aws/config`. Steps 1 to 11 are also run by `./e2e.sh` (phases `build`/`package`, `install`, `migrate`, `aws`, `run`, `robot-seed`, `report`; see [E2E-RUN.md](E2E-RUN.md)); steps 12 to 15 are manual. The views, rules and the report options used below are in [DATABASE.md](DATABASE.md), sections 4 and 5.
 
 Run the steps in order. If a result differs, send that step's output to the `catalog-server` session.
 
@@ -174,11 +174,11 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 | 7 | `./build.sh run` | `S=0`, `R=0` on every bucket; `U` = first run's `S` | C3 |
 | 8 | `./catalog-report.sh` | Section 8: `robots` = `snapshots` = first run's `S`; `changes` 0 | C4, C5 baseline |
 | 9 | `./catalog-report.sh --robot novai-test` (a `[robot_data.<key>]` key; the log line `robot: novai-test is the key of the bucket novarc-data-us-west-2-novai-test` shows the bucket it stands for; the full bucket name works too) | Robot list: `snapshot_at`, `entries`, `bundles`, `novarc_other` | C2 |
-| 10 | `./robot-seed.sh all` (needs the catalog filled by step 6; if `no bundle version with components`, run `./build.sh run --force` first) | `created`; `show` with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, other software with `novarc-seed-unknown` first, then `curl`; eight `verify: PASS`; `removed`; exit 0. Same as the `robot-seed` phase of `e2e.sh` | C11 to C14, C16, C19 |
+| 10 | `./robot-seed.sh all` (needs the catalog filled by step 6; if `no bundle version with components`, run `./build.sh run --force` first) | `created`; `show` with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, other software with `novarc-seed-unknown` first, then `curl`; eight `verify: PASS`; `removed`; exit 0. Same as the `robot-seed` phase of `./e2e.sh` | C11 to C14, C16, C19 |
 | 11 | `./catalog-report.sh` | Section 8 has no `synthetic-e2e` row | cleanup |
 | 12 | `./catalog-report.sh --robot novai-test:ID` and `--robot swr-test:ID` (ID from step 9; key or full bucket name) | Bundles `(0 rows)`; `luna` shows as `novarc-luna` (`reported_name` `luna`); Windows entries `is_novarc` `f` | C10, C14, C15, C17 |
 | 13 | After a robot's report changed: `./build.sh run`, then `./catalog-report.sh --robot BUCKET:ID` | Change rows `added`, `removed` or `version_changed` | C5 |
-| 14 | `./build.sh deny swr-test`, `./build.sh run`, then `./build.sh allow` and `./build.sh run` (manual: it breaks a bucket on purpose, so `e2e.sh` does not run it) | `deny: robot_data:swr-test now uses profile ota3-dev`; the `swr-test` line shows `F` above 0 with the access error and `swr-test` as bucket; the other four buckets print normally; `run: failed (exit` non-zero. After `allow` the next run is clean (`F` 0, exit 0) | C9 |
+| 14 | `./build.sh deny swr-test`, `./build.sh run`, then `./build.sh allow` and `./build.sh run` (manual: it breaks a bucket on purpose, so `./e2e.sh` does not run it) | `deny: robot_data:swr-test now uses profile ota3-dev`; the `swr-test` line shows `F` above 0 with the access error and `swr-test` as bucket; the other four buckets print normally; `run: failed (exit` non-zero. After `allow` the next run is clean (`F` 0, exit 0) | C9 |
 | 15 | After NovSync PR 19 merges: repeat 6 and 12 on a robot with a `novarc-bundle-*` package | Bundle `in_catalog` `t` (`f` for an unknown pair); `installed` per pinned version | C11 on real data |
 
 - **Step 14 (denied bucket):** `deny` puts `ROBOT_DENY_PROFILE` (`ota3-dev`) on one `[robot_data.<key>]` table of the installed config; the other tables keep their profiles, so only that bucket is denied. If the `swr-test` line shows no error, `ota3-dev` can read that bucket: repeat with `./build.sh deny swr-test --profile P` using another profile of the sync config. Always finish with `./build.sh allow`. `./build.sh logout` is not suitable here: it logs out every profile, so every bucket fails.
@@ -194,7 +194,7 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 
 | Category | Command | Summary |
 |----------|---------|---------|
-| **Setup & Auth** | `init` | Full first-time bootstrap (`install-prerequisites.sh`, `setup-database.sh`, `access`, `migrate`, `config`, `aws`). |
+| **Setup & Auth** | `init` | Full first-time bootstrap (`./install-prerequisites.sh`, `./setup-database.sh`, `access`, `migrate`, `config`, `aws`). |
 | | `access` | Check `novarc` user/group membership and `/etc/novarc/catalog` permissions/ACLs. |
 | | `migrate` | Apply pending PostgreSQL migrations via `sqlx migrate run`. |
 | | `config` | Inject laptop `aws_profile` lines (including `[robot_data.<key>]`) into `/etc/novarc/catalog/catalog-sync.toml`. |
@@ -222,13 +222,13 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 ### Setup, Database & AWS Authentication
 
 #### `init`
-`./build.sh init` runs, in order: `install-prerequisites.sh`, `setup-database.sh`, `access`, `migrate`, then the AWS steps (`config`, `aws`). It stops at the first failure. Ends with `init: done`. Takes no options.
+`./build.sh init` runs, in order: `./install-prerequisites.sh`, `./setup-database.sh`, `access`, `migrate`, then the AWS steps (`config`, `aws`). It stops at the first failure. Ends with `init: done`. Takes no options.
 
 #### `access`
 `./build.sh access` checks the `novarc` group and the owner's access to the novarc files:
 
 - **User `novarc`:** `already exists`, or `not yet (the package creates it)`.
-- **Group `novarc`:** must exist (`setup-database.sh` creates it); exit `1` if missing.
+- **Group `novarc`:** must exist (`./setup-database.sh` creates it); exit `1` if missing.
 - The owner is added to the group when missing (`created`). A `new login needed` warning means the group applies to new sessions only; files are read through `sudo` until then.
 - For `/etc/novarc/catalog`, `DB.secrets` and `catalog.env`: checks owner, group, mode and extended ACLs. Reports a wrong mode or an ACL mask that removes group read. It never changes them.
 
@@ -299,7 +299,7 @@ A profile that is already logged in prints `already logged in as novarc` and no 
 | `fmt` | `cargo fmt --all -- --check` |
 | `lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `unit` | `cargo test --workspace --lib --bins` |
-| `integration` | `cargo test --workspace --test '*'`; the PostgreSQL tests use the database `catalog_test` (URL from `catalog.env` with the database name swapped in). Without a test database name the PostgreSQL tests are skipped and the note says so. When `setup-api-role.sh` has stored the password of the read-only role, the stage also gets `CATALOG_API_TEST_DATABASE_URL` (the same URL with that role's login) and the note says `read-only role catalog_api on`; otherwise it says `read-only role test skipped`. See [API.md](API.md), section 4. |
+| `integration` | `cargo test --workspace --test '*'`; the PostgreSQL tests use the database `catalog_test` (URL from `catalog.env` with the database name swapped in). Without a test database name the PostgreSQL tests are skipped and the note says so. When `./setup-api-role.sh` has stored the password of the read-only role, the stage also gets `CATALOG_API_TEST_DATABASE_URL` (the same URL with that role's login) and the note says `read-only role catalog_api on`; otherwise it says `read-only role test skipped`. See [API.md](API.md), section 4. |
 | `audit` | `cargo audit --deny warnings` with every accepted advisory passed as `--ignore`. |
 
 - **Progress:** while a stage runs, one line per test target says `integration: <target> ... started` and `integration: <target> ... ok (N s)` (or `FAILED`); a target that prints nothing for `PROGRESS_HEARTBEAT_SECONDS` gets `integration: <target> ... still running (N s)`. The table stays at the end. The lines hold names and seconds only, never a URL or a password. The performance test `postgres_api_perf` takes 4 to 6 minutes.
@@ -387,7 +387,7 @@ Exits `1` when the run failed or the timer is not active afterwards.
 
 ## 4. Robot Data in the Catalog
 
-The views, the matching rules, the history tables and the log line per bucket are described in [DATABASE.md](DATABASE.md), section 5. The live test steps are in *Test the robot mapping* under Section 1.
+The views, the matching rules, the history tables and the log line per bucket are described in [DATABASE.md](DATABASE.md), section 4. The live test steps are in *Test the robot mapping* under Section 1.
 
 ---
 
@@ -401,7 +401,7 @@ The views, the matching rules, the history tables and the log line per bucket ar
 - **No secrets on the command line:** The database URL is read from `/etc/novarc/catalog/catalog.env` and reaches child processes through their environment only. It is never printed.
 - **Shell AWS settings are ignored:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_DEFAULT_PROFILE`, `AWS_SECURITY_TOKEN`, `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` are unset for every `aws`, `cargo` and `sqlx` call.
 - **`sudo` is called inside the script** where a step needs it (reading `/etc/novarc/catalog` before the `novarc` group applies to your session, `apt-get`, `systemctl`, running as `novarc`). Enter the `sudo` password when asked.
-- **Declarative config files only:** Settings are in `build.conf` (this script) and `database.conf` (shared with `setup-database.sh`). Nothing is read from environment variables.
+- **Declarative config files only:** Settings are in `build.conf` (this script) and `database.conf` (shared with `./setup-database.sh`). Nothing is read from environment variables.
 
 ---
 
@@ -441,14 +441,14 @@ The views, the matching rules, the history tables and the log line per bucket ar
 | `robot data '<key>': ... F>0` in `run` or `trigger` | The profile of that bucket is not logged in as `novarc`, is missing in `~/.aws/config`, or cannot read the bucket. The other buckets are not affected. | The line carries the error. `./build.sh aws` logs in; `aws-profiles-setup.sh` creates profiles. |
 | No `robot data` line from `run` or `trigger` | The installed config has no `[robot_data.<key>]` table (the sync skips the robot pass silently), or the installed binary is older than the code. | `./build.sh config` adds the missing tables; `./build.sh build --deb` and `./build.sh install` install the current binary. |
 | `relation "robot" does not exist` | Migration `0004` is not applied. | `./build.sh migrate`. |
-| `exists and is not a synthetic robot: refused` from `robot-seed.sh` | A robot with the configured bucket and id exists without the seed marker. | Nothing was written or deleted. Change `SEED_BUCKET` or `SEED_ROBOT_ID` in `robot-seed.conf`. |
+| `exists and is not a synthetic robot: refused` from `./robot-seed.sh` | A robot with the configured bucket and id exists without the seed marker. | Nothing was written or deleted. Change `SEED_BUCKET` or `SEED_ROBOT_ID` in `robot-seed.conf`. |
 | `service FAILED (result exit-code, exit N)` from `trigger` | The sync exited non-zero under systemd. | Read the journal lines printed above it, or run `./build.sh logs`. |
 
 ---
 
 ## 8. Script Tests
 
-`tests/build.test.sh` runs `build.sh` against fake `cargo`, `sqlx`, `aws`, `systemctl`, `journalctl` and `sudo` on a private `PATH`; it touches nothing real:
+`tests/build.test.sh` runs `./build.sh` against fake `cargo`, `sqlx`, `aws`, `systemctl`, `journalctl` and `sudo` on a private `PATH`; it touches nothing real:
 
 ```bash
 bash tests/build.test.sh
@@ -456,19 +456,19 @@ bash tests/build.test.sh
 
 - **Expected:** the last line reads `passed N, failed 0`.
 
-The tests of the database scripts (`setup-database.sh`, `catalog-report.sh`, `robot-seed.sh`, `purge-catalog.sh`) are listed in [DATABASE.md](DATABASE.md), section 8. They cannot show that the SQL runs on PostgreSQL; steps 10 and 12 of *Test the robot mapping* do.
+The tests of the database scripts (`./setup-database.sh`, `./catalog-report.sh`, `./robot-seed.sh`, `./purge-catalog.sh`) are listed in [DATABASE.md](DATABASE.md), section 7. They cannot show that the SQL runs on PostgreSQL; steps 10 and 12 of *Test the robot mapping* do.
 
 ---
 
 ## 9. Related Scripts
 
-`build.sh` does not call these; each has its own document, and `README.md` is the index.
+`./build.sh` does not call these; each has its own document, and `README.md` is the index.
 
 | Script | Use it for | Document |
 |--------|------------|----------|
-| `e2e.sh` | The whole sequence in one run: prerequisites, database, build, test, install, AWS, first sync, robot proof (`robot-seed.sh all`), status, report. | [E2E-RUN.md](E2E-RUN.md) |
-| `setup-database.sh` | Role, databases and files; `init` calls it. | [DATABASE.md](DATABASE.md), section 2 |
-| `catalog-report.sh` | What the database holds; one robot or the robots of a bucket. | [DATABASE.md](DATABASE.md), section 4 |
-| `robot-seed.sh` | The bundle mapping proved on a synthetic robot. | [DATABASE.md](DATABASE.md), section 6 |
-| `purge-catalog.sh` | Back to "nothing installed" (see *Start again from zero*). | [DATABASE.md](DATABASE.md), section 7 |
-| `install-prerequisites.sh` | The toolchain and tools; `init` calls it. | [INSTALL-PREREQUISITES.md](INSTALL-PREREQUISITES.md) |
+| `./e2e.sh` | The whole sequence in one run: prerequisites, database, build, test, install, AWS, first sync, robot proof (`./robot-seed.sh all`), status, report. | [E2E-RUN.md](E2E-RUN.md) |
+| `./setup-database.sh` | Role, databases and files; `init` calls it. | [DATABASE.md](DATABASE.md), section 2 |
+| `./catalog-report.sh` | What the database holds; one robot or the robots of a bucket. | [DATABASE.md](DATABASE.md), section 4 |
+| `./robot-seed.sh` | The bundle mapping proved on a synthetic robot. | [DATABASE.md](DATABASE.md), section 5 |
+| `./purge-catalog.sh` | Back to "nothing installed" (see *Start again from zero*). | [DATABASE.md](DATABASE.md), section 8 |
+| `./install-prerequisites.sh` | The toolchain and tools; `init` calls it. | [INSTALL-PREREQUISITES.md](INSTALL-PREREQUISITES.md) |

@@ -10,7 +10,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 
 | Part | Where | What it does |
 |------|-------|--------------|
-| `web-test/web-test.sh` | this folder's parent | `build`, `run [--endpoint NAME]`, `--check`, `--help` |
+| `./web-test/web-test.sh` | this folder's parent | `build`, `run [--endpoint NAME]`, `--check`, `--help` |
 | `web-test/web-test.conf` | same | port, files, limits, the endpoints `local` and `cloud` and their token files |
 | web test server | `web-test/server/` (Dart) | serves the page, relays the three lookups to the chosen API and adds the token, appends notes to `API-GAPS.md` |
 | page | `web-test/app/` (Flutter web) | the screens; it never sees the token |
@@ -23,7 +23,7 @@ Notes go to `projects/web-test-server/API-GAPS.md` (created by the first note).
 
 ## 2. First time on the local endpoint: from nothing to a result on screen
 
-The local endpoint needs the read API running (`docs/API.md`, section 2, steps up to `api-run.sh`).
+The local endpoint needs the read API running (`docs/API.md`, section 2, steps up to `./api-run.sh`).
 
 | Step | Who | Status | Directory | Command | Expected | If it differs |
 |------|-----|--------|-----------|---------|----------|---------------|
@@ -83,7 +83,7 @@ Use it when the cloud API exists.
 | 3 | You | Each session | `catalog-server` | `./web-test/web-test.sh run --endpoint cloud` | `listening on http://127.0.0.1:8490 endpoint cloud https://...` | a check line names what is wrong |
 | 4 | You | Each session | browser | open `http://127.0.0.1:8490/` | an orange banner `Endpoint: cloud (https://...)` | |
 
-The cloud endpoint needs no local API and no `api-token.sh`. The 2-second limit applies to the local endpoint only; for the cloud the Diagnostics panel shows the times.
+The cloud endpoint needs no local API and no `./api-token.sh`. The 2-second limit applies to the local endpoint only; for the cloud the Diagnostics panel shows the times.
 
 ---
 
