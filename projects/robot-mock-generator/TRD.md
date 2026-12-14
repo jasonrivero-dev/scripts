@@ -162,7 +162,7 @@ Refusals (exit 1, nothing written): `MOCK_BUCKET` starts with `novarc-data-`; a 
 ### Step 5: Documentation
 
 - **Files:** `catalog-server/README.md`, `catalog-server/docs/DATABASE.md`
-- **What:** README rows for the script, its conf and words file and the test; a section in `docs/DATABASE.md` with the owner's steps as a table (Step, Who, Status, Directory, Command, Expected, If it differs) for generate, load, verify, a read through `catalog-report.sh --robot` and the read API, and remove.
+- **What:** README rows for the script, its conf and words file and the test; a section in `docs/DATABASE.md` with the owner's steps as a table (Step, Who, Status, Command, Expected, If it differs) for generate, load, verify, a read through `catalog-report.sh --robot` and the read API, and remove.
 - **Verify:** every command in the section exists; every expected line matches the script's own output strings.
 
 ### Step 6: Owner test
