@@ -52,8 +52,15 @@ desktop display, which nothing running non-interactively can check or start.
 | `cloud-eb-capacity.sh` | Read-only: NovApi's Elastic Beanstalk instance count/health, ASG Min/Max/Desired, instance type, and load-balancer presence per environment - for sizing the shared OpenSearch cluster's per-instance search-concurrency budget |
 | `cloud-eb-capacity.py` | The actual EB/ASG lookup logic `cloud-eb-capacity.sh` calls — not run directly |
 | `cloud-bastion-check.sh` | HUB-106: plain TCP reachability check from the cat-dev bastion to one environment's DB/OpenSearch hosts, via `exec_ubuntu` |
+| `cloud-deploy-verify.sh` | Read-only: checks whether dev's deployed code matches `origin/main`, for NovApi's dev EB environment (VersionLabel vs. SHA) and NovApp's `dev-novhub.novarctech.com` (served JS chunk hash vs. a local build of `origin/main`) — see `docs/CLOUD-DEPLOY-VERIFY-HOWTO.md` |
+| `cloud-deploy-verify.py` | The actual NovApi EB lookup/match logic `cloud-deploy-verify.sh` calls — not run directly |
+| `eb-log-query.sh` | Read-only: CloudWatch Logs tail + EB environment events for one environment/time window — see `docs/EB-LOG-QUERY-HOWTO.md` |
+| `eb-log-sweep.sh` | Read-only: probes every one of an environment's CloudWatch log groups for content in a window, then applies a filter only to the ones that have any — for when you don't know which log path (`web.stdout.log`, `eb-engine.log`, `nginx/error.log`, ...) a given line lands in; see `docs/EB-LOG-QUERY-HOWTO.md` scenario 4 |
+| `eb-full-logs.sh` | Triggers and downloads an EB environment's full log bundle (the instance's own files, not just what's streamed to CloudWatch), extracts it safely, and filters by time window + grep — for when CloudWatch doesn't have the line you need (lag, a log group that isn't streamed, stdout+stderr merged); see `docs/EB-LOG-QUERY-HOWTO.md` scenario 5 |
+| `python/eb_full_logs_helper.py` | The actual safe-extraction/filter logic `eb-full-logs.sh` calls — not run directly |
 | `perf-report.sh` | HUB-106: ONE zero-install `report.html` from any combination of a NovApi log slice, a HAR, a Performance trace, and OpenSearch/Postgres slow logs — or, with `--compare`, a BEFORE-vs-AFTER comparison report from the same inputs on both sides |
 | `perf-report.py` | The actual report-building logic `perf-report.sh` calls — not run directly |
+| `python/analyze_perf_run.py` | HUB-106: turns one directory of `.har` + `Trace-*.json` files into one sanitized text report (endpoint counts/status, peak in-flight concurrency, `weld_run` paging/duplicates, long main-thread tasks, console errors) — see `docs/ANALYZE-PERF-RUN-HOWTO.md` |
 | `trace-secret-scan.sh` | HUB-106: scans a Chrome Performance trace for an Authorization header/cookie/Bearer token/JWT without ever printing the value — run before sharing any trace file |
 | `trace-secret-scan.py` | The actual scan logic `trace-secret-scan.sh` calls — not run directly |
 | `steps/*.sh` | One file per component (`opensearch`, `novdata`, `novapi`, `novapp`, `plcsim`, `plcnode`, `luna`, `sync`, `prereqs`) — sourced by `run-novhub.sh`/`reset.sh`, not run directly |

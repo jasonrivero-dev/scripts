@@ -10,9 +10,39 @@ import json
 import os
 import sys
 from collections import Counter
+from datetime import datetime
 from urllib.parse import urlparse
 
 DEFAULT_DIR = "/home/jasonrivero/dev/presentations/novhub-local-stack/perf-results/run-20261211T184727Z/after"
+
+# Peak in-flight concurrency, per endpoint - (label, method, predicate on request URL).
+# OPTIONS preflights are excluded - each real GET/POST has its own, and counting both would
+# double a slot that's really one in-flight call (matches the hand-derived 2026-11-18 analysis,
+# which counted them separately).
+PEAK_CONCURRENCY_ENDPOINTS = [
+    ("weld_run", "GET", lambda u: "/weld_run" in u and "/weld_run_files" not in u and "/batch" not in u),
+    ("weld_stats/batch", "POST", lambda u: "/weld_stats/batch" in u),
+    ("weld_config_associations/batch", "POST", lambda u: "/weld_config_associations/batch" in u),
+    ("weld_test_reports/batch", "POST", lambda u: "/weld_test_reports/batch" in u),
+]
+
+
+def _request_interval_ms(e):
+    """(start, end) in epoch ms, from a HAR entry's startedDateTime + time."""
+    start = datetime.fromisoformat(e["startedDateTime"].replace("Z", "+00:00")).timestamp() * 1000
+    return start, start + e["time"]
+
+
+def _peak_concurrency(intervals):
+    """Max number of (start, end) intervals overlapping at once (sweep line)."""
+    events = sorted(((s, 1) for s, _ in intervals), key=lambda x: x) + \
+        sorted(((e, -1) for _, e in intervals), key=lambda x: x)
+    events.sort(key=lambda x: (x[0], x[1]))  # ties: an ending request frees its slot before a new one takes it
+    peak = cur = 0
+    for _, delta in events:
+        cur += delta
+        peak = max(peak, cur)
+    return peak
 
 
 def analyze_har(har_path: str):
@@ -71,12 +101,26 @@ def analyze_har(har_path: str):
 
     dups = {u: c for u, c in wr_urls.items() if c > 1}
 
+    # Peak in-flight concurrency - overall, and per endpoint. OPTIONS preflights excluded
+    # throughout (see PEAK_CONCURRENCY_ENDPOINTS) - they track their own GET/POST 1:1 and
+    # counting both would double what is really one in-flight call.
+    api_non_preflight = [e for e in api if e["request"]["method"] != "OPTIONS"]
+    peak_overall = _peak_concurrency([_request_interval_ms(e) for e in api_non_preflight])
+    peak_by_endpoint = {
+        label: _peak_concurrency([
+            _request_interval_ms(e) for e in api
+            if e["request"]["method"] == method and pred(e["request"]["url"])
+        ])
+        for label, method, pred in PEAK_CONCURRENCY_ENDPOINTS
+    }
+
     summary = {
         "file": os.path.basename(har_path),
         "path": har_path,
         "bytes": os.path.getsize(har_path),
         "api_calls": len(api),
         "wr_dups": len(dups),
+        "peak_overall": peak_overall,
         "batch_200": batch_200,
         "batch_500": batch_500,
         "batch_err0": batch_err0,
@@ -99,6 +143,10 @@ def analyze_har(har_path: str):
             f"  {len(lst):3d}x  {method:4s} {status:3d}  {path:<56} "
             f"total={sum(times):8.1f}ms  max={max(times):7.1f}ms  avg={sum(times)/len(times):7.1f}ms  bytes={sum(sizes):,}"
         )
+
+    lines.append(f"\nPEAK IN-FLIGHT CONCURRENCY: overall={peak_overall}")
+    for label, _method, _pred in PEAK_CONCURRENCY_ENDPOINTS:
+        lines.append(f"  {label:<32} peak={peak_by_endpoint[label]}")
 
     lines.append("\nWELD_RUN RANGES & DUPLICATES:")
     lines.append(f"  total={sum(wr_urls.values())}, unique={len(wr_urls)}, duplicates={len(dups)}")
@@ -239,7 +287,23 @@ def analyze_trace(trace_path: str):
     return summary, lines
 
 
+def usage():
+    print(f"""Usage: {sys.argv[0]} [DIR]
+
+Read-only: turns every *.har and Trace-*.json file directly inside DIR into one sanitized
+text report, written back to DIR/claude_perf_report.txt. Writes nothing else; reads nothing
+outside DIR.
+
+  DIR   Directory holding the capture files (not recursive). Defaults to a past run's path
+        hardcoded in this script - always pass your own directory.
+
+See docs/ANALYZE-PERF-RUN-HOWTO.md for what each report section means.""")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        usage()
+        sys.exit(0)
     base_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_DIR)
     out_path = os.path.join(base_dir, "claude_perf_report.txt")
 
@@ -275,10 +339,10 @@ def main():
 
     if har_summaries:
         report.append("--- QUICK COMPARISON: HAR FILES ---")
-        report.append(f"  {'File':<20} {'API':>5} {'WR_Dups':>8} {'Batch_200':>10} {'Batch_500':>10} {'Batch_0':>8} {'Max_IDs':>8}")
+        report.append(f"  {'File':<20} {'API':>5} {'Peak':>6} {'WR_Dups':>8} {'Batch_200':>10} {'Batch_500':>10} {'Batch_0':>8} {'Max_IDs':>8}")
         for s in har_summaries:
             report.append(
-                f"  {s['file']:<20} {s['api_calls']:>5} {s['wr_dups']:>8} "
+                f"  {s['file']:<20} {s['api_calls']:>5} {s['peak_overall']:>6} {s['wr_dups']:>8} "
                 f"{s['batch_200']:>10} {s['batch_500']:>10} {s['batch_err0']:>8} {s['max_run_ids']:>8}"
             )
         report.append("")
