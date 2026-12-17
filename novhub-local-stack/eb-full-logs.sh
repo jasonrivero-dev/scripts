@@ -51,6 +51,13 @@ Filter options (optional):
   --filter-out FILE      Write matching lines to FILE (chmod 600) instead of
                          printing them.
 
+Rotated logs under var/log/rotated/ and var/log/nginx/rotated/ are .gz - read
+decompressed, transparently, same as any other file. A file that still isn't
+valid UTF-8 text after decompression is skipped (flagged on stderr), never
+printed - a corrupt or non-text file never reaches your terminal as raw
+bytes. Ends with one summary line: files read, files skipped, lines in
+window, and where the output went.
+
 Other options:
   --region REGION        Overrides aws-profiles.conf's DEFAULT_REGION.
   --wait-timeout SECS    Max time to wait for a bundle generated after this
@@ -150,6 +157,21 @@ print(len(fresh))
     fi
     sleep 10
   done
+
+  # retrieve-environment-info can list more than one bundle entry per instance (earlier
+  # requests this environment accumulated) - keep only the freshest (max SampleTimestamp)
+  # entry per instance, so a stale entry never wins over the one just requested above.
+  info_json="$(printf '%s' "$info_json" | python3 -c "
+import json, sys
+from datetime import datetime
+data = json.load(sys.stdin)
+best = {}
+for e in data:
+    ts = datetime.fromisoformat(e['ts'].replace('Z', '+00:00'))
+    if e['id'] not in best or ts > best[e['id']][0]:
+        best[e['id']] = (ts, e)
+print(json.dumps([e for _, e in best.values()]))
+")"
 
   instance_count="$(printf '%s' "$info_json" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))")"
   log "bundle ready for $instance_count instance(s); downloading"

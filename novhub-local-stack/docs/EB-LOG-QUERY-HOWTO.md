@@ -163,7 +163,7 @@ there is no separate `web.stderr.log`) - far more than the handful of paths Clou
 | --- | --- | --- |
 | `already fetched: <out-dir>` | this exact `--out-dir` already has a completed bundle | normal - it only re-runs the filter step, it never re-requests the bundle for a directory that has one. Use a **new** `--out-dir` to force a fresh bundle (for example after a new incident, or after redeploying) |
 | hangs past ~2 minutes, then times out | bundle generation is slow or the instance is unhealthy | retry with `--wait-timeout 600` |
-| `wrote 0 matching line(s)` | your grep terms don't match any line in the window, in any file | re-run with no `--grep` (and `--filter-out` pointed at a new file) to see every line in the window across every file, then narrow from there |
+| summary line ends `0 line(s) in window` | your grep terms don't match any line in the window, in any file | re-run with no `--grep` (and `--filter-out` pointed at a new file) to see every line in the window across every file, then narrow from there |
 | an AWS/SSO error | same as every other scenario here | `aws sso login --profile <profile>` |
 
 Two things to know about this one specifically:
@@ -178,6 +178,9 @@ Two things to know about this one specifically:
   before trusting a count from it.
 - A directory already fetched needs a **new** `--out-dir` for a later window, even a few
   minutes later - the bundle is a snapshot as of when it was requested, not a live tail.
+- Rotated logs (`var/log/rotated/`, `var/log/nginx/rotated/`) are `.gz` - read decompressed
+  transparently. A file that still isn't valid text after decompressing is skipped and named
+  on stderr, never printed - it can't dump raw bytes into your terminal.
 
 ## Reading results back to someone else
 

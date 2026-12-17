@@ -11,6 +11,7 @@ filter: walks an already-extracted directory, keeps lines matching all given
   timestamp is kept regardless, since many bundle files don't prefix one.
 """
 import argparse
+import gzip
 import os
 import re
 import sys
@@ -155,29 +156,51 @@ def _parse_ts(line):
     return None
 
 
+def _read_text(path):
+    """Full decoded text of path, transparently gunzipping .gz - or None if it
+    can't be decoded as UTF-8 text (corrupt gzip included). Callers must skip
+    a None rather than ever print the raw bytes (a rotated log is a .gz, and a
+    rotated .gz read as plain text prints compressed binary to the terminal)."""
+    try:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def filter_logs(root_dir, patterns, start, end):
     start_dt = datetime.fromisoformat(start.replace(" ", "T")) if start else None
     end_dt = datetime.fromisoformat(end.replace(" ", "T")) if end else None
     results = []
+    files_read = 0
+    files_skipped = []
     for dirpath, _dirs, files in os.walk(root_dir):
         for fname in sorted(files):
             path = os.path.join(dirpath, fname)
-            try:
-                with open(path, "r", errors="replace") as fh:
-                    for lineno, line in enumerate(fh, start=1):
-                        if patterns and not any(p in line for p in patterns):
-                            continue
-                        if start_dt or end_dt:
-                            ts = _parse_ts(line)
-                            if ts is not None:
-                                if start_dt and ts < start_dt:
-                                    continue
-                                if end_dt and ts > end_dt:
-                                    continue
-                        results.append(f"{path}:{lineno}: {line.rstrip(chr(10))}")
-            except IsADirectoryError:
+            if not os.path.isfile(path):
                 continue
-    return results
+            text = _read_text(path)
+            if text is None:
+                files_skipped.append(path)
+                continue
+            files_read += 1
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if patterns and not any(p in line for p in patterns):
+                    continue
+                if start_dt or end_dt:
+                    ts = _parse_ts(line)
+                    if ts is not None:
+                        if start_dt and ts < start_dt:
+                            continue
+                        if end_dt and ts > end_dt:
+                            continue
+                results.append(f"{path}:{lineno}: {line}")
+    return results, files_read, files_skipped
 
 
 def main():
@@ -202,15 +225,23 @@ def main():
         print(f"extracted {count} file(s) ({kind}) -> {args.dest_dir}")
     elif args.mode == "filter":
         patterns = [p for p in args.grep.split(",") if p] if args.grep else []
-        lines = filter_logs(args.root_dir, patterns, args.start, args.end)
+        lines, files_read, files_skipped = filter_logs(args.root_dir, patterns, args.start, args.end)
         text = "\n".join(lines) + ("\n" if lines else "")
+        for path in files_skipped:
+            print(f"skip (not valid text, binary or corrupt): {path}", file=sys.stderr)
         if args.out:
             fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(text)
-            print(f"wrote {len(lines)} matching line(s) -> {args.out}")
+            destination = args.out
         else:
             sys.stdout.write(text)
+            destination = "stdout"
+        print(
+            f"{files_read} file(s) read ({len(files_skipped)} skipped), "
+            f"{len(lines)} line(s) in window -> {destination}",
+            file=sys.stderr,
+        )
 
 
 if __name__ == "__main__":

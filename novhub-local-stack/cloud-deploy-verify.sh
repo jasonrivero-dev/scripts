@@ -116,7 +116,7 @@ if [ "$DO_NOVAPP" -eq 1 ]; then
 
   log "NovApp: fetching live page ($NOVAPP_URL)"
   LIVE_HTML="$(curl -fsSL "$NOVAPP_URL")"
-  LIVE_CHUNK_PATH="$(printf '%s' "$LIVE_HTML" | grep -oE '<script[^>]+type="module"[^>]+src="[^"]+"' | head -1 | grep -oE 'src="[^"]+"' | cut -d'"' -f2)"
+  LIVE_CHUNK_PATH="$(printf '%s' "$LIVE_HTML" | grep -oE '<script[^>]+type="module"[^>]+src="[^"]+"' | head -1 | grep -oE 'src="[^"]+"' | cut -d'"' -f2)" || true
   if [ -z "$LIVE_CHUNK_PATH" ]; then
     error "NovApp: could not find a <script type=\"module\" src=...> tag in $NOVAPP_URL - cannot identify the deployed chunk"
     RESULTS+=("novapp-dev-novhub  deployed=unknown  origin/main=${NOVAPP_MAIN_SHA}  match=unverified (no module script tag found)")
@@ -125,12 +125,12 @@ if [ "$DO_NOVAPP" -eq 1 ]; then
     LIVE_CHUNK_FILE="$(basename "$LIVE_CHUNK_PATH")"
     log "NovApp: live chunk = $LIVE_CHUNK_FILE"
 
-    LIVE_TITLE="$(printf '%s' "$LIVE_HTML" | grep -oE '<title>[^<]*</title>' | head -1 | sed -E 's/<title>(.*)<\/title>/\1/')"
-    LIVE_DESCRIPTION="$(printf '%s' "$LIVE_HTML" | grep -oE '<meta[^>]+name="description"[^>]+content="[^"]*"' | head -1 | grep -oE 'content="[^"]*"' | cut -d'"' -f2)"
+    LIVE_TITLE="$(printf '%s' "$LIVE_HTML" | grep -oE '<title>[^<]*</title>' | head -1 | sed -E 's/<title>(.*)<\/title>/\1/')" || true
+    LIVE_DESCRIPTION="$(printf '%s' "$LIVE_HTML" | grep -oE '<meta[^>]+name="description"[^>]+content="[^"]*"' | head -1 | grep -oE 'content="[^"]*"' | cut -d'"' -f2)" || true
 
     log "NovApp: fetching live chunk to extract its VITE_SERVER_URL literal"
     LIVE_CHUNK_JS="$(curl -fsSL "$LIVE_CHUNK_URL")"
-    LIVE_SERVER_URL="$(printf '%s' "$LIVE_CHUNK_JS" | grep -oE 'https?://api-novhub-[a-zA-Z0-9.-]+' | head -1)"
+    LIVE_SERVER_URL="$(printf '%s' "$LIVE_CHUNK_JS" | grep -oE 'https?://api-novhub-[a-zA-Z0-9.-]+' | head -1)" || true
     if [ -z "$LIVE_SERVER_URL" ]; then
       error "NovApp: could not find an api-novhub-* URL literal in the live chunk - VITE_SERVER_URL parity with dev-novhub's real build is UNCONFIRMED, comparison below may be unreliable"
       LIVE_SERVER_URL="https://api-novhub-dev.novarctech.com"
@@ -153,7 +153,7 @@ if [ "$DO_NOVAPP" -eq 1 ]; then
       VITE_APP_TITLE="${LIVE_TITLE:-}" VITE_APP_DESCRIPTION="${LIVE_DESCRIPTION:-}" \
       npm run build)
 
-    LOCAL_CHUNK_FILE="$(grep -oE '<script[^>]+type="module"[^>]+src="[^"]+"' "$WORKTREE_DIR/dist/index.html" | head -1 | grep -oE 'src="[^"]+"' | cut -d'"' -f2 | xargs -r basename)"
+    LOCAL_CHUNK_FILE="$(grep -oE '<script[^>]+type="module"[^>]+src="[^"]+"' "$WORKTREE_DIR/dist/index.html" | head -1 | grep -oE 'src="[^"]+"' | cut -d'"' -f2 | xargs -r basename)" || true
 
     git -C "$NOVAPP_REPO" worktree remove --force "$WORKTREE_DIR"
     log "removed: $WORKTREE_DIR"
