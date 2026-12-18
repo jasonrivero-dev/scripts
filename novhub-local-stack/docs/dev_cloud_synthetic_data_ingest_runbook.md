@@ -175,8 +175,7 @@ ps aux | grep '[c]loud-tunnel-dev'
 | 6 | `./cloud-tunnel.sh open --env test` then `./cloud-tunnel.sh status --env test` | both forwards `open` | |
 | 7 | `./cloud-check.sh --env test` | `db.ok: true`, `opensearch_basic_auth.ok: true`, no 15-second timeout. On test, `opensearch_sigv4.ok` is `false` with only `health=403` in its error: the SigV4 identity is mapped to `opensearch-API-role`, which lacks `cluster:monitor/health`; the `_count` call passes | any other error, or a `count=` failure: send the output |
 | 8 | `./perf-rank-robots.sh --target test --robot-id 1555` | the robot's current run total; record it as `R` | |
-| 8a | `./restore-perfload.sh` | `created: ~/dev/opensearch-ingester/cmd/perfload/main.go` or `already exists`; the ingester checkout has no committed `cmd/perfload`, so a `git stash -u` removes it | `no stash ... holds` : the file is gone from every stash, stop and report |
-| 8b | `./cloud-preset-seed.sh --env test --robot-id 1555`, then `./cloud-preset-seed.sh --env test --robot-id 1555 --apply` | the first prints `would insert 1 preset ...`, the second `created: preset id N for robot 1555`; `already present` when it exists | `error: ... user_id is not nullable`: nothing was written, report it |
+| 8a | `./cloud-preset-seed.sh --env test --robot-id 1555`, then `./cloud-preset-seed.sh --env test --robot-id 1555 --apply` | the first prints `would insert 1 preset ...`, the second `created: preset id N for robot 1555`; `already present` when it exists | `error: ... user_id is not nullable`: nothing was written, report it |
 | 9 | `./cloud-ingest.sh --env test --robot-id 1555 --probe --dry-run` | ends with `(--dry-run: nothing written, perfload not invoked)` | leftover synthetic state: reconcile before going on |
 | 10 | `./cloud-ingest.sh --env test --robot-id 1555 --probe --template ~/dev/opensearch-ingester/internal/parser/testdata/hermit_v2_3_sample.json` | `[RESULT] Verification passed.`; 1 run, 51 documents, 1 association row; rank `R + 1` | send the output |
 | 11 | `./cloud-ingest.sh --env test --robot-id 1555 --remove --confirm-delete` (type `1555` when asked) | 51 documents and 1 association row deleted; both stores clear | |
@@ -185,7 +184,7 @@ ps aux | grep '[c]loud-tunnel-dev'
 | 14 | `./perf-rank-robots.sh --target test --robot-id 1555` | `R + 20000` (the rank display stops counting at `10000+` on a large robot) | |
 | 15 | `./cloud-hosts.sh remove --env test` then `./cloud-tunnel.sh close --env test` | tunnels closed | |
 
-To undo step 8b after the synthetic runs are removed: `./cloud-preset-seed.sh --env test --robot-id 1555 --remove --apply` (without `--apply` it only reports).
+To undo step 8a after the synthetic runs are removed: `./cloud-preset-seed.sh --env test --robot-id 1555 --remove --apply` (without `--apply` it only reports).
 
 The batch size of 20,000 runs matches the dev ingest recorded in `.state/cloud-ingest-logs/cloud-ingest-dev-20261125T000547Z.log`: `processed 20000 runs (1 robots x 20000 runs, 50 points/run)`.
 
