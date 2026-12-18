@@ -466,6 +466,46 @@ class CloudIngestAuditTests(unittest.TestCase):
         response = self.audit_response(False, {"value": 3, "relation": "eq"})
         self.assertIn("runs", cloud_ingest._validated_aggregations(response))
 
+    def test_coarse_audit_tolerates_a_cardinality_estimate_off_by_one(self):
+        # OpenSearch's cardinality agg is a HyperLogLog++ estimate - approximate by design, even
+        # under precision_threshold. A real 20,000-run batch reproducibly estimated 20,001 while
+        # every exact signal (min, max, total_docs, Postgres's own exact count) agreed - this must
+        # not fail the audit.
+        expected_run_ids = {cloud_ingest.RUN_ID_BASE + i for i in range(1, 20001)}
+        expected_docs = cloud_ingest.POINTS_PER_RUN + 1
+        summary = {
+            "cardinality": 20001,  # off by one; min/max/total_docs below are the real signal
+            "min": cloud_ingest.RUN_ID_BASE + 1,
+            "max": cloud_ingest.RUN_ID_BASE + 20000,
+            "total_docs": 20000 * expected_docs,
+        }
+        self.assertEqual(
+            cloud_ingest._audit_issues_coarse(summary, expected_run_ids, expected_run_ids), []
+        )
+        self.assertEqual(
+            cloud_ingest._audit_issues_coarse(summary, expected_run_ids, None), []
+        )
+
+    def test_coarse_audit_still_catches_a_real_range_or_total_mismatch(self):
+        expected_run_ids = {cloud_ingest.RUN_ID_BASE + i for i in range(1, 11)}
+        expected_docs = cloud_ingest.POINTS_PER_RUN + 1
+        wrong_range = {
+            "cardinality": 10, "min": cloud_ingest.RUN_ID_BASE + 1,
+            "max": cloud_ingest.RUN_ID_BASE + 9, "total_docs": 10 * expected_docs,
+        }
+        self.assertTrue(any(
+            "range does not match" in issue
+            for issue in cloud_ingest._audit_issues_coarse(wrong_range, expected_run_ids, expected_run_ids)
+        ))
+        wrong_total = {
+            "cardinality": 10, "min": cloud_ingest.RUN_ID_BASE + 1,
+            "max": cloud_ingest.RUN_ID_BASE + 10, "total_docs": 10 * expected_docs - 1,
+        }
+        self.assertTrue(any(
+            "total document(s)" in issue
+            for issue in cloud_ingest._audit_issues_coarse(wrong_total, expected_run_ids, expected_run_ids)
+        ))
+
     def test_backing_index_without_weld_session_is_skipped(self):
         mapping = self.mapping()
         mapping["empty-index"] = {"mappings": {"properties": {"run_id": {"type": "long"}}}}

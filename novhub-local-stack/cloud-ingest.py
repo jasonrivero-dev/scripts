@@ -463,27 +463,24 @@ def print_audit_snapshot(label, state):
 
 
 def _audit_issues_coarse(s, pg_ids, expected_run_ids):
+    # s["cardinality"] is a HyperLogLog++ estimate (OpenSearch's cardinality agg is approximate
+    # by design, even under precision_threshold) - fine as a truthy/falsy existence check, never
+    # as an exact count. min, max (real aggregations) and total_docs/pg_ids (exact) are the signal.
     issues = []
     expected_docs = POINTS_PER_RUN + 1
     if expected_run_ids is None:
         if s["cardinality"] and (
-            s["min"] != RUN_ID_BASE + 1 or s["cardinality"] != s["max"] - s["min"] + 1
+            s["min"] != RUN_ID_BASE + 1 or len(pg_ids) != s["max"] - s["min"] + 1
         ):
             issues.append("synthetic run IDs are not a contiguous range from the configured base")
-        if s["cardinality"] != len(pg_ids):
-            issues.append(
-                f"OpenSearch has {s['cardinality']} distinct run ID(s) but Postgres has "
-                f"{len(pg_ids)} - coarse audit can't name which run IDs differ"
-            )
-        expected_total = s["cardinality"] * expected_docs
+        expected_total = len(pg_ids) * expected_docs
     else:
         expected_min = min(expected_run_ids, default=None)
         expected_max = max(expected_run_ids, default=None)
-        if (s["cardinality"], s["min"], s["max"]) != (len(expected_run_ids), expected_min, expected_max):
+        if (s["min"], s["max"]) != (expected_min, expected_max):
             issues.append(
-                f"OpenSearch run ID range/count does not match the expected batch (expected "
-                f"{len(expected_run_ids)} run(s) [{expected_min}..{expected_max}], found "
-                f"{s['cardinality']} [{s['min']}..{s['max']}])"
+                f"OpenSearch run ID range does not match the expected batch (expected "
+                f"[{expected_min}..{expected_max}], found [{s['min']}..{s['max']}])"
             )
         missing_pg = expected_run_ids - pg_ids
         extra_pg = pg_ids - expected_run_ids
