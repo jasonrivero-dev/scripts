@@ -25,7 +25,9 @@ import time
 
 import psycopg2
 
-from cloud_common import normalize_host, read_kv, require, sigv4_request, get_caller_identity, scrub_sensitive
+from cloud_common import (
+    normalize_host, read_kv, require, sigv4_request, get_caller_identity, scrub_sensitive, preset_matches_ingest,
+)
 
 ENV = os.environ.get("CLOUD_INGEST_ENV")
 SECRETS_DIR = os.environ.get("CLOUD_INGEST_SECRETS_DIR")
@@ -105,6 +107,25 @@ def pg_connect(db_kv):
     )
 
 
+def require_matching_preset(db_kv):
+    """perfload writes weld_presets_associations only for a robot with a matching live preset."""
+    conn = None
+    try:
+        conn = pg_connect(db_kv)
+        with conn.cursor() as cur:
+            cur.execute("SELECT settings FROM weld_monitoring_presets WHERE robot_id = %s AND deleted_at IS NULL",
+                        (ROBOT_ID,))
+            if not any(preset_matches_ingest(row[0]) for row in cur.fetchall()):
+                sys.exit(f"robot {ROBOT_ID} has no live weld_monitoring_presets row matching the ingest settings, so "
+                         f"no association rows would be written; nothing was written. Run: "
+                         f"./cloud-preset-seed.sh --env {ENV.lower()} --robot-id {ROBOT_ID} (add --apply to insert)")
+    except psycopg2.Error as e:
+        sys.exit(f"preset check failed: {scrub_sensitive(str(e))}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def current_total(es_host, index):
     """Counts this robot's weld_run summary docs directly (weld_summary is set only on the
     one per-run summary doc, never on points) - no 10000 cap, unlike NovApi's own total."""
@@ -161,13 +182,15 @@ def resolve_audit_fields(mapping_response):
         properties = mappings.get("properties") if isinstance(mappings, dict) else None
         if not isinstance(properties, dict):
             raise ValueError(f"OpenSearch mapping for {index_name} has no properties")
-        current = (
-            resolve_mapped_field(properties, "run_id", RUN_ID_MAPPING_TYPES),
-            resolve_mapped_field(properties, "weld_session.job_id", {"keyword"}),
-        )
+        run_id_field = resolve_mapped_field(properties, "run_id", RUN_ID_MAPPING_TYPES)
+        if "weld_session" not in properties:
+            continue
+        current = (run_id_field, resolve_mapped_field(properties, "weld_session.job_id", {"keyword"}))
         if resolved is not None and current != resolved:
             raise ValueError("OpenSearch index mappings disagree on audit field types")
         resolved = current
+    if resolved is None:
+        raise ValueError("OpenSearch mapping is missing object field weld_session.job_id")
     return resolved[0][0], resolved[1][0]
 
 
@@ -201,11 +224,22 @@ def parse_run_id(value):
     raise ValueError("OpenSearch returned a non-integer synthetic run_id")
 
 
-def _validated_aggregations(response):
+def _total_matches_plain_count(response, plain_count):
+    total = (response.get("hits") or {}).get("total")
+    if not (isinstance(total, dict) and total.get("relation") == "eq" and type(total.get("value")) is int):
+        return False
+    return plain_count is not None and total["value"] == plain_count()
+
+
+def _validated_aggregations(response, plain_count=None):
+    """terminated_early is the OR of every shard, and a shard whose index matches nothing sets it, so it
+    is accepted only when an independent plain count (plain_count, a callable) equals the search total."""
     if response.get("timed_out") is not False:
         raise ValueError("OpenSearch synthetic-run audit timed out")
-    if response.get("terminated_early") is True:
-        raise ValueError("OpenSearch synthetic-run audit terminated early")
+    if response.get("terminated_early") is True and not _total_matches_plain_count(response, plain_count):
+        context = {k: v for k, v in response.items() if k not in ("aggregations", "hits")}
+        context["hits_total"] = (response.get("hits") or {}).get("total")
+        raise ValueError(f"OpenSearch synthetic-run audit terminated early: {scrub_sensitive(json.dumps(context))}")
     shards = response.get("_shards")
     failed_shards = shards.get("failed") if isinstance(shards, dict) else None
     if type(failed_shards) is not int or failed_shards != 0:
@@ -237,7 +271,9 @@ def opensearch_run_counts_fine(es_host, index, run_id_field, job_id_field, size)
             },
         },
     )
-    aggregations = _validated_aggregations(response)
+    aggregations = _validated_aggregations(
+        response, lambda: os_count(es_host, index, {"term": {job_id_field: job_id}})
+    )
     runs = aggregations.get("runs")
     missing = aggregations.get("missing_run_id")
     if not isinstance(runs, dict) or not isinstance(missing, dict):
@@ -297,7 +333,9 @@ def opensearch_run_summary_coarse(es_host, index, run_id_field, job_id_field):
             },
         },
     )
-    aggregations = _validated_aggregations(response)
+    aggregations = _validated_aggregations(
+        response, lambda: os_count(es_host, index, {"term": {job_id_field: job_id}})
+    )
     missing = aggregations.get("missing_run_id", {})
     missing_count = missing.get("doc_count")
     if type(missing_count) is not int or missing_count < 0:
@@ -1003,6 +1041,7 @@ def do_ingest(args, es_host, index, db_kv):
                   f"in OpenSearch and Postgres - verified no-op.")
         return
 
+    require_matching_preset(db_kv)
     label = "Runs (probe)" if args.probe else "Runs to add"
     print_plan(n_runs, total_now, label=label)
 

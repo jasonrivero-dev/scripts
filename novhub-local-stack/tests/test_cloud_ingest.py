@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import psycopg2
 
+import cloud_common
+
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 os.environ.update({
@@ -180,6 +182,11 @@ class CloudIngestTemplateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.range_map = cloud_ingest.load_range_map()
+
+    def setUp(self):
+        patcher = patch.object(cloud_ingest, "require_matching_preset")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_build_varied_template_uses_ranges_and_preserves_structure(self):
         original = make_template()
@@ -362,6 +369,33 @@ class CloudIngestTemplateTests(unittest.TestCase):
         run_ingester.assert_called_once()
 
 
+class CloudIngestPresetPreconditionTests(unittest.TestCase):
+    MATCHING = dict(cloud_common.INGEST_PRESET_SETTINGS)
+
+    def run_check(self, rows):
+        connection = FakeConnection(rows)
+        with patch.object(cloud_ingest, "pg_connect", return_value=connection):
+            cloud_ingest.require_matching_preset({})
+        return connection
+
+    def test_matching_live_preset_passes_and_closes_the_connection(self):
+        connection = self.run_check([(self.MATCHING,)])
+        self.assertTrue(connection.closed)
+        self.assertIn("deleted_at IS NULL", connection.fake_cursor.query)
+
+    def test_no_preset_row_stops_before_writing(self):
+        with self.assertRaisesRegex(SystemExit, "no live weld_monitoring_presets row matching"):
+            self.run_check([])
+
+    def test_preset_with_other_settings_stops(self):
+        other = dict(self.MATCHING, gas_type="100% CO2")
+        with self.assertRaisesRegex(SystemExit, "cloud-preset-seed.sh"):
+            self.run_check([(other,)])
+
+    def test_any_matching_preset_among_several_passes(self):
+        self.run_check([({"gas_type": "x"},), (self.MATCHING,)])
+
+
 class CloudIngestAuditTests(unittest.TestCase):
     def mapping(self, run_id_type="long", job_id_mapping=None):
         if job_id_mapping is None:
@@ -401,6 +435,55 @@ class CloudIngestAuditTests(unittest.TestCase):
         inconsistent["second-index"] = self.mapping("keyword")["synthetic-index"]
         with self.assertRaisesRegex(ValueError, "mappings disagree"):
             cloud_ingest.resolve_audit_fields(inconsistent)
+
+    def audit_response(self, terminated_early, total):
+        return {
+            "timed_out": False,
+            "terminated_early": terminated_early,
+            "_shards": {"failed": 0},
+            "hits": {"total": total},
+            "aggregations": {"runs": {"buckets": [], "sum_other_doc_count": 0}, "missing_run_id": {"doc_count": 0}},
+        }
+
+    def test_terminated_early_is_accepted_when_the_plain_count_equals_the_total(self):
+        for value in (0, 51):
+            with self.subTest(value=value):
+                response = self.audit_response(True, {"value": value, "relation": "eq"})
+                self.assertIn("runs", cloud_ingest._validated_aggregations(response, lambda v=value: v))
+
+    def test_terminated_early_is_rejected_when_the_counts_differ_or_the_total_is_unknown(self):
+        cases = (({"value": 51, "relation": "eq"}, 60), ({"value": 0, "relation": "gte"}, 0), (None, 0), (0, 0))
+        for total, plain in cases:
+            with self.subTest(total=total, plain=plain):
+                with self.assertRaisesRegex(ValueError, "terminated early"):
+                    cloud_ingest._validated_aggregations(self.audit_response(True, total), lambda p=plain: p)
+
+    def test_terminated_early_without_a_plain_count_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "terminated early"):
+            cloud_ingest._validated_aggregations(self.audit_response(True, {"value": 0, "relation": "eq"}))
+
+    def test_not_terminated_early_is_unaffected(self):
+        response = self.audit_response(False, {"value": 3, "relation": "eq"})
+        self.assertIn("runs", cloud_ingest._validated_aggregations(response))
+
+    def test_backing_index_without_weld_session_is_skipped(self):
+        mapping = self.mapping()
+        mapping["empty-index"] = {"mappings": {"properties": {"run_id": {"type": "long"}}}}
+        self.assertEqual(
+            cloud_ingest.resolve_audit_fields(mapping),
+            ("run_id", "weld_session.job_id"),
+        )
+
+    def test_mapping_without_weld_session_anywhere_is_rejected(self):
+        mapping = {"only": {"mappings": {"properties": {"run_id": {"type": "long"}}}}}
+        with self.assertRaisesRegex(ValueError, "missing object field weld_session.job_id"):
+            cloud_ingest.resolve_audit_fields(mapping)
+
+    def test_skipped_index_still_needs_run_id(self):
+        mapping = self.mapping()
+        mapping["empty-index"] = {"mappings": {"properties": {}}}
+        with self.assertRaisesRegex(ValueError, "missing field run_id"):
+            cloud_ingest.resolve_audit_fields(mapping)
 
     def test_automatic_audit_uses_mapping_and_groups_both_stores(self):
         search_response = {

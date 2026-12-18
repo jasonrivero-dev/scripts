@@ -172,3 +172,19 @@ def get_caller_identity(region, profile):
         return reduce_arn(identity.get("Arn", "")), None
     except Exception as e:
         return None, f"{type(e).__name__}: {e}{sso_login_hint(e, profile)}"
+
+
+# The settings of dev's working ingest preset (robot 1555): what opensearch-ingester's FindBestPreset
+# must match for weld_presets_associations rows to be written. The match keys are the scored ones.
+INGEST_PRESET_PROCEDURE = "perf-ingest"
+INGEST_PRESET_SETTINGS = {
+    "wfs": {}, "ignore": {}, "amperage": {}, "travel_speed": {},
+    "voltage": {"warning_max": 30, "warning_min": 20, "critical_max": 40, "critical_min": 10},
+    "gas_type": "98% Ar / 2% CO2", "wire_size": "0.035", "wire_type": "Aluminum 4XXX",
+    "joint_type": "Lap - Right", "weld_position": "Horizontal", "material_thickness": "1/4",
+}
+INGEST_PRESET_MATCH_KEYS = ("gas_type", "wire_size", "wire_type", "joint_type", "weld_position", "material_thickness")
+
+
+def preset_matches_ingest(settings):
+    return all((settings or {}).get(k) == INGEST_PRESET_SETTINGS[k] for k in INGEST_PRESET_MATCH_KEYS)
