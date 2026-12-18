@@ -5,7 +5,7 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<USAGE
 Usage: cloud-bastion-check.sh --env dev|test
 
-HUB-106: a plain TCP reachability check FROM the cat-dev bastion to one
+HUB-106: a plain TCP reachability check FROM the env's bastion (cat-dev for dev, novai-test for test) to one
 environment's DB and OpenSearch hosts, using exec_ubuntu
 (bashrc/.functions) - never a bare ssh/nc command. Host is read from
 .state/secrets/novai-<env>/{DB,OPENSEARCH}.secrets at run time. Port: an
@@ -17,9 +17,6 @@ correct there - 5432). Host/port aren't printed by this script itself
 (exec_ubuntu's own "Running on ..." line does echo the command it sends,
 which includes the host - that's your own terminal showing your own
 data, not this script logging it).
-
-We only explored the bastion for dev; whether it also reaches test's
-hosts is unconfirmed - that is exactly what --env test checks here.
 
 A host value that still doesn't look like a plain hostname after
 stripping a scheme/path/port is a parse error - refuses with one line,
@@ -80,8 +77,8 @@ ES_PORT="$(url_port "$ES_HOST_RAW")"
 [[ "$DB_PORT" =~ ^[0-9]+$ ]] || { error "$DB_FILE: could not resolve a DB port (no :port in 'host', and 'port' key is missing or not a number)"; exit 1; }
 [[ "$ES_PORT" =~ ^[0-9]+$ ]] || { error "internal error: ES_PORT resolved to '$ES_PORT'"; exit 1; }
 
-BASTION_FUNCTIONS="$HOME/dev/scripts/bashrc/.functions"
-[ -f "$BASTION_FUNCTIONS" ] || { error "not found: $BASTION_FUNCTIONS"; exit 1; }
+BASTION_FUNCTIONS="${BASTION_FUNCTIONS:-$HOME/dev/scripts/bashrc/.functions}"
+resolve_bastion "$ENV_NAME" || exit 1
 # shellcheck disable=SC1090
 source "$BASTION_FUNCTIONS" >/dev/null
 
@@ -90,15 +87,15 @@ source "$BASTION_FUNCTIONS" >/dev/null
 # that case without meaningfully slowing down the common fast-fail case. Overridable.
 TIMEOUT_S="${CLOUD_BASTION_CHECK_TIMEOUT_S:-10}"
 
-log "checking '${ENV_NAME}' DB host:${DB_PORT} from the cat-dev bastion..."
-if exec_ubuntu cat-dev "timeout ${TIMEOUT_S} bash -c '</dev/tcp/${DB_HOST}/${DB_PORT}' && echo __TCP_OPEN__ || echo __TCP_CLOSED__" 2>&1 | tee /dev/stderr | grep -q __TCP_OPEN__; then
+log "checking '${ENV_NAME}' DB host:${DB_PORT} from the $BASTION_NAME bastion..."
+if exec_ubuntu "$BASTION_NAME" "timeout ${TIMEOUT_S} bash -c '</dev/tcp/${DB_HOST}/${DB_PORT}' && echo __TCP_OPEN__ || echo __TCP_CLOSED__" 2>&1 | tee /dev/stderr | grep -q __TCP_OPEN__; then
   log "'${ENV_NAME}' DB host:${DB_PORT} - reachable from the bastion"
 else
   log "'${ENV_NAME}' DB host:${DB_PORT} - NOT reachable from the bastion"
 fi
 
-log "checking '${ENV_NAME}' OpenSearch host:${ES_PORT} from the cat-dev bastion..."
-if exec_ubuntu cat-dev "timeout ${TIMEOUT_S} bash -c '</dev/tcp/${ES_HOST}/${ES_PORT}' && echo __TCP_OPEN__ || echo __TCP_CLOSED__" 2>&1 | tee /dev/stderr | grep -q __TCP_OPEN__; then
+log "checking '${ENV_NAME}' OpenSearch host:${ES_PORT} from the $BASTION_NAME bastion..."
+if exec_ubuntu "$BASTION_NAME" "timeout ${TIMEOUT_S} bash -c '</dev/tcp/${ES_HOST}/${ES_PORT}' && echo __TCP_OPEN__ || echo __TCP_CLOSED__" 2>&1 | tee /dev/stderr | grep -q __TCP_OPEN__; then
   log "'${ENV_NAME}' OpenSearch host:${ES_PORT} - reachable from the bastion"
 else
   log "'${ENV_NAME}' OpenSearch host:${ES_PORT} - NOT reachable from the bastion"

@@ -267,6 +267,28 @@ require_owner_and_0600() {
 # One format for the /etc/hosts marker, shared by cloud-hosts.sh (which adds/removes it) and
 # cloud-ingest.sh (which checks it's present before signing a request to the real hostname) -
 # never duplicate the string in two places.
+# Sets BASTION_NAME (an exec_ubuntu target), BASTION_HOST, BASTION_KEY, BASTION_USER and BASTION_INSTANCE_ID (test only).
+resolve_bastion() {
+  local env_name="$1" prefix functions_file="${BASTION_FUNCTIONS:-$HOME/dev/scripts/bashrc/.functions}"
+  case "$env_name" in
+    dev) BASTION_NAME="cat-dev"; prefix="CAT_DEV_BASTION" ;;
+    test) BASTION_NAME="novai-test"; prefix="NOVAI_TEST_BASTION" ;;
+    *) error "no bastion defined for env '$env_name'"; return 1 ;;
+  esac
+  [ -f "$functions_file" ] || { error "not found: $functions_file"; return 1; }
+  eval "$(grep -E "^${prefix}_(HOST|KEY|USER|INSTANCE_ID)=" "$functions_file")"
+  local host_var="${prefix}_HOST" key_var="${prefix}_KEY" user_var="${prefix}_USER"
+  BASTION_HOST="${!host_var:-}"
+  BASTION_KEY="${!key_var:-}"
+  BASTION_USER="${!user_var:-ec2-user}"
+  local id_var="${prefix}_INSTANCE_ID"
+  BASTION_INSTANCE_ID="${!id_var:-}"
+  if [ -z "$BASTION_HOST" ] || [ -z "$BASTION_KEY" ]; then
+    error "no bastion host/key for '$env_name': set ${host_var} and ${key_var} in $functions_file"
+    return 1
+  fi
+}
+
 cloud_hosts_marker() {
   echo "# cloud-tunnel-${1} (novhub-local-stack/cloud-hosts.sh - safe to remove by hand)"
 }

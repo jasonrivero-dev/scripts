@@ -13,6 +13,10 @@ EDGE_LICENSING_WEB_IP="44.255.206.14"
 EDGE_LICENSING_WEB_KEY="$HOME/.ssh/edge licensing web dashboard.pem"
 CAT_DEV_BASTION_HOST="ec2-34-210-9-1.us-west-2.compute.amazonaws.com"
 CAT_DEV_BASTION_KEY="$HOME/.ssh/cat-dev-bastion-key-pair.pem"
+NOVAI_TEST_BASTION_HOST="44.249.212.183"
+NOVAI_TEST_BASTION_KEY="$HOME/.ssh/bastion-ssh.pem"
+NOVAI_TEST_BASTION_USER="ec2-user"
+NOVAI_TEST_BASTION_INSTANCE_ID="i-0eb46e8ab29019e6b"
 
 # ==============================================================================
 # Remote Server Management (Ubuntu & Amazon Linux)
@@ -44,6 +48,11 @@ _resolve_server() {
             _SRV_KEY="$CAT_DEV_BASTION_KEY"
             _SRV_USER="ec2-user"
             ;;
+        novai-test)
+            _SRV_HOST="$NOVAI_TEST_BASTION_HOST"
+            _SRV_KEY="$NOVAI_TEST_BASTION_KEY"
+            _SRV_USER="$NOVAI_TEST_BASTION_USER"
+            ;;
         *)
             echo "❌ Error: Invalid or missing target." >&2
             echo "$usage_msg" >&2
@@ -62,7 +71,7 @@ _resolve_server() {
 # 1. Interactive SSH session
 connect_server() {
     local _SRV_HOST _SRV_USER _SRV_KEY
-    _resolve_server "$1" "Usage: connect_server <novplan|licensing|edge-licensing-web|cat-dev>" || return 1
+    _resolve_server "$1" "Usage: connect_server <novplan|licensing|edge-licensing-web|cat-dev|novai-test>" || return 1
 
     echo "🌐 Connecting to $1 Box ($_SRV_HOST) as $_SRV_USER..."
     ssh -i "$_SRV_KEY" "${_SRV_USER}@${_SRV_HOST}"
@@ -71,7 +80,7 @@ connect_server() {
 # 2. Copy files/folders to the remote server
 cp_server() {
     local _SRV_HOST _SRV_USER _SRV_KEY
-    local usage="Usage: cp_server <novplan|licensing|edge-licensing-web|cat-dev> <local_path_to_file_or_dir> [remote_destination_path]"
+    local usage="Usage: cp_server <novplan|licensing|edge-licensing-web|cat-dev|novai-test> <local_path_to_file_or_dir> [remote_destination_path]"
     _resolve_server "$1" "$usage" || return 1
 
     local source="$2"
@@ -90,7 +99,7 @@ cp_server() {
 # 3. Run a command on the remote server
 exec_server() {
     local _SRV_HOST _SRV_USER _SRV_KEY
-    local usage="Usage: exec_server <novplan|licensing|edge-licensing-web|cat-dev> <command>"
+    local usage="Usage: exec_server <novplan|licensing|edge-licensing-web|cat-dev|novai-test> <command>"
     _resolve_server "$1" "$usage" || return 1
 
     local target="$1"

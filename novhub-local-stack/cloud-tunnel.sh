@@ -10,7 +10,7 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
 Usage: cloud-tunnel.sh open|status|close --env dev|test
 
-HUB-106: two read-only SSH local-port-forward tunnels through the cat-dev
+HUB-106: two read-only SSH local-port-forward tunnels through the env's
 bastion to one environment's DB (real port 5432, an ordinary high local
 port) and OpenSearch (real port 443, forced to local port 443 too - see
 below). Hosts are read at run time from
@@ -55,13 +55,12 @@ already held by something else does not count, even briefly, so a dead
 forward never gets reported as open. If a forward exits before coming
 up, prints its log tail and exits non-zero.
 
-cat-dev's host/user/key come from ~/dev/scripts/bashrc/.functions (the
+The bastion is chosen by --env: cat-dev for dev, novai-test for test. Its host/user/key come from ~/dev/scripts/bashrc/.functions (the
 same place connect_ubuntu/cp_ubuntu/exec_ubuntu read them from) - this
 tool only adds port-forwarding, which those don't do.
 
-Note: this bastion is the one explored for dev. Whether it also reaches
-test's DB/OpenSearch hosts is unconfirmed - run cloud-bastion-check.sh
---env test first if you haven't already.
+Run cloud-bastion-check.sh --env <env> first to confirm the bastion reaches
+that env's DB/OpenSearch hosts.
 USAGE
   exit 0
 fi
@@ -145,18 +144,8 @@ if [ "$ES_ALREADY_OPEN" -eq 0 ] && listening_on_address "$ES_LOOPBACK" "$OPENSEA
   refuse_if_port_taken "$ES_LOOPBACK" "$OPENSEARCH_TUNNEL_PORT" "OpenSearch forward" "$SSH_CONFIG"
 fi
 
-BASTION_FUNCTIONS="$HOME/dev/scripts/bashrc/.functions"
-[ -f "$BASTION_FUNCTIONS" ] || { error "not found: $BASTION_FUNCTIONS"; exit 1; }
-# Only the two cat-dev constants, not the whole personal dotfile - see bashrc/.functions'
-# _resolve_server for the single source of truth this mirrors (its cat-dev case also sets
-# user=ec2-user, which isn't a standalone constant there, so it's repeated here).
-eval "$(grep -E '^(CAT_DEV_BASTION_HOST|CAT_DEV_BASTION_KEY)=' "$BASTION_FUNCTIONS")"
-BASTION_USER="ec2-user"
-if [ -z "${CAT_DEV_BASTION_HOST:-}" ] || [ -z "${CAT_DEV_BASTION_KEY:-}" ]; then
-  error "could not read CAT_DEV_BASTION_HOST/CAT_DEV_BASTION_KEY from $BASTION_FUNCTIONS"
-  exit 1
-fi
-require_0600 "$CAT_DEV_BASTION_KEY" "bastion key"
+resolve_bastion "$ENV_NAME" || exit 1
+require_0600 "$BASTION_KEY" "bastion key"
 
 SECRETS_DIR="$NOVHUB_ROOT/.state/secrets/novai-${ENV_NAME}"
 DB_FILE="$SECRETS_DIR/DB.secrets"
@@ -197,9 +186,9 @@ ES_PORT_REMOTE="$(url_port "$ES_HOST_RAW")"
 # the DB one run as you, the OpenSearch one run as root (via sudo) for its privileged port.
 cat > "$SSH_CONFIG" <<EOF
 Host $TUNNEL_DB
-  HostName $CAT_DEV_BASTION_HOST
+  HostName $BASTION_HOST
   User $BASTION_USER
-  IdentityFile $CAT_DEV_BASTION_KEY
+  IdentityFile $BASTION_KEY
   IdentitiesOnly yes
   ExitOnForwardFailure yes
   ServerAliveInterval 30
@@ -207,9 +196,9 @@ Host $TUNNEL_DB
   LocalForward 127.0.0.1:${DB_LOCAL_PORT} ${DB_HOST}:${DB_PORT_REMOTE}
 
 Host $TUNNEL_ES
-  HostName $CAT_DEV_BASTION_HOST
+  HostName $BASTION_HOST
   User $BASTION_USER
-  IdentityFile $CAT_DEV_BASTION_KEY
+  IdentityFile $BASTION_KEY
   IdentitiesOnly yes
   ExitOnForwardFailure yes
   ServerAliveInterval 30
@@ -231,7 +220,7 @@ if [ "$ES_ALREADY_OPEN" -eq 1 ]; then
   log "OpenSearch: already open (pid $(cat "$STATE_DIR/${TUNNEL_ES}.pid"))"
 else
   require_owner_and_0600 "$SSH_CONFIG" "SSH config"
-  require_owner_and_0600 "$CAT_DEV_BASTION_KEY" "bastion key"
+  require_owner_and_0600 "$BASTION_KEY" "bastion key"
   log "OpenSearch forward needs port ${OPENSEARCH_TUNNEL_PORT} - sudo password may be requested now"
   sudo -v || { error "sudo authentication failed - refusing to start the OpenSearch forward"; exit 1; }
   start_background "$TUNNEL_ES" sudo ssh -F "$SSH_CONFIG" -N "$TUNNEL_ES"
