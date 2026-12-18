@@ -14,7 +14,7 @@ All live cloud write and delete commands must be run manually by an operator in 
 * **No incremental top-up (`--runs <N>` is always absolute):** `--runs N` means *"the entire synthetic batch from base must equal `N` runs,"* never *"add `N` more."* To increase or decrease batch size, remove first (or trim with `--remove --count <M>`), then ingest from a clean state.
 * **Port `443` SigV4 pinning:** OpenSearch tunnels bind `:443` on the dev loopback IP so AWS SigV4 `Host` signatures match server-side.
 * **Scrubbed logs (`0600`):** Credentials/hosts are passed via subprocess environment (never CLI args), and scrubbed logs (`ARN`s, tokens, auth headers redacted) are written to `.state/cloud-ingest-logs/` (`0600`). Check that log file if an error occurs.
-* **Missing `weld_monitoring_presets` row stops safely:** If the target robot has no preset row in Postgres, the tool stops without guessing and prints the `INSERT` SQL for you to review.
+* **Missing `weld_monitoring_presets` row stops safely:** If the target robot has no preset row in Postgres, the tool stops before writing and names `./cloud-preset-seed.sh --env <env> --robot-id <id>`, which adds the row (report first, `--apply` to insert).
 
 ---
 
@@ -159,3 +159,34 @@ Append `--robot-id <ID>` to any `cloud-ingest.sh` or `perf-rank-robots.sh` comma
 ./cloud-hosts.sh remove --env dev && ./cloud-tunnel.sh close --env dev
 ps aux | grep '[c]loud-tunnel-dev'
 ```
+---
+
+## 6. The Test Environment (`--env test`)
+
+`cloud-ingest.sh --env test` runs the same tool against the test account (AWS profile `TEST_AWS_PROFILE` of `cloud-env.env`, set to `novai-test`, secrets in `.state/secrets/novai-test/`). Every rule of sections 0 to 5 applies. `TEST_INGEST_ROBOT_ID` is empty in `cloud-env.env`, so every command names the robot with `--robot-id`. Write and delete commands run in an interactive terminal, one at a time.
+
+| Step | Command | Expected | If it differs |
+|------|---------|----------|---------------|
+| 1 | `cd ~/dev/scripts/novhub-local-stack` | prompt in that directory | |
+| 2 | `aws sso login --profile novai-test` | `Successfully logged into Start URL` | stop; log in as the profile asks |
+| 3 | `aws sts get-caller-identity --profile novai-test --query Arn --output text` | an ARN starting `arn:aws:sts::978364618948:assumed-role/AWSReservedSSO_AdministratorAccess_` | any other account: stop |
+| 4 | Follow [TEST-BASTION-ACCESS-HOWTO.md](TEST-BASTION-ACCESS-HOWTO.md) section 3, steps 1 to 4 (step 5 of that guide is optional) | `~/.ssh/bastion-ssh.pem` exists with mode `-rw-------` and the key is authorized on the bastion | a failure: stop and send the output |
+| 5 | `./cloud-hosts.sh add --env test` | the `/etc/hosts` line is present | |
+| 6 | `./cloud-tunnel.sh open --env test` then `./cloud-tunnel.sh status --env test` | both forwards `open` | |
+| 7 | `./cloud-check.sh --env test` | `db.ok: true`, `opensearch_basic_auth.ok: true`, no 15-second timeout. On test, `opensearch_sigv4.ok` is `false` with only `health=403` in its error: the SigV4 identity is mapped to `opensearch-API-role`, which lacks `cluster:monitor/health`; the `_count` call passes | any other error, or a `count=` failure: send the output |
+| 8 | `./perf-rank-robots.sh --target test --robot-id 1555` | the robot's current run total; record it as `R` | |
+| 8a | `./restore-perfload.sh` | `created: ~/dev/opensearch-ingester/cmd/perfload/main.go` or `already exists`; the ingester checkout has no committed `cmd/perfload`, so a `git stash -u` removes it | `no stash ... holds` : the file is gone from every stash, stop and report |
+| 8b | `./cloud-preset-seed.sh --env test --robot-id 1555`, then `./cloud-preset-seed.sh --env test --robot-id 1555 --apply` | the first prints `would insert 1 preset ...`, the second `created: preset id N for robot 1555`; `already present` when it exists | `error: ... user_id is not nullable`: nothing was written, report it |
+| 9 | `./cloud-ingest.sh --env test --robot-id 1555 --probe --dry-run` | ends with `(--dry-run: nothing written, perfload not invoked)` | leftover synthetic state: reconcile before going on |
+| 10 | `./cloud-ingest.sh --env test --robot-id 1555 --probe --template ~/dev/opensearch-ingester/internal/parser/testdata/hermit_v2_3_sample.json` | `[RESULT] Verification passed.`; 1 run, 51 documents, 1 association row; rank `R + 1` | send the output |
+| 11 | `./cloud-ingest.sh --env test --robot-id 1555 --remove --confirm-delete` (type `1555` when asked) | 51 documents and 1 association row deleted; both stores clear | |
+| 12 | `./perf-rank-robots.sh --target test --robot-id 1555` | back to `R` | |
+| 13 | `./cloud-ingest.sh --env test --robot-id 1555 --runs 20000 --template ~/dev/opensearch-ingester/internal/parser/testdata/hermit_v2_3_sample.json` (about one hour) | 20,000 runs, 1,020,000 documents, 20,000 association rows; `[RESULT] Verification passed.` | send the output and the log in `.state/cloud-ingest-logs/` |
+| 14 | `./perf-rank-robots.sh --target test --robot-id 1555` | `R + 20000` (the rank display stops counting at `10000+` on a large robot) | |
+| 15 | `./cloud-hosts.sh remove --env test` then `./cloud-tunnel.sh close --env test` | tunnels closed | |
+
+To undo step 8b after the synthetic runs are removed: `./cloud-preset-seed.sh --env test --robot-id 1555 --remove --apply` (without `--apply` it only reports).
+
+The batch size of 20,000 runs matches the dev ingest recorded in `.state/cloud-ingest-logs/cloud-ingest-dev-20261125T000547Z.log`: `processed 20000 runs (1 robots x 20000 runs, 50 points/run)`.
+
+To remove the batch again: `./cloud-ingest.sh --env test --robot-id 1555 --remove --confirm-delete`.
