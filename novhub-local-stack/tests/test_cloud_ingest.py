@@ -526,6 +526,7 @@ class CloudIngestAuditTests(unittest.TestCase):
             search_body["aggs"]["runs"]["terms"]["field"],
             "run_id",
         )
+        self.assertIs(search_body["track_total_hits"], True)
         self.assertEqual(connection.fake_cursor.params, (1555, cloud_ingest.RUN_ID_BASE))
         self.assertTrue(connection.closed)
 
@@ -590,6 +591,7 @@ class CloudIngestAuditTests(unittest.TestCase):
             agg = search_body["aggs"][key][kind]
             self.assertIn("script", agg)
             self.assertNotIn("field", agg)
+        self.assertIs(search_body["track_total_hits"], True)
         self.assertEqual(summary, {
             "cardinality": 3,
             "min": cloud_ingest.RUN_ID_BASE + 1,

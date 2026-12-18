@@ -258,6 +258,7 @@ def opensearch_run_counts_fine(es_host, index, run_id_field, job_id_field, size)
         f"/{index}/_search",
         {
             "size": 0,
+            "track_total_hits": True,
             "query": {"term": {job_id_field: job_id}},
             "aggs": {
                 "runs": {
@@ -314,6 +315,7 @@ def opensearch_run_summary_coarse(es_host, index, run_id_field, job_id_field):
         f"/{index}/_search",
         {
             "size": 0,
+            "track_total_hits": True,
             "query": {"term": {job_id_field: job_id}},
             "aggs": {
                 "run_id_cardinality": {
@@ -859,7 +861,7 @@ def delete_opensearch_synthetic_docs(es_host, index, job_id_field, job_id, run_i
         AWS_REGION,
         AWS_PROFILE,
         data=json.dumps(query).encode(),
-        timeout=120,
+        timeout=1800,
     )
     if err:
         raise ValueError(f"OpenSearch delete failed: {scrub_sensitive(err)}")
