@@ -18,8 +18,9 @@ novhub-local-stack/cloud-tunnel-ports.env
 novhub-local-stack/cloud-env.env
 .ai-template/*.local
 bashrc/.keys
-catalog-server/commit-api-scripts.sh
+catalog-server/local/
 catalog-server/commit-api.sh
 catalog-server/reword-commits.sh
 catalog-server/commit-*.sh
 catalog-server/.robot-mock/
+novhub-local-stack/commit-perf2.sh
