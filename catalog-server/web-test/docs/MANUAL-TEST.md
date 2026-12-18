@@ -2,6 +2,16 @@
 
 Layer 3 and layer 5 of `/validate`. Procedure details: `catalog-server/web-test/docs/WEB-TEST.md`, sections 2, 3 and 5. Every row is run in order. Fill the Result column with `pass`, or `fail` and what you saw.
 
+## What the prototype is and what "confirmed" means
+
+**What it is:** a browser page, served by a small local server, that shows real answers of the catalog read API on screen: the bundle versions, exact bundle and version lookups, and robots with their installed bundles, components and other packages. It is read-only, adds mock SBOM and release-note content marked MOCK, has a Diagnostics panel with timing and statistics, and saves your notes to `projects/web-test-server/API-GAPS.md`. It is a test tool, not a product.
+
+**Where it runs:** on this machine, in three terminals and one browser. The page is `http://127.0.0.1:8490/`; it talks to the read API at `http://127.0.0.1:8480`, which reads the database `catalog`. The database must be set up and filled ([DATABASE.md](../../docs/DATABASE.md), sections 2 and 3).
+
+**What you look at:** the three tabs (Bundle list, Bundle batch, Robots), the green banner naming the endpoint, the MOCK panel, the Diagnostics panel, the error messages in part E, and the notes file in part F.
+
+**What "confirmed" means:** every row of parts A to G shows `pass` in the Result column, and the list of what the API lacked (row F4) exists. Say "confirmed" to your session. It then runs `/validate` layer 4 (code review of the prototype) and records layer 5 from this table. A row that shows `fail` is sent with what you saw; nothing is confirmed until it is fixed and the row passes.
+
 Run all commands from `~/dev/scripts/catalog-server`. Local endpoint only; the cloud endpoint does not exist yet.
 
 Sample values: bundle pair `novarc-bundle-3rd:1.1.0` (seen on Bundle list), robot `novarc-data-us-west-2-novai-test:NovAI-1113` (the bucket is the full bucket name; the page sends it as typed, so a `[robot_data.<key>]` key such as `novai-test` is not resolved).
