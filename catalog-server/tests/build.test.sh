@@ -11,7 +11,7 @@ hasnt() { ! grep -qF -- "$1" "$2"; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP:?}"' EXIT
-BIN="$TMP/bin"; FAKE="$TMP/fake"; export BIN FAKE HOME="$TMP/home" TMP
+BIN="$TMP/bin"; FAKE="$TMP/fake"; export BIN FAKE HOME="$TMP/home" TMP SRVB="$TMP/opt/novarc/catalog/catalog-server"
 R="$TMP/repo"; C="$TMP/crepo"; ETC="$TMP/etc/novarc/catalog"; NH="$TMP/var/opt/novarc"; OWNERCFG="$TMP/owner-aws-config"
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
 export TMPDIR="$TMP/mk"
@@ -26,8 +26,9 @@ for s in install-prerequisites setup-database; do
 done
 sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RUN_CONFIG=.*|RUN_CONFIG=$ETC/catalog-sync.toml|; s|^RUN_PATH=.*|RUN_PATH=$BIN|; s|^NOVARC_HOME=.*|NOVARC_HOME=$NH|; s|^OWNER_AWS_CONFIG=.*|OWNER_AWS_CONFIG=$OWNERCFG|" "$R/catalog-server/build.conf"
 sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$C|; s|^SYSTEM_LOG_DIR=.*|SYSTEM_LOG_DIR=$TMP/syslog|; s|^DROPIN_DIR=.*|DROPIN_DIR=$TMP/run/timer.d|" "$R/catalog-server/build.conf"
+sed -i "s|^SERVER_RUN_BINARY=.*|SERVER_RUN_BINARY=$TMP/opt/novarc/catalog/catalog-server|" "$R/catalog-server/build.conf"
 B="$R/catalog-server/build.sh"
-for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp; do
+for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp find; do
   ln -s "$(command -v "$t")" "$BIN/$t"
 done
 fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
@@ -49,7 +50,7 @@ case "$1" in
                     echo "test result: ok. 7 passed; 0 failed; 0 ignored" ;;
         esac ;;
   audit) echo "AUDIT_ARGS $*" >>"$FAKE/audit.args"; [ -f "$FAKE/fail_audit" ] && { echo "ID:       RUSTSEC-2099-0001"; echo "Crate:    badcrate"; echo "error: 1 vulnerability found!"; exit 1; }; exit 0 ;;
-  deb) mkdir -p target/debian; touch target/debian/novarc-catalog-sync_0.1.0_amd64.deb ;;
+  deb) mkdir -p target/debian; case "$3" in catalog-server) touch target/debian/novarc-catalog-server_0.1.0_amd64.deb ;; *) touch target/debian/novarc-catalog-sync_0.1.0_amd64.deb ;; esac ;;
 esac
 exit 0
 X
@@ -113,18 +114,36 @@ esac
 X
 fake dpkg-deb <<'X'
 #!/bin/bash
-cat "$FAKE/debver" 2>/dev/null || echo 0.1.0
+mk_x() { mkdir -p "$1/opt/novarc/catalog" "$1/lib/systemd/system"; echo "ELF password" >"$1/opt/novarc/catalog/catalog-server"
+  echo "bind = 127.0.0.1" >"$1/opt/novarc/catalog/catalog-server.toml"; echo "[Service]" >"$1/lib/systemd/system/novarc-catalog-server.service"; }
+mk_c() { printf '#!/bin/sh\necho "created: x"\n' >"$1/postinst"; printf '#!/bin/sh\necho "already: x"\n' >"$1/postrm"; echo "Package: x" >"$1/control"; }
+case "$1" in
+  -f) cat "$FAKE/debver" 2>/dev/null || echo 0.1.0 ;;
+  -c) if [ -f "$FAKE/deb.list" ]; then cat "$FAKE/deb.list"; else
+        echo "drwxr-xr-x root/root 0 2026-12-17 10:00 ./"
+        echo "-rwxr-xr-x root/root 1234 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server"
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml"
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service"; fi ;;
+  -x) if [ -d "$FAKE/xtree" ]; then cp -r "$FAKE/xtree/." "$3"; else mk_x "$3"; fi ;;
+  -e) if [ -d "$FAKE/ctl" ]; then cp -r "$FAKE/ctl/." "$3"; else mk_c "$3"; fi ;;
+  *) exit 1 ;;
+esac
 X
 fake dpkg-query <<'X'
 #!/bin/bash
-[ -f "$FAKE/pkgver" ] && printf '%s' "$(cat "$FAKE/pkgver")"
+case "${@: -1}" in novarc-catalog-server) f="$FAKE/pkgver.server" ;; *) f="$FAKE/pkgver" ;; esac
+[ -f "$f" ] && printf '%s' "$(cat "$f")"
 exit 0
 X
 fake apt-get <<'X'
 #!/bin/bash
 echo "apt-get $*" >>"$FAKE/calls.log"
-cp "$FAKE/debver" "$FAKE/pkgver" 2>/dev/null || echo 0.1.0 >"$FAKE/pkgver"
-mkdir -p "$(dirname "$RB")"; [ -f "$FAKE/installed_bin" ] && cp "$FAKE/installed_bin" "$RB"
+case "$(basename "${@: -1}")" in
+  novarc-catalog-server_*) cp "$FAKE/debver" "$FAKE/pkgver.server" 2>/dev/null || echo 0.1.0 >"$FAKE/pkgver.server"
+    mkdir -p "$(dirname "$SRVB")"; [ -f "$FAKE/installed_srv" ] && cp "$FAKE/installed_srv" "$SRVB" ;;
+  *) cp "$FAKE/debver" "$FAKE/pkgver" 2>/dev/null || echo 0.1.0 >"$FAKE/pkgver"
+    mkdir -p "$(dirname "$RB")"; [ -f "$FAKE/installed_bin" ] && cp "$FAKE/installed_bin" "$RB" ;;
+esac
 X
 fake journalctl <<'X'
 #!/bin/bash
@@ -372,18 +391,54 @@ run migrate; check "migrate again: already applied" has "migrations: already app
 world; run access; check "access alone: checks, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'group novarc: already exists' '$TMP/out' && ! grep -q sqlx '$CALLS'"
 world; run aws; check "aws alone: creates .aws and logs in, no migration or database call" bash -c "[ '$RC' -eq 0 ] && test -d '$NH/.aws' && grep -q 'logged in as novarc' '$TMP/out' && ! grep -q 'sqlx\|setup-database' '$CALLS'"
 RB="$TMP/opt/novarc/catalog/catalog-sync"; export RB
-mkdeb() { mkdir -p "$C/target/debian" "$C/target/release"; echo deb >"$C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb"; echo built-binary >"$C/$SYNC_REL"; echo 0.1.0 >"$FAKE/debver"; cp "$C/$SYNC_REL" "$FAKE/installed_bin"; }
+mkdeb() { mkdir -p "$C/target/debian" "$C/target/release"; echo deb >"$C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb"; echo deb >"$C/target/debian/novarc-catalog-server_0.1.0_amd64.deb"; echo built-binary >"$C/$SYNC_REL"; echo server-binary >"$C/$SRV_REL"; echo 0.1.0 >"$FAKE/debver"; cp "$C/$SYNC_REL" "$FAKE/installed_bin"; cp "$C/$SRV_REL" "$FAKE/installed_srv"; }
 SYNC_REL=target/release/catalog-sync
+SRV_REL=target/release/catalog-server
+SRVB="$TMP/opt/novarc/catalog/catalog-server"
 world; run install
 check "install without a package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'build --deb' '$TMP/out' && ! grep -q apt-get '$CALLS'"
 world; mkdeb; run install
 check "install: apt-get install of the built package through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo apt-get install -y $C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb' '$CALLS' && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out'"
 run install
-check "install again: already installed, no apt-get" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: already installed' '$TMP/out' && [ \$(grep -c '^apt-get install' '$CALLS') -eq 1 ]"
+check "install again: both packages already installed, no new apt-get" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c 'package: already installed' '$TMP/out') -eq 2 ] && [ \$(grep -c '^apt-get install' '$CALLS') -eq 2 ]"
 echo changed-binary >"$C/$SYNC_REL"; run install
 check "same version, different binary: reinstalled with --reinstall" bash -c "grep -q 'apt-get install -y --reinstall' '$CALLS'"
 world; mkdeb; echo 0.0.9 >"$FAKE/pkgver"; run install
 check "older version installed: upgraded without --reinstall" bash -c "grep -q 'apt-get install -y $C' '$CALLS' && ! grep -q -- '--reinstall' '$CALLS'"
+
+# two packages: install and the content check of the server package
+world; mkdeb; run install
+check "install: both packages installed through apt-get" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out' && grep -q 'package: installed novarc-catalog-server 0.1.0' '$TMP/out' && grep -q 'apt-get install -y $C/target/debian/novarc-catalog-server_0.1.0_amd64.deb' '$CALLS'"
+echo changed-server >"$C/$SRV_REL"; run install
+check "install: a changed server binary reinstalls only the server package" bash -c "grep -q 'apt-get install -y --reinstall $C/target/debian/novarc-catalog-server' '$CALLS' && grep -q 'package: already installed (novarc-catalog-sync' '$TMP/out'"
+world; mkdeb; rm -f "$C/target/debian/novarc-catalog-server_0.1.0_amd64.deb"; run install
+check "install without the server package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'no novarc-catalog-server package' '$TMP/out' && grep -q 'build --deb' '$TMP/out'"
+
+world; run build --deb
+check "build --deb: cargo deb for both packages" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q 'cargo deb -p catalog-server' '$CALLS'"
+check "build --deb: prints both package paths" bash -c "grep -q 'package: .*novarc-catalog-sync_0.1.0_amd64.deb' '$TMP/out' && grep -q 'package: .*novarc-catalog-server_0.1.0_amd64.deb' '$TMP/out'"
+check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (3 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
+
+world; echo "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" >"$FAKE/deb.list"; run build --deb
+check "content check: a missing file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ from SERVER_DEB_FILE' '$TMP/out'"
+world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./etc/extra" >"$FAKE/deb.list"; run build --deb
+check "content check: an extra file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
+world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" >"$FAKE/deb.list"; run build --deb
+check "content check: a wrong mode fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
+world; printf '%s\n' "-rwsr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" >"$FAKE/deb.list"; run build --deb
+check "content check: a setuid binary fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
+
+world; mkdir -p "$FAKE/ctl"; printf '#!/bin/sh\necho ok\n' >"$FAKE/ctl/postinst"; run build --deb
+check "content check: a missing maintainer script fails" bash -c "[ '$RC' -eq 1 ] && grep -q 'no maintainer script postrm' '$TMP/out'"
+world; mkdir -p "$FAKE/ctl"; printf '#!/bin/sh\nif then\n' >"$FAKE/ctl/postinst"; printf '#!/bin/sh\necho ok\n' >"$FAKE/ctl/postrm"; run build --deb
+check "content check: sh -n failure on a maintainer script fails" bash -c "[ '$RC' -eq 1 ] && grep -q 'sh -n fails on postinst' '$TMP/out'"
+
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system" "$FAKE/xtree/etc/novarc/catalog"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; echo k >"$FAKE/xtree/etc/novarc/catalog/jwt.pem"; run build --deb
+check "content check: a key file name fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'jwt.pem matches the denied pattern' '$TMP/out'"
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo 'url = "postgres://x"' >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; run build --deb
+check "content check: a database URL in a shipped file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q \"catalog-server.toml holds the denied text 'postgres://'\" '$TMP/out'"
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system"; echo "binary has password and PRIVATE KEY" >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; run build --deb
+check "content check: denied text inside the binary alone does not fail" bash -c "[ '$RC' -eq 0 ]"
 
 # novarc AWS credentials: only .aws is created in the home, nothing else is touched
 AWSD="$NH/.aws"

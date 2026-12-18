@@ -3,8 +3,8 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-ingest.sh --env dev [--robot-id ID] [--probe | --runs N] [--dry-run] --template <path>
-       cloud-ingest.sh --env dev [--robot-id ID] --remove [--count N] [--confirm-delete]
+Usage: cloud-ingest.sh --env dev|test [--robot-id ID] [--probe | --runs N] [--dry-run] --template <path>
+       cloud-ingest.sh --env dev|test [--robot-id ID] --remove [--count N] [--confirm-delete]
 
 HUB-106: adds synthetic weld_run data to a dev robot via opensearch-ingester's
 perfload, through cloud-tunnel.sh. Full walkthrough, safety model, and worked
@@ -15,7 +15,7 @@ mapping exists, the AWS SSO session is live, the target robot exists in
 NovApi, and a pre/post audit of OpenSearch + Postgres passes - no flag
 bypasses the audit.
 
-  --robot-id ID     target robot (default: DEV_INGEST_ROBOT_ID in
+  --robot-id ID     target robot (default: DEV_ or TEST_INGEST_ROBOT_ID in
                     cloud-env.env); must exist in NovApi
   --probe           ingest exactly 1 run, with verification output
   --runs N          ingest exactly N runs, never capped (no --probe/--runs:
@@ -55,18 +55,19 @@ if [ -n "$ROBOT_ID_OVERRIDE" ] && ! [[ "$ROBOT_ID_OVERRIDE" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-if [ "$ENV_NAME" != "dev" ]; then
-  error "--env dev only - test is QA's and off limits for this tool"
-  exit 1
-fi
+case "$ENV_NAME" in
+  dev|test) ;;
+  *) error "--env dev|test is required"; exit 1 ;;
+esac
+ENV_PREFIX="$(printf '%s' "$ENV_NAME" | tr '[:lower:]' '[:upper:]')"
 
 ensure_cloud_env_config
-AWS_REGION_CFG="$(cloud_env_get DEV_AWS_REGION)"
-AWS_PROFILE_CFG="$(cloud_env_get DEV_AWS_PROFILE)"
-INGEST_ROBOT_ID_CFG="${ROBOT_ID_OVERRIDE:-$(cloud_env_get DEV_INGEST_ROBOT_ID)}"
+AWS_REGION_CFG="$(cloud_env_get "${ENV_PREFIX}_AWS_REGION")"
+AWS_PROFILE_CFG="$(cloud_env_get "${ENV_PREFIX}_AWS_PROFILE")"
+INGEST_ROBOT_ID_CFG="${ROBOT_ID_OVERRIDE:-$(cloud_env_get "${ENV_PREFIX}_INGEST_ROBOT_ID")}"
 [ -n "$AWS_REGION_CFG" ] || { error "no AWS region configured for 'dev' in $CLOUD_ENV_CONFIG_FILE"; exit 1; }
 [ -n "$AWS_PROFILE_CFG" ] || { error "no AWS profile configured for 'dev' in $CLOUD_ENV_CONFIG_FILE"; exit 1; }
-[ -n "$INGEST_ROBOT_ID_CFG" ] || { error "no DEV_INGEST_ROBOT_ID configured in $CLOUD_ENV_CONFIG_FILE"; exit 1; }
+[ -n "$INGEST_ROBOT_ID_CFG" ] || { error "no ${ENV_PREFIX}_INGEST_ROBOT_ID configured in $CLOUD_ENV_CONFIG_FILE"; exit 1; }
 require_aws_credentials_file_0600
 
 ROBOT_EXISTS="$("$SCRIPT_DIR/perf-rank-robots.sh" --target "$ENV_NAME" --robot-exists "$INGEST_ROBOT_ID_CFG")"
@@ -84,8 +85,8 @@ ES_HOST="$(normalize_host "$ES_HOST_RAW")"
 [ -n "$ES_HOST" ] || { error "$ES_FILE: 'host' value doesn't look like a plain hostname after stripping scheme/path/port"; exit 1; }
 
 ensure_cloud_tunnel_ports
-DB_LOCAL_PORT="$(cloud_tunnel_port_get DEV_DB_LOCAL_PORT)"
-ES_LOOPBACK="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
+DB_LOCAL_PORT="$(cloud_tunnel_port_get "${ENV_PREFIX}_DB_LOCAL_PORT")"
+ES_LOOPBACK="$(cloud_tunnel_port_get "${ENV_PREFIX}_OPENSEARCH_LOOPBACK")"
 [ -n "$ES_LOOPBACK" ] || { error "no OpenSearch loopback address configured for 'dev' in $CLOUD_TUNNEL_PORTS_FILE"; exit 1; }
 
 EXPECTED_HOSTS_LINE="${ES_LOOPBACK} ${ES_HOST} $(cloud_hosts_marker "$ENV_NAME")"

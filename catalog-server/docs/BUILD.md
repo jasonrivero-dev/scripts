@@ -166,8 +166,8 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 | # | Command | Expected | Proves |
 |---|---------|----------|--------|
 | 1 | `./build.sh test` | Every row `PASS`; the integration row includes `postgres_robot_formats` and `postgres_robot_views`, the seeded-data proof of the bundle mapping, the `installed` flags and the other-software section | C20, mapping tests |
-| 2 | `./build.sh build --deb` | Package path printed; `binary: built` or `already up to date` | the installed binary is the current code |
-| 3 | `./build.sh install` | `package: installed novarc-catalog-sync <version> (created)`, or `already installed` when the package and the binary match the built ones | the robot pass exists in the installed binary |
+| 2 | `./build.sh build --deb` | Both package paths printed; `binary: built` or `already up to date`; the `package content:` lines of the server package | the installed binary is the current code |
+| 3 | `./build.sh install` | per package `package: installed <package> <version> (created)`, or `already installed` when the package and the binary match the built ones | the robot pass exists in the installed binary |
 | 4 | `./build.sh migrate` | `migrations: applied (created)`; again: `already applied` | schema, views, trigger |
 | 5 | `./build.sh aws` | `robot_data: 5 table(s) added ... (created; backup ...)` (or `already has the robot_data tables`), then `sync config: N aws_profile line(s) added` (or `already has`), then each robot profile `logged in as novarc` (confirm the device codes). The `config` step inside `aws` adds the five `[robot_data.<key>]` tables when the installed file lacks them (an installed file from before the robot pass does) | C22 |
 | 6 | `./build.sh run` | One `robot data '<key>': ...` line per bucket, `F` 0, `S` = robots with a report minus `K`; `run: finished (exit 0)`. **No `robot data` line at all:** the installed config has no `[robot_data.<key>]` table (the sync then skips the robot pass silently) or the installed binary is old. Run `./build.sh config` (expect `robot_data: ... table(s) added`, or `already has the robot_data tables`), `./build.sh install` (expect `already installed` only when the binary matches the built one), then `./build.sh status` and run again | C1, C2, C6, C7, C7a, C21 |
@@ -203,9 +203,9 @@ Run the steps in order. If a result differs, send that step's output to the `cat
 | | `deny KEY [--profile P]` | Denied-bucket test: put profile `P` (default `ROBOT_DENY_PROFILE`) on `[robot_data.KEY]` of the installed config. |
 | | `allow` | Put the `[robot_data.<key>]` profiles of the repository config back. |
 | **Build & Quality** | `format` | Format workspace code with `cargo fmt`. |
-| | `build [--deb]` | Build release workspace binary (and `.deb` package with `--deb`). |
+| | `build [--deb]` | Build release workspace binary (and both `.deb` packages with `--deb`, then the content check of the server package). |
 | | `test [--stage S]...` | Run `fmt`, `lint`, `unit`, `integration` (including robot tests) and `audit` stages. |
-| | `install` | Install or reinstall the newest `.deb` from `target/debian`. |
+| | `install` | Install or reinstall the newest `.deb` of each package from `target/debian`. |
 | **Run & Service** | `status` | Show binary, database/migrations, systemd service, timer and AWS login state. |
 | | `run [--force] [--source KEY]` | Run installed binary directly as `novarc` without systemd (includes robot data pass unless `--source` is set). |
 | | `trigger` | Run `novarc-catalog-sync.service` once through systemd and print its journal output. |
@@ -289,7 +289,15 @@ A profile that is already logged in prints `already logged in as novarc` and no 
 `./build.sh format` runs `cargo fmt` over the workspace. Prints `format: already formatted` when nothing changes, `format: formatted` when it rewrote files. Takes no options.
 
 #### `build`
-`./build.sh build [--deb]` runs `cargo build --workspace --release`. Prints `binary: built` or `binary: already up to date`. With `--deb` it then runs `cargo deb` and prints the path of the package. Any other option exits `2`.
+`./build.sh build [--deb]` runs `cargo build --workspace --release`. Prints `binary: built` or `binary: already up to date`. With `--deb` it then runs `cargo deb` for the sync package and for the server package, prints both package paths, and checks the content of the server package (see below). Any other option exits `2`.
+
+**Content check of the server package** (after `--deb`; any failed line exits `1`):
+
+| Check | Output on success |
+|-------|-------------------|
+| `dpkg-deb -c` lists exactly the files and modes of the `SERVER_DEB_FILE` rows, and nothing else | `package content: files and modes match (3 files)` |
+| Each script of `SERVER_DEB_SCRIPTS` is in the package and `sh -n` passes on it | `package content: postinst present, sh -n passes`, then the same for `postrm` |
+| No file is named like a `SERVER_DENY_NAME` pattern and no file except the binary holds a `SERVER_DENY_TEXT` string | `package content: no denied file name or text` |
 
 #### `test`
 `./build.sh test [--stage S]...` runs the stages in this order and prints one PASS/FAIL table (`RESULT STAGE PASSED FAILED IGNORED NOTE`). Exits `1` when any row failed; the other stages still run. Without `--stage` all stages run. `--stage` can be given several times.
@@ -311,11 +319,11 @@ A profile that is already logged in prints `already logged in as novarc` and no 
 - **Accepted advisories (`audit-accepted.txt`):** Listed in `audit-accepted.txt` in the `catalog-server` repository, one per line: `RUSTSEC-YYYY-NNNN | reason | review-by YYYY-MM-DD`; blank lines and lines starting with `#` are ignored. A missing file means none are accepted. Each accepted advisory is printed in the audit output and counted in the table note. A malformed entry, or one whose review date has passed, fails the stage and `cargo audit` is not run. There is no other way to suppress an advisory. `cargo audit` fetches the RustSec database, so it needs network access.
 
 #### `install`
-`./build.sh install` installs the newest `.deb` in `target/debian` with `sudo apt-get install`:
+`./build.sh install` installs the newest `.deb` of each package (`PACKAGE_NAME` and `SERVER_PACKAGE_NAME`) in `target/debian` with `sudo apt-get install`, one package after the other:
 
-- `package: already installed` when the package version and the binary both match the built ones.
-- Same version but a different binary: reinstalled (`--reinstall`).
-- No `.deb`: exit `1` with the hint to run `build --deb`.
+- `package: already installed (<package> <version>)` per package when its version and its binary both match the built ones.
+- Same version but a different binary: that package is reinstalled (`--reinstall`).
+- No `.deb` of a package: exit `1` with `no <package> package` and the hint to run `build --deb`.
 
 ---
 
@@ -418,6 +426,9 @@ The views, the matching rules, the history tables and the log line per bucket ar
 | | `AUDIT_ACCEPTED`, `AUDIT_DENY` | Accepted-advisory file (`audit-accepted.txt`) and the `cargo audit --deny` class (`warnings`). |
 | **Packaging & Systemd** | `SERVICE_USER` | OS account of the packaged service (`novarc`). |
 | | `DEB_PACKAGE`, `PACKAGE_NAME`, `DEB_DIR` | Cargo package, installed Debian package (`novarc-catalog-sync`) and the directory of the built `.deb`. |
+| | `SERVER_DEB_PACKAGE`, `SERVER_PACKAGE_NAME`, `SERVER_BINARY`, `SERVER_RUN_BINARY` | The same for the server package (`novarc-catalog-server`), its built binary and its installed binary. |
+| | `SERVER_DEB_FILE`, `SERVER_DEB_SCRIPTS` | One `mode\|path` row per file the server package holds, and the maintainer scripts it must hold. |
+| | `SERVER_DENY_NAME`, `SERVER_DENY_TEXT` | File-name globs and text strings that must not appear in the server package. |
 | | `UNIT`, `TIMER` | `novarc-catalog-sync.service` and `novarc-catalog-sync.timer`. |
 | | `DROPIN_DIR`, `DROPIN_FILE`, `INTERVALS` | Development interval drop-in and the allowed values (`30s`, `1min`). |
 | **AWS & Service Home** | `NOVARC_HOME`, `NOVARC_AWS_DIR`, `AWS_DIR_MODE`, `AWS_FILE_MODE`, `SSO_SESSION`, `OWNER_AWS_CONFIG` | The service user's AWS directory (`/var/opt/novarc/.aws`, directory `770`, files `660`), the SSO session name and the owner's AWS config the profiles are copied from. |
