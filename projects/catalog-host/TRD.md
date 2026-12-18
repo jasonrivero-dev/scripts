@@ -49,7 +49,7 @@ Decided in HOST-16 (recorded as Clarifications #1 to #5):
 | Settings | `catalog-host.conf`, same `KEY=value` and `ROW=a\|b\|c` style as `build.conf` and `prerequisites.conf`; no value inline in the script | CLAUDE.md global rule on magic values; PRD goal 3 |
 | Package source | newest `*.deb` in `$CATALOG_REPO/$DEB_DIR`, read from `build.conf` | Same rule as `./build.sh install` (`build.sh:429`) |
 | Package install | `dpkg -i` of the uploaded file on the host | RFC-049 Decision G |
-| Profile names | `ota3-dev`, `ota3-prod`, `swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod` | They are the `aws_profile` values of `config/catalog-sync.toml` (lines 41 to 97), so the shipped config works unchanged |
+| Profile names | `ota3-dev`, `ota3-prod`, `swr-test`, `novai-test`, `novai-prod`, `cat-prod` | They are the `aws_profile` values of `config/catalog-sync.toml`, so the shipped config works unchanged |
 | Profile body | `role_arn` from the conf row, `credential_source = Ec2InstanceMetadata`, `region` from the conf | HOST-5; RFC-049 Decision D |
 | Profile file | `/var/opt/novarc/.aws/config` on the host (`HOME` of the unit, `package/novarc-catalog-sync.service` line 10), owned by `novarc`, mode 0600, directory 0700 | The sync runs as `novarc` with that `HOME` |
 | Database on the host | `setup-database.sh`, `database.conf`, `protected-lib.sh`, `scram-verifier.py` and `lib/dev-log-lib` copied to a temp directory on the host and run there | HOST-11; reuses the idempotent script, so the password never leaves the host |
@@ -70,14 +70,12 @@ HOST=prod|||ec2-user|us-west-2
 PROFILE=dev|ota3-dev|
 PROFILE=dev|ota3-prod|
 PROFILE=dev|swr-test|
-PROFILE=dev|swr-staging|
 PROFILE=dev|novai-test|
 PROFILE=dev|novai-prod|
 PROFILE=dev|cat-prod|
 PROFILE=prod|ota3-dev|
 PROFILE=prod|ota3-prod|
 PROFILE=prod|swr-test|
-PROFILE=prod|swr-staging|
 PROFILE=prod|novai-test|
 PROFILE=prod|novai-prod|
 PROFILE=prod|cat-prod|
@@ -148,7 +146,7 @@ Failures and the empty-value message: one `[error]` line naming the conf entry, 
 ### Step 6: Owner live test
 
 - **Files:** none
-- **What:** the owner runs `CATALOG-HOST.md` on a real host after it and the seven role ARNs exist. Until then only Steps 1 to 5 are done and the PRD criteria hold against the fake host.
+- **What:** the owner runs `CATALOG-HOST.md` on a real host after it and the six role ARNs exist. Until then only Steps 1 to 5 are done and the PRD criteria hold against the fake host.
 - **Verify:** the PRD acceptance criteria on a real host, including the `robot data '<key>'` line format of `status` (A5); output pasted into the tracker item for the host.
 
 ## Test Plan
@@ -190,7 +188,7 @@ Failures and the empty-value message: one `[error]` line naming the conf entry, 
 ## Rollout
 
 - [ ] Steps 1 to 5 reviewed and the fake-host tests pass: `bash tests/catalog-host.test.sh`
-- [ ] Owner supplies host alias, ssh user and the seven role ARNs as conf values
+- [ ] Owner supplies host alias, ssh user and the six role ARNs as conf values
 - [ ] Owner runs `docs/CATALOG-HOST.md` on the dev host
 - [ ] Rollback: nothing the script does is removed by it. To undo on the host: `sudo apt-get remove novarc-catalog-sync`, delete `PROFILE_FILE` (a backup sits next to it), `systemctl disable --now novarc-catalog-sync.timer`. These go into `docs/CATALOG-HOST.md` as their own section in Step 5.
 
