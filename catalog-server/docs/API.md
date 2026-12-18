@@ -39,7 +39,7 @@ The server accepts only RS256, checks the signature, `iss`, `aud` and `exp` (30 
 
 ## 2. First time: from nothing to a reply
 
-Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-database.sh`, `./build.sh migrate` (the nine objects must exist) and a built server binary at `SERVER_BINARY` of `api.conf` (`target/release/catalog-server` in the catalog-server checkout; `./build.sh build`).
+Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-database.sh`, `./cat-ctl.sh migrate` (the nine objects must exist) and a built server binary at `SERVER_BINARY` of `api.conf` (`target/release/catalog-server` in the catalog-server checkout; `./cat-ctl.sh build`).
 
 1. Install the missing tool:
 
@@ -64,7 +64,7 @@ Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-d
    ```
 
    - **Expected:** `secrets file: created`, `role catalog_api: created`, `database catalog: created grants`, and for `catalog_test` `created CONNECT (no public tables)` (or `created grants` when its public tables exist). Then `PASS catalog: read of robot_snapshot_entry refused`, `PASS catalog: INSERT refused` (also UPDATE, DELETE, TRUNCATE, CREATE TABLE) and `self-check as catalog_api: passed`.
-   - If `missing ...; run ./build.sh migrate first` appears: run `./build.sh migrate`, then this step again.
+   - If `missing ...; run ./cat-ctl.sh migrate first` appears: run `./cat-ctl.sh migrate`, then this step again.
    - `CREATE TABLE is allowed in schema public` is a warning on PostgreSQL before 15; the server never creates tables.
 
 4. Install the public key, the config and the env file:
@@ -92,8 +92,8 @@ Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-d
    ./api-run.sh
    ```
 
-   - **Expected:** `[2/3] install: created /opt/novarc/catalog/catalog-server` (a second run: `already`) and `[3/3] novarc can execute ...`; `[1/3] built binary: ..., modified <date> (N days ago)` says when it was built, and a warning `older than <file>` means a source file changed after the build: run `./build.sh build` and `./api-install.sh` again. Then `./api-run.sh --check` prints `binary: <path>, modified <date> (N days ago)` and `checks: binary, user, config, public key and env file are in place`, then `run: as novarc: ... (listening on 127.0.0.1:8480; Ctrl-C stops it)`.
-   - A line `binary: not installed` names `./api-install.sh`; `config: missing` names the script to run. `binary: differs from the build` or `the build is older than <file>` is a warning, not a stop: run `./build.sh build` and `./api-install.sh`. `./api-run.sh --binary PATH` runs another binary.
+   - **Expected:** `[2/3] install: created /opt/novarc/catalog/catalog-server` (a second run: `already`) and `[3/3] novarc can execute ...`; `[1/3] built binary: ..., modified <date> (N days ago)` says when it was built, and a warning `older than <file>` means a source file changed after the build: run `./cat-ctl.sh build` and `./api-install.sh` again. Then `./api-run.sh --check` prints `binary: <path>, modified <date> (N days ago)` and `checks: binary, user, config, public key and env file are in place`, then `run: as novarc: ... (listening on 127.0.0.1:8480; Ctrl-C stops it)`.
+   - A line `binary: not installed` names `./api-install.sh`; `config: missing` names the script to run. `binary: differs from the build` or `the build is older than <file>` is a warning, not a stop: run `./cat-ctl.sh build` and `./api-install.sh`. `./api-run.sh --binary PATH` runs another binary.
 
 7. In a second terminal, call the three routes:
 
@@ -145,7 +145,7 @@ The role `catalog_api` is separate from the role `catalog` that `catalog-sync` u
 - `--check` changes nothing; exit 1 when something is missing or the grants differ.
 - `--reset-password` stores a new password; run `./api-setup.sh` afterwards to refresh the env file, then restart the server.
 - The self-check connects as the role with a 0600 password file and proves: the nine objects can be read, `robot_snapshot_entry` cannot, INSERT, UPDATE, DELETE and TRUNCATE are refused. Every probe is wrapped in a transaction that is rolled back.
-- `./build.sh test` passes `CATALOG_API_TEST_DATABASE_URL` (the test database URL with this role's login) to the integration stage once this script has stored the role's password; the table row for `integration` then says `read-only role catalog_api on`. Without the secrets file the row says `read-only role test skipped (setup-api-role.sh)`. The URL is never printed.
+- `./cat-ctl.sh test` passes `CATALOG_API_TEST_DATABASE_URL` (the test database URL with this role's login) to the integration stage once this script has stored the role's password; the table row for `integration` then says `read-only role catalog_api on`. Without the secrets file the row says `read-only role test skipped (setup-api-role.sh)`. The URL is never printed.
 - The integration tests create a temporary schema per test, so `catalog_test` has no public tables. The read-only role test grants the nine objects itself inside its temporary schema; it needs the role, its password and CONNECT on `catalog_test`, which `./setup-api-role.sh` grants.
 - `./purge-catalog.sh` does not remove the role `catalog_api`, `API-DB.secrets` or `~/.config/novarc-catalog-api/`; running the steps of section 2 again reuses them.
 
@@ -155,7 +155,7 @@ The role `catalog_api` is separate from the role `catalog` that `catalog-sync` u
 
 ```bash
 bash tests/api.test.sh
-bash tests/build.test.sh
+bash tests/cat-ctl.test.sh
 ```
 
 - **Expected:** the last line of each reads `passed N, failed 0`.

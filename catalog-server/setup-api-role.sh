@@ -153,7 +153,7 @@ step_grants() {
     if [ "$(pg_admin -d postgres -c "SELECT 1 FROM pg_database WHERE datname='$db'")" != "1" ]; then warn "[4/5] database $db: does not exist"; [ "$db" = "$DB_NAME" ] && rc=1; continue; fi
     miss="$(missing_objects "$db")"
     if [ -n "$miss" ]; then
-      if [ "$db" = "$DB_NAME" ]; then error "[4/5] database $db: missing ${miss}; run ./build.sh migrate first"; rc=1
+      if [ "$db" = "$DB_NAME" ]; then error "[4/5] database $db: missing ${miss}; run ./cat-ctl.sh migrate first"; rc=1
       else connect_only "$db" || rc=1; fi
       continue
     fi

@@ -97,7 +97,7 @@ SQL
 
 cmd_seed() {
   local have pick bvid bname bver ncomp
-  have="$(robot_marker)" || { error "cannot read the robot table (has ./build.sh migrate applied migration 0004?)"; return 1; }
+  have="$(robot_marker)" || { error "cannot read the robot table (has ./cat-ctl.sh migrate applied migration 0004?)"; return 1; }
   if [ -n "$have" ]; then
     [ "$have" = "$SEED_MARKER" ] || { error "robot $SEED_BUCKET:$SEED_ROBOT_ID exists and is not a synthetic robot: refused"; return 1; }
     log "seed: $SEED_BUCKET:$SEED_ROBOT_ID: already seeded"; return 0
@@ -110,7 +110,7 @@ GROUP BY bv.id, bv.bundle_name, bv.version
 ORDER BY count(*) DESC, bv.stage_rank DESC, bv.id LIMIT 1;
 SQL
 )" || { error "cannot read the catalog"; return 1; }
-  [ -n "$pick" ] || { error "seed: no bundle version with components${BUNDLE:+ for $BUNDLE}${VERSION:+ $VERSION} in the catalog (run ./build.sh run --force)"; return 1; }
+  [ -n "$pick" ] || { error "seed: no bundle version with components${BUNDLE:+ for $BUNDLE}${VERSION:+ $VERSION} in the catalog (run ./cat-ctl.sh ingest --force)"; return 1; }
   IFS='|' read -r bvid bname bver ncomp <<<"$pick"
   [[ "$bvid" =~ ^[0-9]+$ ]] || { error "seed: unexpected catalog answer"; return 1; }
   sql -v "bvid=$bvid" <<'SQL' >/dev/null || { error "seed: the insert failed, nothing was stored"; return 1; }

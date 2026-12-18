@@ -10,7 +10,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 |--------|---------|--------------------------------|
 | `./install-prerequisites.sh` | Installs and verifies the tools listed in `prerequisites.conf`. | [docs/INSTALL-PREREQUISITES.md](docs/INSTALL-PREREQUISITES.md) |
 | `./setup-database.sh` | Creates the PostgreSQL role, the databases `catalog` and `catalog_test`, the secrets file and the env file. | [docs/DATABASE.md](docs/DATABASE.md), section 2 |
-| `./build.sh` | Builds, tests, packages, installs, runs and controls `catalog-sync` on this machine; applies the migrations; AWS login of the service user; the denied-bucket test (`deny`, `allow`). | [docs/BUILD.md](docs/BUILD.md) |
+| `./cat-ctl.sh` | Builds, tests, packages, installs, runs and controls `catalog-sync` on this machine; applies the migrations; AWS login of the service user; the denied-bucket test (`deny`, `allow`). | [docs/CAT-CTL.md](docs/CAT-CTL.md) |
 | `./catalog-report.sh` | Read-only report of the catalog database; `--robot` prints one robot or the robots of a bucket. | [docs/DATABASE.md](docs/DATABASE.md), section 4 |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the bundle mapping on the robot views, removes it. | [docs/DATABASE.md](docs/DATABASE.md), section 5 |
 | `./robot-mock.sh` | Generates mock robot reports of every kind (one bundle, three bundles, no bundle, distro only) and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
@@ -29,10 +29,10 @@ Run all commands from `~/dev/scripts/catalog-server`.
 
 | File | Read by |
 |------|---------|
-| `database.conf` | `./setup-database.sh`, `./build.sh`, `./catalog-report.sh`, `./robot-seed.sh`, `./purge-catalog.sh` |
-| `build.conf` | `./build.sh` (keys listed in [docs/BUILD.md](docs/BUILD.md), section 6) |
+| `database.conf` | `./setup-database.sh`, `./cat-ctl.sh`, `./catalog-report.sh`, `./robot-seed.sh`, `./purge-catalog.sh` |
+| `cat-ctl.conf` | `./cat-ctl.sh` (keys listed in [docs/CAT-CTL.md](docs/CAT-CTL.md), section 6) |
 | `prerequisites.conf` | `./install-prerequisites.sh`, `./purge-catalog.sh` |
-| `api.conf` | `./api-keys.sh`, `./api-token.sh`, `./api-setup.sh`, `./setup-api-role.sh`, `./api-client.sh`, `./api-install.sh`, `./api-run.sh`, `./build.sh` (role name and secrets file) |
+| `api.conf` | `./api-keys.sh`, `./api-token.sh`, `./api-setup.sh`, `./setup-api-role.sh`, `./api-client.sh`, `./api-install.sh`, `./api-run.sh`, `./cat-ctl.sh` (role name and secrets file) |
 | `web-test/web-test.conf` | `./web-test/web-test.sh` (also reads `api.conf`) |
 | `report.conf` | `./catalog-report.sh` |
 | `robot-seed.conf` | `./robot-seed.sh` |

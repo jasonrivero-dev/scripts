@@ -17,11 +17,11 @@ R="$TMP/repo"; ETC="$TMP/etc/catalog"; CR="$TMP/crepo"; ST="$HOME/.config/novarc
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE/meta" "$HOME" "$TMP/mk" "$CR/config"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC"/{api-lib.sh,api-keys.sh,api-token.sh,api-setup.sh,api-client.sh,api-run.sh,api-install.sh,setup-api-role.sh,api.conf,database.conf,build.conf,protected-lib.sh,scram-verifier.py} "$R/catalog-server/"
+cp "$SRC"/{api-lib.sh,api-keys.sh,api-token.sh,api-setup.sh,api-client.sh,api-run.sh,api-install.sh,setup-api-role.sh,api.conf,database.conf,cat-ctl.conf,protected-lib.sh,scram-verifier.py} "$R/catalog-server/"
 D="$R/catalog-server"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$D/database.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|; s|^API_BIND=.*|API_BIND=127.0.0.1:1|; s|^API_INSTALL_BINARY=.*|API_INSTALL_BINARY=$TMP/opt/catalog-server|" "$D/api.conf"
-sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$CR|; s|^NOVARC_HOME=.*|NOVARC_HOME=$TMP/nhome|; s|^RUN_PATH=.*|RUN_PATH=$BIN|" "$D/build.conf"
+sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$CR|; s|^NOVARC_HOME=.*|NOVARC_HOME=$TMP/nhome|; s|^RUN_PATH=.*|RUN_PATH=$BIN|" "$D/cat-ctl.conf"
 printf '[robot_data.novai-test]\nbucket = "novarc-data-us-west-2-novai-test"\naws_profile = "novai-test"\n' >"$CR/config/catalog-sync.toml"
 for t in bash sh env id grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm mktemp date touch cp chmod mv stat basename ls wc install diff cmp openssl python3 test sleep base64 tee sha256sum find; do
   ln -s "$(command -v "$t")" "$BIN/$t"
@@ -215,7 +215,7 @@ check "role: test database without tables, second run: already" bash -c "[ $RC -
 rm -f "$FAKE/connect_catalog_test"; run setup-api-role.sh --check
 check "role --check: CONNECT missing on the test database: exit 1, nothing granted" bash -c "[ $RC -eq 1 ] && grep -q 'catalog_test: CONNECT missing' '$TMP/out' && [ ! -f '$FAKE/connect_catalog_test' ]"
 rm -f "$FAKE/missing_catalog_test"; touch "$FAKE/missing_catalog"; run setup-api-role.sh
-check "role: main database not migrated: exit 1 and the script to run" bash -c "[ $RC -eq 1 ] && grep -q 'build.sh migrate' '$TMP/out'"
+check "role: main database not migrated: exit 1 and the script to run" bash -c "[ $RC -eq 1 ] && grep -q 'cat-ctl.sh migrate' '$TMP/out'"
 rm -f "$FAKE/missing_catalog"; PW1="$PW"; run setup-api-role.sh --reset-password; PW2="$(grep '^CATALOG_API_PASSWORD=' "$ETC/API-DB.secrets" | cut -d= -f2-)"
 check "role --reset-password: new password stored, role password changed" bash -c "[ $RC -eq 0 ] && [ '$PW1' != '$PW2' ] && grep -q 'password reset' '$TMP/out' && ! grep -qF '$PW2' '$TMP/out'"
 world; rm -f "$ETC/x"; rm -rf "$ETC"; run setup-api-role.sh
@@ -316,7 +316,7 @@ check "run: a missing env file: exit 1, the scripts to run, server not started" 
 run api-setup.sh >/dev/null; rm -f "$TMP/opt/catalog-server"; run api-run.sh
 check "run: a missing installed binary: exit 1 and names api-install.sh" bash -c "[ $RC -eq 1 ] && grep -q 'binary: not installed' '$TMP/out' && grep -q 'api-install.sh' '$TMP/out'"
 rm -f "$SRVBIN"; run api-install.sh
-check "install: no built binary: exit 1 and names build.sh build" bash -c "[ $RC -eq 1 ] && grep -q 'built binary: missing' '$TMP/out' && grep -q 'build.sh build' '$TMP/out'"
+check "install: no built binary: exit 1 and names cat-ctl.sh build" bash -c "[ $RC -eq 1 ] && grep -q 'built binary: missing' '$TMP/out' && grep -q 'cat-ctl.sh build' '$TMP/out'"
 rm -f "$ETC/catalog-server.toml" "$ETC/jwt-public.pem"; run api-run.sh --check
 check "run: missing config and public key are named with their scripts" bash -c "grep -q 'config: missing' '$TMP/out' && grep -q 'api-setup.sh' '$TMP/out' && grep -q 'public key: missing' '$TMP/out'"
 

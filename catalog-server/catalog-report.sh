@@ -9,7 +9,7 @@ source "$REPO_ROOT/lib/dev-log-lib"
 source "$SCRIPT_DIR/protected-lib.sh"
 
 DB_CONF="$SCRIPT_DIR/database.conf"
-BUILD_CONF="$SCRIPT_DIR/build.conf"
+BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
 REPORT_CONF="$SCRIPT_DIR/report.conf"
 DB_ROLE=""; DB_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""
 REPORT_LIMIT=""; REPORT_ERROR_CHARS=""
@@ -287,7 +287,7 @@ main() {
   printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_ROLE" "$PASSWORD" >"$PGPASS"
   { if [ "$ROBOT_GIVEN" -eq 0 ]; then emit_sql; elif [ -n "$RID" ]; then emit_robot_sql; else emit_robot_list_sql; fi; } | PGPASSFILE="$PGPASS" PGOPTIONS="-c default_transaction_read_only=on" \
     psql -X -q -h "$DB_HOST" -p "$DB_PORT" -U "$DB_ROLE" -d "$DB_NAME" -v "rbucket=$RBUCKET" -v "rid=$RID" -f - \
-    || { error "the report failed: check that PostgreSQL is running and the login works (setup-database.sh --check) and that ./build.sh migrate has applied every migration"; exit 1; }
+    || { error "the report failed: check that PostgreSQL is running and the login works (setup-database.sh --check) and that ./cat-ctl.sh migrate has applied every migration"; exit 1; }
 }
 
 main "$@"

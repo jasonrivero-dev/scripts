@@ -1,6 +1,6 @@
 # The catalog database: set-up, reports, robot data, purge
 
-This document owns every procedure that touches the PostgreSQL database of the catalog. Building, testing and running the service is in [BUILD.md](BUILD.md); the end-to-end run is in [E2E-RUN.md](E2E-RUN.md).
+This document owns every procedure that touches the PostgreSQL database of the catalog. Building, testing and running the service is in [CAT-CTL.md](CAT-CTL.md); the end-to-end run is in [E2E-RUN.md](E2E-RUN.md).
 
 ## 0. How to use this document
 
@@ -15,7 +15,7 @@ Every script command starts with `./name.sh`. `report section N` means section N
 | Script | What it does | Reads only or changes data |
 |--------|--------------|----------------------------|
 | `./setup-database.sh` | Creates the role and the databases `catalog` and `catalog_test`, the secrets file and the env file. | Changes data (set-up) |
-| `./build.sh migrate` | Applies the pending migrations (`sqlx migrate run`). See [BUILD.md](BUILD.md), command `migrate`. | Changes data (schema) |
+| `./cat-ctl.sh migrate` | Applies the pending migrations (`sqlx migrate run`). See [CAT-CTL.md](CAT-CTL.md), command `migrate`. | Changes data (schema) |
 | `./catalog-report.sh` | Prints what the database holds; `--robot` prints one robot or the robots of a bucket. | Reads only |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the robot views on it, removes it. | Changes only its own synthetic robot |
 | `./robot-mock.sh` | Generates mock robot reports and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | Changes only the robots of `synthetic-mock` with its marker |
@@ -42,30 +42,30 @@ Yes. This section creates or updates the role, databases, secrets file and envir
 | 1 | Owner | [ ] | `./setup-database.sh --check` | one line per step, `already ...` or `missing`, numbered `[1/7]` to `[7/7]` without `[6/7]` (the login check runs only without `--check`); exit `1` if anything is missing, with the last line `not ready; see the lines above` (on a purged database: `missing` on lines `[3/7]`, `[4/7]` and `[5/7]`); otherwise `done: role catalog and databases catalog, catalog_test are ready` and exit `0`. sudo asks for your password only when no sudo session is open | A line with `missing`: run step 2. `[1/7] PostgreSQL is not reachable`: run `./install-prerequisites.sh`, or start the `postgresql` service. |
 | 2 | Owner | [ ] | `./setup-database.sh` | one line per action, numbered `[1/7]` to `[7/7]`: `created` for what was missing, `already ...` for what exists; `[6/7] login as catalog to catalog over 127.0.0.1:5432: verified`; last line `done: role catalog and databases catalog, catalog_test are ready`; exit `0`. sudo asks for your password only when no sudo session is open | `[1/7] PostgreSQL is not reachable`: run `./install-prerequisites.sh`, or start the `postgresql` service. `role catalog exists but ... has no password for it`: run `./setup-database.sh --reset-password`. `login as catalog failed: the stored password does not match the role`: run `./setup-database.sh --reset-password`. `is not ignored by git`: add the env file to that repository's `.gitignore`. |
 | 3 | Owner | [ ] | `./setup-database.sh` | the same lines with `already ...` on every one except `[6/7] ... verified`, which is checked on every run; nothing is `created`; exit `0` | A `created` line: something was missing after step 2; send the output. |
-| 4 | Owner | [ ] | `./build.sh migrate` | `migrations: applied (created)`; again: `migrations: already applied` | `cannot read the migration state` means PostgreSQL is not running or the login is wrong; run `./setup-database.sh --check` |
+| 4 | Owner | [ ] | `./cat-ctl.sh migrate` | `migrations: applied (created)`; again: `migrations: already applied` | `cannot read the migration state` means PostgreSQL is not running or the login is wrong; run `./setup-database.sh --check` |
 
 `./setup-database.sh` creates the PostgreSQL role and database `catalog` on the host cluster (settings in `database.conf`), keeps the password in `/etc/novarc/catalog/DB.secrets` and writes `CATALOG_SYNC_DATABASE__URL` into `/etc/novarc/catalog/catalog.env`. It also creates a second database `catalog_test` (same role, `DB_TEST_NAME`) for the PostgreSQL tests. The group `novarc` and the directory `/etc/novarc/catalog` (root:novarc, mode 750) are created first, with the same names and `--system` as the package postinst; both files are root:novarc mode 640. Files in `/etc/novarc/catalog` are written through sudo and read directly when the login is in the group `novarc`, through sudo otherwise. The password is never on a command line, in SQL text, in the server log or on the screen.
 
-`./build.sh migrate` applies the pending migrations of the `catalog-server` repository with `sqlx migrate run`, using the URL of `catalog.env`. `./build.sh init` runs it too. Migration `0004` creates the robot tables, views and trigger described in section 4.
+`./cat-ctl.sh migrate` applies the pending migrations of the `catalog-server` repository with `sqlx migrate run`, using the URL of `catalog.env`. `./cat-ctl.sh init` runs it too. Migration `0004` creates the robot tables, views and trigger described in section 4.
 
 ## 3. Fill the catalog
 
-Fill the catalog with the sync, then confirm the data with the report. Only `./build.sh run` fills the catalog.
+Fill the catalog with the sync, then confirm the data with the report. Only `./cat-ctl.sh ingest` fills the catalog.
 
 **Needs**
 
 - The role and databases must be set up.
 - Migration `0004` and all pending migrations must be applied.
-- A valid AWS login for the configured profiles (`./build.sh status` shows them).
+- A valid AWS login for the configured profiles (`./cat-ctl.sh status` shows them).
 
 **Changes data?**
 
-Yes. `./build.sh run --force` fills the catalog and is the only script that fills it.
+Yes. `./cat-ctl.sh ingest --force` fills the catalog and is the only script that fills it.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./build.sh run --force` | `run: finished (exit 0)` | An AWS login error: run `./build.sh init` (device-code login, browser confirmation), then this step again. Another error: send the output |
-| 2 | Owner | [ ] | `./catalog-report.sh` | Report section 1 shows rows in `bundle`, `bundle_version`, `bundle_component` and `robot`; report section 8 lists the robot buckets | Empty tables: step 1 did not fill the catalog; run `./build.sh status` and send the output |
+| 1 | Owner | [ ] | `./cat-ctl.sh ingest --force` | `ingest: finished (exit 0)` | An AWS login error: run `./cat-ctl.sh init` (device-code login, browser confirmation), then this step again. Another error: send the output |
+| 2 | Owner | [ ] | `./catalog-report.sh` | Report section 1 shows rows in `bundle`, `bundle_version`, `bundle_component` and `robot`; report section 8 lists the robot buckets | Empty tables: step 1 did not fill the catalog; run `./cat-ctl.sh status` and send the output |
 
 The live sync fills the catalog from the configured buckets. `./catalog-report.sh` must show rows in the catalog tables after the sync.
 
@@ -75,7 +75,7 @@ Use the read-only report for the whole catalog, one bucket or one robot. It also
 
 **Needs**
 
-- The catalog must have been filled by `./build.sh run --force`.
+- The catalog must have been filled by `./cat-ctl.sh ingest --force`.
 - Migration `0004` must be applied for robot data.
 
 **Changes data?**
@@ -84,11 +84,11 @@ No. `./catalog-report.sh` uses `SELECT` inside a `READ ONLY` transaction on a re
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./catalog-report.sh` | ten sections and exit `0`: `1` row counts per table (including the four robot tables), `2` versions per source key and stage, `3` bundles with their newest version, `4` pairs seen in several sources, `5` artifact state, `6` components, `7` last sync runs, `8` robots per bucket (robots, with snapshot, malformed, snapshots, changes, last check), `9` bundle versions with no components (the count, then every bundle name and version), `10` bundle versions per `build_status` (`-` is a version whose status file was never read). `--limit N` sets the rows of sections 3, 4 and 7 (default `REPORT_LIMIT`) | the report failed: check that PostgreSQL is running ...: run `./setup-database.sh --check`, then `./build.sh migrate`. `relation "robot" does not exist`: run `./build.sh migrate`. `--robot must be BUCKET or BUCKET:ROBOT_ID`: fix the value; exit `2`, nothing runs |
+| 1 | Owner | [ ] | `./catalog-report.sh` | ten sections and exit `0`: `1` row counts per table (including the four robot tables), `2` versions per source key and stage, `3` bundles with their newest version, `4` pairs seen in several sources, `5` artifact state, `6` components, `7` last sync runs, `8` robots per bucket (robots, with snapshot, malformed, snapshots, changes, last check), `9` bundle versions with no components (the count, then every bundle name and version), `10` bundle versions per `build_status` (`-` is a version whose status file was never read). `--limit N` sets the rows of sections 3, 4 and 7 (default `REPORT_LIMIT`) | the report failed: check that PostgreSQL is running ...: run `./setup-database.sh --check`, then `./cat-ctl.sh migrate`. `relation "robot" does not exist`: run `./cat-ctl.sh migrate`. `--robot must be BUCKET or BUCKET:ROBOT_ID`: fix the value; exit `2`, nothing runs |
 | 2 | Owner | [ ] | `./catalog-report.sh --robot novai-test` | one row per robot: `robot_id`, `report`, `snapshot_at`, `entries`, `bundles`, `novarc_other`. `--limit N` shows more rows | (0 rows): the bucket value matched no robot. Use a key from the config or copy the full bucket name from report section 8 |
 | 3 | Owner | [ ] | `./catalog-report.sh --robot novai-test:ROBOT_ID` | the robot, its bundles (`in_catalog`), the components of each matched bundle (`installed`), the other software (Novarc first, then by name) and the last change records | (0 rows) under Robot means the catalog has no such robot |
 
-`BUCKET` is the key of a `[robot_data.<key>]` table of the repository's `config/catalog-sync.toml` (`swr-test`, `swr-staging`, `novai-test`, `novai-prod`, `cat-prod`) or the full bucket name as the robot table keeps it (`novarc-data-us-west-2-novai-test`). A key is replaced by its bucket name and the line `robot: <key> is the key of the bucket <name>` says so. Any other value, such as `synthetic-e2e`, is used as given. A robot is always `BUCKET:ROBOT_ID`, with a key or a full bucket name. IDs repeat across buckets.
+`BUCKET` is the key of a `[robot_data.<key>]` table of the repository's `config/catalog-sync.toml` (`swr-test`, `novai-test`, `novai-prod`, `cat-prod`) or the full bucket name as the robot table keeps it (`novarc-data-us-west-2-novai-test`). A key is replaced by its bucket name and the line `robot: <key> is the key of the bucket <name>` says so. Any other value, such as `synthetic-e2e`, is used as given. A robot is always `BUCKET:ROBOT_ID`, with a key or a full bucket name. IDs repeat across buckets.
 
 The newest version follows the catalog-server rule: `X.Y.Z` above its `X.Y.Z-rcN`, integers compared; other shapes are counted in `other_shape`, not ordered. Depends differences between sources are not stored per source, so report section 4 shows sha256, file name and size differences only.
 
@@ -106,10 +106,10 @@ The sync reads the installed software of each robot from the robot data buckets 
 - **Short names:** old NovAI robots report short names (`luna`); `v_robot_entry` shows `novarc-luna` when that is a catalog package, unless the same snapshot already lists `novarc-luna`.
 - **History:** `robot_snapshot`, `robot_snapshot_entry` and `robot_package_change` (`added`, `removed`, `version_changed`, written by the trigger `robot_changes`; a robot's first snapshot writes none). `v_robot_entry.checked_at` is the last time the report was found, also when it was unchanged.
 - **Skipped reports and entries:** a report over 1 MiB, a 0-byte file, or text that is not a JSON array is skipped and logged (`K`). An empty array `[]` is stored as a snapshot with no entries. An entry without a name or version, or with a name or version over 1024 bytes, is skipped and counted in `E`.
-- **Config:** the sync reads the buckets from the `[robot_data.<key>]` tables of `/etc/novarc/catalog/catalog-sync.toml`. With no such table it skips the robot pass without a message; `./build.sh config` appends the missing tables from the repository config.
-- **Log line per bucket** (from `./build.sh run`): `robot data '<key>': N robot(s) listed, A without a report, R read, S stored, U unchanged, K skipped, F failed, E entries skipped`.
+- **Config:** the sync reads the buckets from the `[robot_data.<key>]` tables of `/etc/novarc/catalog/catalog-sync.toml`. With no such table it skips the robot pass without a message; `./cat-ctl.sh config` appends the missing tables from the repository config.
+- **Log line per bucket** (from `./cat-ctl.sh ingest`): `robot data '<key>': N robot(s) listed, A without a report, R read, S stored, U unchanged, K skipped, F failed, E entries skipped`.
 
-The live test steps are in [BUILD.md](BUILD.md), scenario *Test the robot mapping*.
+The live test steps are in [CAT-CTL.md](CAT-CTL.md), scenario *Robot Mapping Verification Procedure*.
 
 ## 5. Test with a synthetic robot
 
@@ -117,7 +117,7 @@ Seed one synthetic robot, prove the three robot views on it, and remove it.
 
 **Needs**
 
-- `./build.sh run --force` must have run first so the catalog holds bundle versions with components.
+- `./cat-ctl.sh ingest --force` must have run first so the catalog holds bundle versions with components.
 - `robot-seed.conf` must define the synthetic robot.
 
 **Changes data?**
@@ -126,7 +126,7 @@ Yes. This section creates and removes only the synthetic robot, bucket `syntheti
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./robot-seed.sh all` | seed: synthetic-e2e:SYNTHETIC-1: created (bundle novarc-bundle-<name> <version>, <n> component(s), first 3 at their pinned version); the report with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, and the other software (the component at the other version and `novarc-seed-unknown` first with `is_novarc` `t`, then `curl`); eight `verify: PASS` lines; `remove: ... removed`; exit `0` | `no bundle version with components`: the catalog is empty or has no pinned components; run `./build.sh run --force`. A `verify: FAIL` line: send the output of `./robot-seed.sh show` and `./robot-seed.sh verify` to the catalog-server session. The robot is already removed |
+| 1 | Owner | [ ] | `./robot-seed.sh all` | seed: synthetic-e2e:SYNTHETIC-1: created (bundle novarc-bundle-<name> <version>, <n> component(s), first 3 at their pinned version); the report with one bundle `in_catalog` `t`, components `installed` `t` for three and `f` for the rest, and the other software (the component at the other version and `novarc-seed-unknown` first with `is_novarc` `t`, then `curl`); eight `verify: PASS` lines; `remove: ... removed`; exit `0` | `no bundle version with components`: the catalog is empty or has no pinned components; run `./cat-ctl.sh ingest --force`. A `verify: FAIL` line: send the output of `./robot-seed.sh show` and `./robot-seed.sh verify` to the catalog-server session. The robot is already removed |
 | 2 | Owner | [ ] | `./catalog-report.sh` | Report section 8 has no `synthetic-e2e` row | A `synthetic-e2e` row: run `./robot-seed.sh remove`, then this step again |
 
 No real robot lists a `novarc-bundle-*` package, so the bundle part cannot be seen on real data. `./robot-seed.sh` writes one synthetic robot (bucket `synthetic-e2e`, id `SYNTHETIC-1`, set in `robot-seed.conf`) built from a real catalog bundle version, checks the three views on it, and removes it. Every statement is limited to that bucket and id; the robot carries a marker in `report_etag`, and `remove` deletes only a robot with the marker. A `SEED_BUCKET` that starts with `novarc-data-` is refused.
@@ -170,7 +170,7 @@ No real robot lists a `novarc-bundle-*` package, so the robot views, `./catalog-
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./robot-mock.sh generate` | `generate: 200 reports written to .robot-mock (...) (created)`; exit `0` | `jq is not installed`: run `sudo apt install jq`, then this step again. `no released bundle version with components`: run `./build.sh run --force`, then this step again. `bundle <name> has no released version`: a name in `MOCK_SOFTWARE_BUNDLES` of `robot-mock.conf` is not in the catalog; send the line to the catalog-server session |
+| 1 | Owner | [ ] | `./robot-mock.sh generate` | `generate: 200 reports written to .robot-mock (...) (created)`; exit `0` | `jq is not installed`: run `sudo apt install jq`, then this step again. `no released bundle version with components`: run `./cat-ctl.sh ingest --force`, then this step again. `bundle <name> has no released version`: a name in `MOCK_SOFTWARE_BUNDLES` of `robot-mock.conf` is not in the catalog; send the line to the catalog-server session |
 | 2 | Owner | [ ] | `./robot-mock.sh generate` | `generate: already generated (200 reports in .robot-mock)`; exit `0` | A `created` or `removed` line: the files changed between the two runs; stop and send the output |
 | 3 | Owner | [ ] | `./robot-mock.sh load` | `load: created 200 robot(s), already loaded 0`; exit `0` | `have another marker`: a robot in `synthetic-mock` is not a mock robot and nothing was changed; stop and send the line. `is loaded with a different report`: run `./robot-mock.sh remove`, then this step again. `<id> failed: ...`: send the line |
 | 4 | Owner | [ ] | `./robot-mock.sh load` | `load: created 0 robot(s), already loaded 200`; exit `0` | Any other count: send the output |
@@ -235,7 +235,7 @@ Never touched: other databases and roles (`swrdb_aggr`, `postgres`, templates), 
 
 Refusals: `DB_NAME` or `DB_ROLE` set to a protected name, `DB_TEST_NAME` set to a protected name, a secrets or env file that is a symbolic link or is not exactly `CONF_DIR/DB.secrets` or `CONF_DIR/catalog.env`, an apt removal that would also remove other packages.
 
-The full "start again from zero" sequence (stop the service, purge, `init`) is in [BUILD.md](BUILD.md), scenario *Start again from zero*.
+The full "start again from zero" sequence (stop the service, purge, `init`) is in [CAT-CTL.md](CAT-CTL.md), scenario *Reset and Rebuild From Zero*.
 
 Repeatable test loop on a scratch home (system-wide steps are skipped there):
 

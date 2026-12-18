@@ -227,10 +227,10 @@ cmd_generate() {
   command -v jq >/dev/null 2>&1 || { error "generate: jq is not installed (sudo apt install jq)"; return 1; }
   [ -f "$words" ] || { error "generate: words file not found: $words"; return 1; }
   start="$(date -u -d "$MOCK_DATE_START" +%s 2>/dev/null)" || { error "generate: MOCK_DATE_START is not a date: $MOCK_DATE_START"; return 1; }
-  pool="$(read_pool)" || { error "generate: cannot read the catalog (has ./build.sh migrate and ./build.sh run been done?)"; return 1; }
+  pool="$(read_pool)" || { error "generate: cannot read the catalog (has ./cat-ctl.sh migrate and ./cat-ctl.sh ingest been done?)"; return 1; }
   read -r -a counts <<<"$(kind_counts)"
   if [ $((counts[0] + counts[2])) -gt 0 ] && [ -z "$pool" ]; then
-    error "generate: the catalog has no released bundle version with components (run ./build.sh run --force)"; return 1
+    error "generate: the catalog has no released bundle version with components (run ./cat-ctl.sh ingest --force)"; return 1
   fi
   if [ "${counts[1]}" -gt 0 ]; then
     for b in "$MOCK_INFRA_BUNDLE" "$MOCK_3RD_BUNDLE" ${MOCK_SOFTWARE_BUNDLES//,/ }; do

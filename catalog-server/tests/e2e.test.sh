@@ -17,11 +17,11 @@ cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 cp "$SRC/e2e.sh" "$R/catalog-server/"
 E="$R/catalog-server/e2e.sh"
 for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink date basename rm touch wc tail mkdir; do ln -s "$(command -v "$t")" "$BIN/$t"; done
-for s in install-prerequisites.sh setup-database.sh build.sh catalog-report.sh purge-catalog.sh robot-seed.sh; do
+for s in install-prerequisites.sh setup-database.sh setup-api-role.sh cat-ctl.sh catalog-report.sh purge-catalog.sh robot-seed.sh; do
   cat >"$R/catalog-server/$s" <<'X'
 #!/bin/bash
 n="$(basename "$0")"; echo "$n $*" >>"$FAKE/calls.log"
-k="${n%.sh}"; [ "$n" = build.sh ] && k="build_$1"
+k="${n%.sh}"; [ "$n" = cat-ctl.sh ] && k="cat-ctl_$1"
 [ -f "$FAKE/fail_$k" ] && { echo "stub failure in $k" >&2; exit 4; }
 exit 0
 X
@@ -41,42 +41,49 @@ world() { rm -rf "${FAKE:?}"/*; touch "$FAKE/sudo_ok"; : >"$CALLS"; }
 run -h; check "help exits 0 and names purge as never called" bash -c "[ '$RC' -eq 0 ] && grep -q 'purge-catalog.sh is never called' '$TMP/out'"
 run --bogus; check "unknown option: exit 2" test "$RC" -eq 2
 run --list
-check "list: 17 phases with needs and commands" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -cE '^[0-9]+ ' '$TMP/out') -eq 17 ] && grep -q 'prerequisites .*sudo .*install-prerequisites.sh' '$TMP/out' && grep -q 'aws .*browser' '$TMP/out'"
+check "list: 18 phases with needs and commands" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -cE '^[0-9]+ ' '$TMP/out') -eq 18 ] && grep -q 'api-role .*sudo .*setup-api-role.sh' '$TMP/out' && grep -q 'prerequisites .*sudo .*install-prerequisites.sh' '$TMP/out' && grep -q 'aws .*browser' '$TMP/out'"
 check "list: no phase calls purge" bash -c "! grep -q purge '$TMP/out'"
 
 world; run
 check "full run: exit 0" test "$RC" -eq 0
-check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |build.sh access|build.sh migrate|build.sh build|build.sh test --stage fmt --stage lint --stage unit|build.sh test --stage integration|build.sh test --stage audit|build.sh build --deb|build.sh install|build.sh aws|build.sh config|build.sh run|robot-seed.sh all|build.sh trigger|build.sh status|catalog-report.sh |' ]"
+check "full run: exact order of commands" bash -c "[ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'install-prerequisites.sh |setup-database.sh |cat-ctl.sh access|cat-ctl.sh migrate|setup-api-role.sh |cat-ctl.sh build|cat-ctl.sh test --stage fmt --stage lint --stage unit|cat-ctl.sh test --stage integration|cat-ctl.sh test --stage audit|cat-ctl.sh build --deb|cat-ctl.sh install|cat-ctl.sh aws|cat-ctl.sh config|cat-ctl.sh ingest|robot-seed.sh all|cat-ctl.sh trigger|cat-ctl.sh status|catalog-report.sh |' ]"
 check "full run: purge never called" bash -c "! grep -q purge '$CALLS'"
-check "full run: summary lists every phase ok" bash -c "[ \$(grep -cE '^[a-z-]+ +ok \\(' '$TMP/out') -eq 17 ]"
+check "full run: summary lists every phase ok" bash -c "[ \$(grep -cE '^[a-z-]+ +ok \\(' '$TMP/out') -eq 18 ]"
 check "full run: says all finished" has "all selected phases finished" "$TMP/out"
-check "full run: sudo checked for the 5 sudo phases only" bash -c "[ \$(grep -c '^sudo -n' '$FAKE/sudo.log') -eq 7 ]"
+check "full run: sudo checked for the 8 sudo phases only" bash -c "[ \$(grep -c '^sudo -n' '$FAKE/sudo.log') -eq 8 ]"
 run
 check "second full run: exit 0 again (every phase is its own idempotent command)" test "$RC" -eq 0
 
-world; touch "$FAKE/fail_build_build"; run
+world; touch "$FAKE/fail_cat-ctl_build"; run
 check "failure: exit 1" test "$RC" -eq 1
-check "failure: names the failing phase and position" has "FAILED at phase build (5/17): build.sh build" "$TMP/out"
+check "failure: names the failing phase and position" has "FAILED at phase build (6/18): cat-ctl.sh build" "$TMP/out"
 check "failure: tells how to continue" has "--from build" "$TMP/out"
-check "failure: later phases never run" bash -c "! grep -qE '^build.sh (test|install|aws|run|status)|^catalog-report' '$CALLS' && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 5 ]"
-check "failure: the stub's own message is shown" has "stub failure in build_build" "$TMP/out"
+check "failure: later phases never run" bash -c "! grep -qE '^cat-ctl.sh (test|install|aws|ingest|status)|^catalog-report' '$CALLS' && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 6 ]"
+check "failure: the stub's own message is shown" has "stub failure in cat-ctl_build" "$TMP/out"
 check "failure: summary shows ok, FAILED and not run" bash -c "grep -qE '^prerequisites +ok' '$TMP/out' && grep -qE '^build +FAILED \\(exit 4\\)' '$TMP/out' && grep -qE '^report +not run' '$TMP/out'"
-rm -f "$FAKE/fail_build_build"; run --from build
+rm -f "$FAKE/fail_cat-ctl_build"; run --from build
 check "after fixing: --from build continues, earlier phases skipped" bash -c "[ '$RC' -eq 0 ] && ! grep -q 'install-prerequisites' <(tail -n +0 '$TMP/out' | grep '== phase') && grep -qE '^prerequisites +skipped' '$TMP/out' && grep -qE '^report +ok' '$TMP/out'"
 world; touch "$FAKE/fail_setup-database"; run
 check "failure in the second phase: first ok, none after" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 2 ]" 
 world; touch "$FAKE/fail_install-prerequisites"; run
-check "failure in the first phase: exit 1, one call" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 1 ] && grep -q 'FAILED at phase prerequisites (1/17)' '$TMP/out'"
+check "failure in the first phase: exit 1, one call" bash -c "[ '$RC' -eq 1 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 1 ] && grep -q 'FAILED at phase prerequisites (1/18)' '$TMP/out'"
+
+world; touch "$FAKE/fail_setup-api-role"; run
+check "failure in api-role: names it 5/18, tests and later phases never run" bash -c "[ '$RC' -eq 1 ] && grep -q 'FAILED at phase api-role (5/18): setup-api-role.sh' '$TMP/out' && grep -q -- '--from api-role' '$TMP/out' && ! grep -q 'cat-ctl.sh test' '$CALLS' && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 5 ]"
+world; rm -f "$FAKE/sudo_ok"; run --only api-role
+check "api-role needs sudo: without a password or terminal it stops before running the script" bash -c "[ '$RC' -eq 1 ] && grep -q 'no terminal' '$TMP/out' && [ ! -s '$CALLS' ]"
+world; run --only api-role
+check "--only api-role: runs setup-api-role.sh alone with no argument" bash -c "[ '$RC' -eq 0 ] && [ \"\$(cat '$CALLS')\" = 'setup-api-role.sh ' ]"
 
 world; run --from migrate
-check "--from migrate: first three skipped" bash -c "[ '$RC' -eq 0 ] && ! grep -qE '^(install-prerequisites|setup-database|build.sh access)' '$CALLS' && head -1 '$CALLS' | grep -q 'build.sh migrate'"
-world; run --only run,database
-check "--only: those phases only, in the usual order" bash -c "[ '$RC' -eq 0 ] && [ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'setup-database.sh |build.sh run|' ]"
+check "--from migrate: first three skipped" bash -c "[ '$RC' -eq 0 ] && ! grep -qE '^(install-prerequisites|setup-database|cat-ctl.sh access)' '$CALLS' && head -1 '$CALLS' | grep -q 'cat-ctl.sh migrate'"
+world; run --only ingest,database
+check "--only: those phases only, in the usual order" bash -c "[ '$RC' -eq 0 ] && [ \"\$(awk '{printf \"%s|\", \$0}' '$CALLS')\" = 'setup-database.sh |cat-ctl.sh ingest|' ]"
 world; run --only report
 check "--only report: one phase, no sudo asked" bash -c "[ '$RC' -eq 0 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 1 ] && ! test -e '$FAKE/sudo.log'"
 world; run --from nonsense; check "--from unknown phase: exit 2, nothing run" bash -c "[ '$RC' -eq 2 ] && [ ! -s '$CALLS' ]"
 run --only database,nonsense; check "--only unknown phase: exit 2, nothing run" bash -c "[ '$RC' -eq 2 ] && [ ! -s '$CALLS' ]"
-run --from build --only run; check "--from with --only refused" test "$RC" -eq 2
+run --from build --only ingest; check "--from with --only refused" test "$RC" -eq 2
 run --from; check "--from without a value: exit 2" test "$RC" -eq 2
 
 world; rm -f "$FAKE/sudo_ok"; run
@@ -84,7 +91,7 @@ check "sudo needs a password and there is no terminal: stops at the first sudo p
 world; rm -f "$FAKE/sudo_ok"; run --only migrate,build
 check "phases that need no sudo run without it" bash -c "[ '$RC' -eq 0 ] && [ \$(wc -l <'$CALLS' | tr -d ' ') -eq 2 ]"
 world; run --only aws --yes
-check "browser phase with --yes: runs without a pause" bash -c "[ '$RC' -eq 0 ] && grep -q 'build.sh aws' '$CALLS'"
+check "browser phase with --yes: runs without a pause" bash -c "[ '$RC' -eq 0 ] && grep -q 'cat-ctl.sh aws' '$CALLS'"
 world; run --only aws
 check "browser phase without a terminal: runs, no pause" bash -c "[ '$RC' -eq 0 ] && ! grep -q 'Press Enter' '$TMP/out'"
 

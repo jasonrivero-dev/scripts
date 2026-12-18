@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 source "$SCRIPT_DIR/api-lib.sh"
 
-BUILD_CONF="$SCRIPT_DIR/build.conf"
+BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
 BUNDLE_PREFIX="novarc-bundle-"
 URL=""; NO_TOKEN=0; RAW=0; QUERY=""; ROUTE=""; METHOD=""; BODY=""; CFG=""; OUT=""
 
@@ -26,7 +26,7 @@ answer, 2 for a wrong command or option.
           after the first colon.
   list    GET /bundle-versions with the paging and filter options above.
   robots  POST /robots/batch. REF is ROBOT_ID, or BUCKET:ROBOT_ID. BUCKET is a full bucket name or the key of a [robot_data.<key>]
-          section of the sync config (build.conf), which is mapped to its full bucket name.
+          section of the sync config (cat-ctl.conf), which is mapped to its full bucket name.
 
 Options (any command):
   --url URL     server address (default http://$API_BIND)

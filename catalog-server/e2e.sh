@@ -11,20 +11,21 @@ source "$REPO_ROOT/lib/dev-log-lib"
 PHASES=(
   "prerequisites|sudo|install the toolchain, PostgreSQL, AWS CLI, sqlx-cli, cargo-deb, cargo-audit|install-prerequisites.sh"
   "database|sudo|role, databases catalog and catalog_test, /etc/novarc/catalog files|setup-database.sh"
-  "access|sudo|novarc group, your membership, modes and ACLs of the novarc files|build.sh access"
-  "migrate|-|apply the pending migrations|build.sh migrate"
-  "build|-|cargo build --workspace --release|build.sh build"
-  "test-unit|-|format check, lint and unit tests|build.sh test --stage fmt --stage lint --stage unit"
-  "test-integration|-|integration tests, PostgreSQL ones on catalog_test|build.sh test --stage integration"
-  "audit|-|cargo audit of the dependencies, accepted advisories from audit-accepted.txt|build.sh test --stage audit"
-  "package|-|cargo deb|build.sh build --deb"
-  "install|sudo|install the package|build.sh install"
-  "aws|browser|novarc AWS credentials and device-code login|build.sh aws"
-  "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|build.sh config"
-  "run|sudo|first real sync as novarc|build.sh run"
+  "access|sudo|novarc group, your membership, modes and ACLs of the novarc files|cat-ctl.sh access"
+  "migrate|-|apply the pending migrations|cat-ctl.sh migrate"
+  "api-role|sudo|read-only role catalog_api: SELECT on the nine objects, CONNECT on catalog_test|setup-api-role.sh"
+  "build|-|cargo build --workspace --release|cat-ctl.sh build"
+  "test-unit|-|format check, lint and unit tests|cat-ctl.sh test --stage fmt --stage lint --stage unit"
+  "test-integration|-|integration tests, PostgreSQL ones on catalog_test|cat-ctl.sh test --stage integration"
+  "audit|-|cargo audit of the dependencies, accepted advisories from audit-accepted.txt|cat-ctl.sh test --stage audit"
+  "package|-|cargo deb|cat-ctl.sh build --deb"
+  "install|sudo|install the package|cat-ctl.sh install"
+  "aws|browser|novarc AWS credentials and device-code login|cat-ctl.sh aws"
+  "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|cat-ctl.sh config"
+  "ingest|sudo|first real sync as novarc|cat-ctl.sh ingest"
   "robot-seed|-|synthetic robot: bundle mapping, installed flags and other software proved on the views, then removed|robot-seed.sh all"
-  "trigger|sudo|one run through the systemd unit (unit file, service user, sandbox)|build.sh trigger"
-  "status|-|binary, database, service, timer, AWS|build.sh status"
+  "trigger|sudo|one run through the systemd unit (unit file, service user, sandbox)|cat-ctl.sh trigger"
+  "status|-|binary, database, service, timer, AWS|cat-ctl.sh status"
   "report|-|what the catalog database holds|catalog-report.sh"
 )
 NAMES=(); NEEDS=(); DESCS=(); CMDS=()
@@ -38,7 +39,7 @@ Usage: $(basename "$0") [--from PHASE | --only PHASE[,PHASE...]] [--yes]
        $(basename "$0") --list
        $(basename "$0") -h | --help
 
-Goes through every phase in order and stops at the first failure, naming it. Every phase is the script or build.sh command
+Goes through every phase in order and stops at the first failure, naming it. Every phase is the script or cat-ctl.sh command
 listed by --list, which is idempotent: run the whole thing again, or only part of it.
 
   --list          print the phases, what each needs from you and its command

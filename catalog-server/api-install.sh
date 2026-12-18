@@ -16,7 +16,7 @@ usage() {
 Usage: $(basename "$0") [--check]
        $(basename "$0") -h | --help
 
-Installs the server binary built in the catalog-server checkout (build.conf CATALOG_REPO, SERVER_BINARY of $(basename "$API_CONF")) as
+Installs the server binary built in the catalog-server checkout (cat-ctl.conf CATALOG_REPO, SERVER_BINARY of $(basename "$API_CONF")) as
 API_INSTALL_BINARY (root:root, mode API_INSTALL_MODE) through sudo, because the checkout is not readable by SERVICE_USER. Run it after
 every build of the server. Each step checks first and prints "already ..." or "created". Exits 1 when a step failed.
 
@@ -30,10 +30,10 @@ USAGE
 
 step_built() {
   local newer
-  [ -x "$BUILT" ] || { error "[1/3] built binary: missing ($BUILT): run ./build.sh build"; return 1; }
+  [ -x "$BUILT" ] || { error "[1/3] built binary: missing ($BUILT): run ./cat-ctl.sh build"; return 1; }
   log "[1/3] built binary: $BUILT, $(binary_age "$BUILT")"
   newer="$(source_newer "$BUILT")"
-  [ -z "$newer" ] || warn "[1/3] built binary: older than $newer; run ./build.sh build to include the change"
+  [ -z "$newer" ] || warn "[1/3] built binary: older than $newer; run ./cat-ctl.sh build to include the change"
 }
 
 step_install() {

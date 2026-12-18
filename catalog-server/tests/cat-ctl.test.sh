@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests build.sh with fake cargo, sqlx, aws, systemctl, sudo and journalctl on a private PATH. Touches nothing real.
+# Tests cat-ctl.sh with fake cargo, sqlx, aws, systemctl, sudo and journalctl on a private PATH. Touches nothing real.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -17,18 +17,19 @@ mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME" "$TMP/mk"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 cp "$SRC/sync-profiles.awk" "$R/catalog-server/"
-cp "$SRC/build.sh" "$SRC/build.conf" "$SRC/database.conf" "$SRC/api.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
-sed -i "s|^PROGRESS_POLL_SECONDS=.*|PROGRESS_POLL_SECONDS=0.05|; s|^PROGRESS_HEARTBEAT_SECONDS=.*|PROGRESS_HEARTBEAT_SECONDS=1|" "$R/catalog-server/build.conf"
+cp "$SRC/cat-ctl.sh" "$SRC/cat-ctl.conf" "$SRC/database.conf" "$SRC/api.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+cp -R "$SRC/lib" "$R/catalog-server/"
+sed -i "s|^PROGRESS_POLL_SECONDS=.*|PROGRESS_POLL_SECONDS=0.05|; s|^PROGRESS_HEARTBEAT_SECONDS=.*|PROGRESS_HEARTBEAT_SECONDS=1|" "$R/catalog-server/cat-ctl.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|" "$R/catalog-server/api.conf"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
 for s in install-prerequisites setup-database; do
   printf '#!/bin/bash\necho "%s $*" >>"$FAKE/calls.log"\n[ -f "$FAKE/fail_%s" ] && exit 1\nexit 0\n' "$s" "$s" >"$R/catalog-server/$s.sh"; chmod +x "$R/catalog-server/$s.sh"
 done
-sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RUN_CONFIG=.*|RUN_CONFIG=$ETC/catalog-sync.toml|; s|^RUN_PATH=.*|RUN_PATH=$BIN|; s|^NOVARC_HOME=.*|NOVARC_HOME=$NH|; s|^OWNER_AWS_CONFIG=.*|OWNER_AWS_CONFIG=$OWNERCFG|" "$R/catalog-server/build.conf"
-sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$C|; s|^SYSTEM_LOG_DIR=.*|SYSTEM_LOG_DIR=$TMP/syslog|; s|^DROPIN_DIR=.*|DROPIN_DIR=$TMP/run/timer.d|" "$R/catalog-server/build.conf"
-sed -i "s|^SERVER_RUN_BINARY=.*|SERVER_RUN_BINARY=$TMP/opt/novarc/catalog/catalog-server|" "$R/catalog-server/build.conf"
-B="$R/catalog-server/build.sh"
-for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp find; do
+sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RUN_CONFIG=.*|RUN_CONFIG=$ETC/catalog-sync.toml|; s|^RUN_PATH=.*|RUN_PATH=$BIN|; s|^NOVARC_HOME=.*|NOVARC_HOME=$NH|; s|^OWNER_AWS_CONFIG=.*|OWNER_AWS_CONFIG=$OWNERCFG|" "$R/catalog-server/cat-ctl.conf"
+sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$C|; s|^SYSTEM_LOG_DIR=.*|SYSTEM_LOG_DIR=$TMP/syslog|; s|^DROPIN_DIR=.*|DROPIN_DIR=$TMP/run/timer.d|" "$R/catalog-server/cat-ctl.conf"
+sed -i "s|^SERVER_RUN_BINARY=.*|SERVER_RUN_BINARY=$TMP/opt/novarc/catalog/catalog-server|" "$R/catalog-server/cat-ctl.conf"
+B="$R/catalog-server/cat-ctl.sh"
+for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp find fold; do
   ln -s "$(command -v "$t")" "$BIN/$t"
 done
 fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
@@ -114,8 +115,8 @@ esac
 X
 fake dpkg-deb <<'X'
 #!/bin/bash
-mk_x() { mkdir -p "$1/opt/novarc/catalog" "$1/lib/systemd/system"; echo "ELF password" >"$1/opt/novarc/catalog/catalog-server"
-  echo "bind = 127.0.0.1" >"$1/opt/novarc/catalog/catalog-server.toml"; echo "[Service]" >"$1/lib/systemd/system/novarc-catalog-server.service"; }
+mk_x() { mkdir -p "$1/opt/novarc/catalog" "$1/usr/lib/systemd/system"; echo "ELF password" >"$1/opt/novarc/catalog/catalog-server"
+  echo "bind = 127.0.0.1" >"$1/opt/novarc/catalog/catalog-server.toml"; echo "[Service]" >"$1/usr/lib/systemd/system/novarc-catalog-server.service"; }
 mk_c() { printf '#!/bin/sh\necho "created: x"\n' >"$1/postinst"; printf '#!/bin/sh\necho "already: x"\n' >"$1/postrm"; echo "Package: x" >"$1/control"; }
 case "$1" in
   -f) cat "$FAKE/debver" 2>/dev/null || echo 0.1.0 ;;
@@ -123,7 +124,8 @@ case "$1" in
         echo "drwxr-xr-x root/root 0 2026-12-17 10:00 ./"
         echo "-rwxr-xr-x root/root 1234 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml"
-        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service"; fi ;;
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service"
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright"; fi ;;
   -x) if [ -d "$FAKE/xtree" ]; then cp -r "$FAKE/xtree/." "$3"; else mk_x "$3"; fi ;;
   -e) if [ -d "$FAKE/ctl" ]; then cp -r "$FAKE/ctl/." "$3"; else mk_c "$3"; fi ;;
   *) exit 1 ;;
@@ -338,7 +340,7 @@ sed -i 's/^DB_TEST_NAME=.*/DB_TEST_NAME=catalog_test/' "$R/catalog-server/databa
 world; echo "postgres://catalog:$PWS@127.0.0.1:5432/catalog?sslmode=disable" | sed 's/^/CATALOG_SYNC_DATABASE__URL=/' >"$ETC/catalog.env"; run test
 check "test URL keeps the query string" has "5432/catalog_test?sslmode=disable" "$FAKE/testurl.seen"
 
-# run as the service user
+# ingest as the service user
 RB="$TMP/opt/novarc/catalog/catalog-sync"; export RB
 mkrun() { mkdir -p "$(dirname "$RB")"; cat >"$RB" <<Y
 #!/bin/bash
@@ -348,35 +350,35 @@ printf '%s' "\${CATALOG_SYNC_DATABASE__URL-}" >"$FAKE/url.seen"
 exit 0
 Y
 chmod +x "$RB"; mkinstalled; }
-world; mkrun; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run run
-check "run: exit 0 and runs the binary as novarc with the config" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo -u novarc env' '$CALLS' && grep -q 'catalog-sync --config $ETC/catalog-sync.toml' '$CALLS'"
+world; mkrun; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run ingest
+check "ingest: exit 0 and runs the binary as novarc with the config" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo -u novarc env' '$CALLS' && grep -q 'catalog-sync --config $ETC/catalog-sync.toml' '$CALLS'"
 export AMBIENT_VAR=leak
-check "run: the binary gets the URL from the env file, through the environment only" bash -c "[ \"\$(cat '$FAKE/url.seen')\" = 'postgres://catalog:$PWS@127.0.0.1:5432/catalog' ] && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
-check "run: the URL value is in no command line, log or output" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
-check "run: nothing ambient reaches the binary (empty environment plus HOME, PATH and the file's variables)" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'AMB=unset' && grep '^catalog-sync' '$CALLS' | grep -q 'KEY=unset'"
-check "run: HOME is the novarc home and PATH is RUN_PATH" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH' && grep '^catalog-sync' '$CALLS' | grep -q 'PATH=$BIN'"
-check "run: the sync runs with the novarc HOME" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH'"
-check "run: ambient AWS keys unset inside the service user's call" bash -c "grep 'catalog-sync --config' '$CALLS' | grep -q 'KEY=unset' && ! grep -q AMBIENT '$CALLS'"
-check "run: AWS login is checked before the run" bash -c "grep -n 'sts get-caller-identity\|^catalog-sync' '$CALLS' | head -1 | grep -q 'sts'"
-world; mkrun; printf '# comment\nEXTRA_SETTING=1\n\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:%s@127.0.0.1:5432/catalog\n' "$PWS" >"$ETC/catalog.env"; run run
-check "run: every NAME=value line of the env file is loaded like systemd does, comments ignored" bash -c "[ '$RC' -eq 0 ] && grep '^catalog-sync' '$CALLS' | grep -q 'EXTRA=1' && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
-world; mkrun; printf 'OTHER=1\n' >"$ETC/catalog.env"; run run
-check "run: env file without the URL key: exit 1, binary never called, no value printed" bash -c "[ '$RC' -eq 1 ] && grep -q 'CATALOG_SYNC_DATABASE__URL is not set' '$TMP/out' && ! grep -q '^catalog-sync' '$CALLS'"
-world; mkrun; rm -f "$ETC/catalog.env"; run run
-check "run: no env file: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
-world; mkrun; run run --force --source unstable-packages
-check "run: --force and --source passed through" has "catalog-sync --config $ETC/catalog-sync.toml --force --source unstable-packages" "$CALLS"
-world; mkrun; touch "$FAKE/fail_run"; run run
-check "run: a failing sync gives its exit code" bash -c "[ '$RC' -eq 3 ] && grep -q 'run: failed (exit 3)' '$TMP/out'"
-for bad in "--bogus" "--source" "--source a;b" "--config x" "--source ../x"; do world; mkrun; run run $bad; check "run '$bad' refused: exit 2, binary never called" bash -c "[ '$RC' -eq 2 ] && ! grep -q '^catalog-sync' '$CALLS'"; done
-world; rm -f "$RB"; run run
-check "run without the package: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'sso login' '$CALLS'"
-world; mkrun; rm -f "$FAKE/user"; run run
-check "run without the user novarc: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'user novarc' '$TMP/out'"
-world; mkrun; rm -f "$ETC/catalog-sync.toml"; run run
-check "run without the config: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'catalog-sync.toml' '$TMP/out'"
-world; mkrun; touch "$FAKE/login_fails"; run run
-check "run with AWS login failing: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
+check "ingest: the binary gets the URL from the env file, through the environment only" bash -c "[ \"\$(cat '$FAKE/url.seen')\" = 'postgres://catalog:$PWS@127.0.0.1:5432/catalog' ] && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
+check "ingest: the URL value is in no command line, log or output" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
+check "ingest: nothing ambient reaches the binary (empty environment plus HOME, PATH and the file's variables)" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'AMB=unset' && grep '^catalog-sync' '$CALLS' | grep -q 'KEY=unset'"
+check "ingest: HOME is the novarc home and PATH is RUN_PATH" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH' && grep '^catalog-sync' '$CALLS' | grep -q 'PATH=$BIN'"
+check "ingest: the sync runs with the novarc HOME" bash -c "grep '^catalog-sync' '$CALLS' | grep -q 'HOME=$NH'"
+check "ingest: ambient AWS keys unset inside the service user's call" bash -c "grep 'catalog-sync --config' '$CALLS' | grep -q 'KEY=unset' && ! grep -q AMBIENT '$CALLS'"
+check "ingest: AWS login is checked before it runs the sync" bash -c "grep -n 'sts get-caller-identity\|^catalog-sync' '$CALLS' | head -1 | grep -q 'sts'"
+world; mkrun; printf '# comment\nEXTRA_SETTING=1\n\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:%s@127.0.0.1:5432/catalog\n' "$PWS" >"$ETC/catalog.env"; run ingest
+check "ingest: every NAME=value line of the env file is loaded like systemd does, comments ignored" bash -c "[ '$RC' -eq 0 ] && grep '^catalog-sync' '$CALLS' | grep -q 'EXTRA=1' && grep '^catalog-sync' '$CALLS' | grep -q 'URL=set'"
+world; mkrun; printf 'OTHER=1\n' >"$ETC/catalog.env"; run ingest
+check "ingest: env file without the URL key: exit 1, binary never called, no value printed" bash -c "[ '$RC' -eq 1 ] && grep -q 'CATALOG_SYNC_DATABASE__URL is not set' '$TMP/out' && ! grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; rm -f "$ETC/catalog.env"; run ingest
+check "ingest: no env file: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; run ingest --force --source unstable-packages
+check "ingest: --force and --source passed through" has "catalog-sync --config $ETC/catalog-sync.toml --force --source unstable-packages" "$CALLS"
+world; mkrun; touch "$FAKE/fail_run"; run ingest
+check "ingest: a failing sync gives its exit code" bash -c "[ '$RC' -eq 3 ] && grep -q 'ingest: failed (exit 3)' '$TMP/out'"
+for bad in "--bogus" "--source" "--source a;b" "--config x" "--source ../x"; do world; mkrun; run ingest $bad; check "ingest '$bad' refused: exit 2, binary never called" bash -c "[ '$RC' -eq 2 ] && ! grep -q '^catalog-sync' '$CALLS'"; done
+world; rm -f "$RB"; run ingest
+check "ingest without the package: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'not installed' '$TMP/out' && ! grep -q 'sso login' '$CALLS'"
+world; mkrun; rm -f "$FAKE/user"; run ingest
+check "ingest without the user novarc: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'user novarc' '$TMP/out'"
+world; mkrun; rm -f "$ETC/catalog-sync.toml"; run ingest
+check "ingest without the config: not installed, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'catalog-sync.toml' '$TMP/out'"
+world; mkrun; touch "$FAKE/login_fails"; run ingest
+check "ingest with AWS login failing: exit 1, binary never called" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-sync' '$CALLS'"
 
 # stages, migrate, access, aws, install as separate commands
 world; run test --stage unit
@@ -417,15 +419,15 @@ check "install without the server package: exit 1, names the build command" bash
 world; run build --deb
 check "build --deb: cargo deb for both packages" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q 'cargo deb -p catalog-server' '$CALLS'"
 check "build --deb: prints both package paths" bash -c "grep -q 'package: .*novarc-catalog-sync_0.1.0_amd64.deb' '$TMP/out' && grep -q 'package: .*novarc-catalog-server_0.1.0_amd64.deb' '$TMP/out'"
-check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (3 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
+check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (4 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
 
 world; echo "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" >"$FAKE/deb.list"; run build --deb
 check "content check: a missing file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ from SERVER_DEB_FILE' '$TMP/out'"
-world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./etc/extra" >"$FAKE/deb.list"; run build --deb
+world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./etc/extra" >"$FAKE/deb.list"; run build --deb
 check "content check: an extra file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
-world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" >"$FAKE/deb.list"; run build --deb
+world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright" >"$FAKE/deb.list"; run build --deb
 check "content check: a wrong mode fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
-world; printf '%s\n' "-rwsr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./lib/systemd/system/novarc-catalog-server.service" >"$FAKE/deb.list"; run build --deb
+world; printf '%s\n' "-rwsr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service" "-rw-r--r-- root/root 1 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright" >"$FAKE/deb.list"; run build --deb
 check "content check: a setuid binary fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ' '$TMP/out'"
 
 world; mkdir -p "$FAKE/ctl"; printf '#!/bin/sh\necho ok\n' >"$FAKE/ctl/postinst"; run build --deb
@@ -433,11 +435,11 @@ check "content check: a missing maintainer script fails" bash -c "[ '$RC' -eq 1 
 world; mkdir -p "$FAKE/ctl"; printf '#!/bin/sh\nif then\n' >"$FAKE/ctl/postinst"; printf '#!/bin/sh\necho ok\n' >"$FAKE/ctl/postrm"; run build --deb
 check "content check: sh -n failure on a maintainer script fails" bash -c "[ '$RC' -eq 1 ] && grep -q 'sh -n fails on postinst' '$TMP/out'"
 
-world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system" "$FAKE/xtree/etc/novarc/catalog"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; echo k >"$FAKE/xtree/etc/novarc/catalog/jwt.pem"; run build --deb
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/usr/lib/systemd/system" "$FAKE/xtree/etc/novarc/catalog"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; echo k >"$FAKE/xtree/etc/novarc/catalog/jwt.pem"; run build --deb
 check "content check: a key file name fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'jwt.pem matches the denied pattern' '$TMP/out'"
-world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo 'url = "postgres://x"' >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; run build --deb
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/usr/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo 'url = "postgres://x"' >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; run build --deb
 check "content check: a database URL in a shipped file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q \"catalog-server.toml holds the denied text 'postgres://'\" '$TMP/out'"
-world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/lib/systemd/system"; echo "binary has password and PRIVATE KEY" >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/lib/systemd/system/novarc-catalog-server.service"; run build --deb
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/usr/lib/systemd/system"; echo "binary has password and PRIVATE KEY" >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; run build --deb
 check "content check: denied text inside the binary alone does not fail" bash -c "[ '$RC' -eq 0 ]"
 
 # novarc AWS credentials: only .aws is created in the home, nothing else is touched
@@ -654,6 +656,33 @@ run config; check "config again: robot_data tables already present, nothing appe
 world; mkinstalled; run config
 check "config with no robot_data table in the repository config: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'has no robot_data table' '$TMP/out'"
 
+world; mkinstalled; run prune
+check "prune with no robot_data table anywhere: already, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has no stale robot_data table' '$TMP/out'"
+
+world; mkinstalled
+printf '\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "swr-test"\n' >>"$C/config/catalog-sync.toml"
+printf '\n[robot_data.swr-test]\nbucket = "novarc-data-us-west-2-swr-test"\naws_profile = "swr-test"\n\n[robot_data.swr-staging]\nbucket = "novarc-data-us-west-2-swr-staging"\naws_profile = "swr-staging"\n' >>"$IC"
+cp "$IC" "$TMP/before.toml"; run prune
+check "prune: exit 0, the stale table named, backup made" bash -c "[ '$RC' -eq 0 ] && grep -q 'prune: 1 robot_data table(s) removed' '$TMP/out' && grep -q 'swr-staging' '$TMP/out'"
+check "prune: the stale table is gone" bash -c "! grep -q '\\[robot_data.swr-staging\\]' '$IC' && ! grep -q 'novarc-data-us-west-2-swr-staging' '$IC'"
+check "prune: the other robot_data table is untouched" bash -c "grep -A2 '\\[robot_data.swr-test\\]' '$IC' | grep -q 'aws_profile = \"swr-test\"'"
+check "prune: every other line is unchanged, in order" bash -c "head -n -3 '$TMP/before.toml' >'$TMP/expected.toml'; diff '$TMP/expected.toml' '$IC'"
+check "prune: backup written with the old (stale) content" bash -c "ls '$ETC'/catalog-sync.toml.bak-* | wc -l | grep -qx 1 && cmp -s \$(ls '$ETC'/catalog-sync.toml.bak-*) '$TMP/before.toml'"
+check "prune: file stays root:novarc 640" has "640 root:novarc" "$IMETA"
+run prune
+check "prune again: already, no second backup, file unchanged" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has no stale robot_data table' '$TMP/out' && [ \$(ls '$ETC'/catalog-sync.toml.bak-* | wc -l) -eq 1 ]"
+
+world; mkinstalled; cp "$IC" "$TMP/baseline.toml"
+printf '[robot_data.swr-staging]\nbucket = "novarc-data-us-west-2-swr-staging"\naws_profile = "swr-staging"\n' >>"$IC"
+run prune
+check "prune never touches source or artifacts tables, only robot_data (file returns to the pre-stale baseline)" bash -c "diff '$TMP/baseline.toml' '$IC'"
+
+world; run prune
+check "prune: config not installed yet: nothing to prune, exit 0, no file created" bash -c "[ '$RC' -eq 0 ] && grep -q 'nothing to prune' '$TMP/out' && ! test -e '$IC'"
+world; mkinstalled; rm -f "$C/config/catalog-sync.toml"; run prune
+check "prune: repo config missing: exit 1" test "$RC" -eq 1
+world; mkinstalled; run prune --x; check "prune with an option: exit 2" test "$RC" -eq 2
+
 dworld; run deny swr-test
 check "deny: exit 0, only the swr-test table gets ota3-dev, backup made, message says allow" bash -c "[ '$RC' -eq 0 ] && grep -q 'robot_data:swr-test now uses profile ota3-dev' '$TMP/out' && diff <(awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC') <(echo '\"ota3-dev\"') && ! diff -q '$IC' '$TMP/pre-deny.toml' >/dev/null && grep -l -x 'aws_profile = \"ota3-prod\"' '$ETC'/catalog-sync.toml.bak-* >/dev/null"
 check "deny: every other line unchanged (one line differs)" bash -c "[ \$(diff '$IC' '$TMP/pre-deny.toml' | grep -c '^<') -eq 1 ]"
@@ -675,8 +704,8 @@ world; run deny swr-test; check "deny with no installed config: exit 1" test "$R
 world; mkinstalled; printf 'x = 1\n' >"$IC"; run config
 check "config: installed file without sources: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && [ \"\$(cat '$IC')\" = 'x = 1' ]"
 
-world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run run
-check "run: adds the profile lines before it runs the binary" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ] && grep -q '^catalog-sync' '$CALLS'"
+world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod"; run ingest
+check "ingest: adds the profile lines before it runs the binary" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c '^aws_profile' '$IC') -eq 5 ] && grep -q '^catalog-sync' '$CALLS'"
 world; mkrun; mkinstalled; touch "$FAKE/login_ota3-dev" "$FAKE/login_ota3-prod" "$FAKE/installed"; run start
 check "start: adds the profile lines too" bash -c "[ \$(grep -c '^aws_profile' '$IC') -eq 5 ]"
 check "config: no command or output carries the database password" bash -c "! grep -q '$PWS' '$CALLS' '$TMP/out'"
@@ -700,7 +729,7 @@ world; run test
 check "test without --stage includes the audit row" bash -c "grep -qE '^PASS +audit' '$TMP/out'"
 run test --stage bogus; check "test: bad stage exit 2" test "$RC" -eq 2
 
-check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/build.sh' '$SRC/build.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
+check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/cat-ctl.sh' '$SRC/cat-ctl.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
 
 echo
 echo "passed $PASSES, failed $FAILS"

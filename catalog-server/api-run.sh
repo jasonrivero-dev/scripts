@@ -17,7 +17,7 @@ usage() {
 Usage: $(basename "$0") [--check] [--binary PATH]
        $(basename "$0") -h | --help
 
-Starts the catalog server as SERVICE_USER (build.conf) in the foreground; Ctrl-C stops it. It runs
+Starts the catalog server as SERVICE_USER (cat-ctl.conf) in the foreground; Ctrl-C stops it. It runs
   API_INSTALL_BINARY --config CONF_DIR/SERVER_CONF
 with an empty environment plus HOME, PATH and the lines of CONF_DIR/SERVER_ENV, so the database URL reaches the server through
 its environment only: it is never on a command line or on the screen. Nothing of the shell's environment is passed on.
@@ -37,12 +37,12 @@ binary_report() { # age of the binary; warnings when the build or its sources ar
   [ "$1" = "$API_INSTALL_BINARY" ] && [ -x "$built" ] || return 0
   [ "$(binary_sha "$1")" = "$(binary_sha "$built")" ] || warn "binary: differs from the build ($built, $(binary_age "$built")): run api-install.sh"
   newer="$(source_newer "$built")"
-  [ -z "$newer" ] || warn "binary: the build is older than $newer: run ./build.sh build, then api-install.sh"
+  [ -z "$newer" ] || warn "binary: the build is older than $newer: run ./cat-ctl.sh build, then api-install.sh"
 }
 
 checks() { # prints one line per missing piece; returns 1 when any is missing
   local bin="$1" rc=0
-  [ -x "$bin" ] || { error "binary: not installed ($bin): run ./build.sh build, then api-install.sh"; rc=1; }
+  [ -x "$bin" ] || { error "binary: not installed ($bin): run ./cat-ctl.sh build, then api-install.sh"; rc=1; }
   if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
     [ ! -x "$bin" ] || as_service test -x "$bin" || { error "binary: $SERVICE_USER cannot execute $bin (a directory on its path is not readable by $SERVICE_USER): run api-install.sh"; rc=1; }
   else error "user $SERVICE_USER: missing (the package or setup-database.sh creates it)"; rc=1; fi

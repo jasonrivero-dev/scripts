@@ -15,12 +15,12 @@ BIN="$TMP/bin"; FAKE="$TMP/fake"; export BIN FAKE
 R="$TMP/repo"
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC/catalog-host.sh" "$SRC/catalog-host.conf" "$SRC/build.conf" "$SRC/database.conf" "$R/catalog-server/"
+cp "$SRC/catalog-host.sh" "$SRC/catalog-host.conf" "$SRC/cat-ctl.conf" "$SRC/database.conf" "$R/catalog-server/"
 S="$R/catalog-server/catalog-host.sh"
 C="$R/catalog-server/catalog-host.conf"
 PRISTINE="$TMP/catalog-host.conf.pristine"; cp "$C" "$PRISTINE"
-BC="$R/catalog-server/build.conf"; DC="$R/catalog-server/database.conf"
-cp "$BC" "$TMP/build.conf.pristine"; cp "$DC" "$TMP/database.conf.pristine"
+BC="$R/catalog-server/cat-ctl.conf"; DC="$R/catalog-server/database.conf"
+cp "$BC" "$TMP/cat-ctl.conf.pristine"; cp "$DC" "$TMP/database.conf.pristine"
 H="$TMP/host"; DEBDIR="$TMP/catalog/target/debian"; DEBVER="$TMP/debver"; export H FAKE
 for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp basename wc tee test true timeout ls find tail; do
   ln -s "$(type -P "$t")" "$BIN/$t"
@@ -91,14 +91,14 @@ rc() { cat "$TMP/rc"; }
 wipe() { [ -d "$1" ] && find "$1" -mindepth 1 -delete; return 0; }
 drop_debs() { find "$DEBDIR" -name '*.deb' -delete; }
 reset() {
-  cp "$PRISTINE" "$C"; cp "$TMP/build.conf.pristine" "$BC"; cp "$TMP/database.conf.pristine" "$DC"
+  cp "$PRISTINE" "$C"; cp "$TMP/cat-ctl.conf.pristine" "$BC"; cp "$TMP/database.conf.pristine" "$DC"
   wipe "$H"; wipe "$FAKE"; mkdir -p "$H" "$DEBDIR"; drop_debs; touch "$DEBDIR/novarc-catalog-sync_1.0.0_amd64.deb"; echo 1.0.0 >"$DEBVER"
   sed -i "s#^INSTALLED_CONFIG=.*#INSTALLED_CONFIG=$H/catalog-sync.toml#; s#^PROFILE_FILE=.*#PROFILE_FILE=$H/aws-config#" "$C"
   sed -i "s#^CATALOG_REPO=.*#CATALOG_REPO=$TMP/catalog#" "$BC"
   sed -i "s#^ENV_FILE=.*#ENV_FILE=$H/catalog.env#" "$DC"
   cp "$BIN/psql.keep" "$BIN/psql"
 }
-BUCKET_KEYS="swr-test swr-staging novai-test novai-prod cat-prod"
+BUCKET_KEYS="swr-test novai-test novai-prod cat-prod"
 host_installed() { # a host with everything in place and a healthy sync
   local k
   echo 1.0.0 >"$H/pkg"; touch "$H/db" "$H/catalog.env" "$H/aws-config"; echo enabled >"$H/timer.enabled"; echo active >"$H/timer.active"
@@ -231,10 +231,10 @@ reset; dev_ready; host_installed; run status
 check "status on a healthy host exits 0" rc_is 0
 check "status: package equals the local .deb" has "ok package novarc-catalog-sync 1.0.0 equals the local .deb" "$TMP/out"
 check "status: config mode and owner" has "ok config $H/catalog-sync.toml is 640 root:novarc" "$TMP/out"
-check "status: one readable line per bucket" bash -c "[ \"\$(grep -c 'readable with profile' '$TMP/out')\" = 5 ]"
+check "status: one readable line per bucket" bash -c "[ \"\$(grep -c 'readable with profile' '$TMP/out')\" = 4 ]"
 check "status: timer enabled and active" has "ok timer novarc-catalog-sync.timer enabled and active" "$TMP/out"
 check "status: sync exit 0" has "ok sync run exited 0" "$TMP/out"
-check "status: one robot data line per bucket" bash -c "[ \"\$(grep -c 'reported, 0 failed' '$TMP/out')\" = 5 ]"
+check "status: one robot data line per bucket" bash -c "[ \"\$(grep -c 'reported, 0 failed' '$TMP/out')\" = 4 ]"
 check "status runs exactly one sync" bash -c "[ \"\$(grep -c start '$FAKE/systemctl.log')\" = 1 ]"
 check "bucket probe uses the profile file, profile and region" has "AWS_CONFIG_FILE=$H/aws-config s3api list-objects-v2 --bucket novarc-data-us-west-2-swr-test --max-items 1 --profile swr-test --region us-west-2" "$FAKE/aws.log"
 check "bucket probe runs as the service user" has "sudo env AWS_CONFIG_FILE=$H/aws-config aws" "$FAKE/sudo.log"

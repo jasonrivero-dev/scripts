@@ -44,7 +44,7 @@ listen() { python3 -c 'import socket,sys,time; s=socket.socket(); s.setsockopt(s
 
 setup() {
   rm -rf "$R/catalog-server" "$FAKE"/* "$ST"; mkdir -p "$CAT" "$WT/server/bin" "$WT/app/lib" "$WT/app/web" "$ST"
-  cp "$SRC"/{api-lib.sh,api.conf,database.conf,build.conf,protected-lib.sh} "$CAT/"
+  cp "$SRC"/{api-lib.sh,api.conf,database.conf,cat-ctl.conf,protected-lib.sh} "$CAT/"
   cp "$SRC/web-test/web-test.sh" "$SRC/web-test/web-test.conf" "$WT/"
   printf 'name: x\n' >"$WT/server/pubspec.yaml"; printf 'name: y\n' >"$WT/app/pubspec.yaml"
   sleep 0.05; touch "$WT/server/pubspec.lock" "$WT/app/pubspec.lock"

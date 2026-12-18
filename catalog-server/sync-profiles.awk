@@ -3,6 +3,8 @@
 # the file with a missing aws_profile line added right after the table's bucket line. No other line is changed.
 # mode=tables prints the complete text of every robot_data table whose id is in `want`, each followed by a blank line.
 # mode=plan_set / mode=apply_set: the same for every id in `want` whose profile is missing or different; the line is added or replaced.
+# mode=plan_prune prints "stale <id>" for every robot_data table whose id is not in `want`; mode=apply_prune prints the file
+# with those tables removed whole. No other table, including source and artifacts tables, is touched.
 BEGIN {
   n = split(want, w, "\n")
   for (i = 1; i <= n; i++) { p = index(w[i], "="); if (p > 0) wantp[substr(w[i], 1, p - 1)] = substr(w[i], p + 1) }
@@ -39,6 +41,8 @@ function flush(   i, last, add, chg) {
     for (i = 1; i <= last; i++) print buf[i]
     print ""
   }
+  if (mode == "plan_prune" && kind == "robot_data" && id != "" && !(id in wantp)) print "stale " id
+  if (mode == "apply_prune" && !(kind == "robot_data" && id != "" && !(id in wantp))) { for (i = 1; i <= n; i++) print buf[i] }
   n = 0; kind = ""; id = ""; prof = ""; bucketline = 0; profline = 0
 }
 /^\[\[sources\]\]/ { flush(); kind = "source"; buf[++n] = $0; next }

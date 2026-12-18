@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 
 HOST_CONF="$SCRIPT_DIR/catalog-host.conf"
-BUILD_CONF="$SCRIPT_DIR/build.conf"
+BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
 DB_CONF="$SCRIPT_DIR/database.conf"
 CONF_NAME="$(basename "$HOST_CONF")"
 DEFAULT_ENV=""; REMOTE_TMP_PREFIX=""; PROFILE_FILE=""; PROFILE_DIR_MODE=""; PROFILE_FILE_MODE=""; SERVICE_USER=""; SERVICE_GROUP=""

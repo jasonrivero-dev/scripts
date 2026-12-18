@@ -8,7 +8,7 @@ KEY_BITS=""; TOKEN_TTL_SECONDS=""; TOKEN_MIN_REMAINING_SECONDS=""; TOKEN_ISSUER=
 SERVER_CONF=""; SERVER_ENV=""; SERVER_ENV_KEY=""; PUBLIC_KEY_INSTALLED=""; PUBLIC_KEY_MODE=""; SERVER_CONF_MODE=""
 API_BIND=""; LEEWAY_SECONDS=""; DB_MAX_CONNECTIONS=""; DB_CONNECT_TIMEOUT_SECS=""; LOG_LEVEL=""; SERVER_BINARY=""; API_INSTALL_BINARY=""; API_INSTALL_MODE=""
 API_ROLE=""; API_SECRETS_FILE=""; API_GRANTS=""; CLIENT_TIMEOUT_SECONDS=""
-BUILD_CONF="$SCRIPT_DIR/build.conf"
+BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
 CATALOG_REPO=""; SERVICE_USER=""; NOVARC_HOME=""; RUN_PATH=""
 TMPFILES=()
 
@@ -77,7 +77,7 @@ load_build_conf() {
     key="${line%%=*}"; val="${line#*=}"
     case "$key" in CATALOG_REPO|SERVICE_USER|NOVARC_HOME|RUN_PATH) printf -v "$key" '%s' "${val/#\$HOME/$HOME}" ;; esac
   done <"$BUILD_CONF"
-  [ -n "$CATALOG_REPO" ] && [ -n "$SERVICE_USER" ] && [ -n "$NOVARC_HOME" ] && [ -n "$RUN_PATH" ] || { error "build.conf is missing CATALOG_REPO, SERVICE_USER, NOVARC_HOME or RUN_PATH"; exit 1; }
+  [ -n "$CATALOG_REPO" ] && [ -n "$SERVICE_USER" ] && [ -n "$NOVARC_HOME" ] && [ -n "$RUN_PATH" ] || { error "cat-ctl.conf is missing CATALOG_REPO, SERVICE_USER, NOVARC_HOME or RUN_PATH"; exit 1; }
 }
 
 binary_age() { # path -> "modified YYYY-MM-DD HH:MM (N days|hours|minutes ago)"
