@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""HUB-106: adds (or removes) the one weld_monitoring_presets row opensearch-ingester needs to write
-weld_presets_associations for a robot, copied from dev's working row. Default is a report only; the login
-for the DB tunnel comes from DB.secrets and is never printed."""
+"""HUB-106: adds (or removes) the weld_monitoring_presets rows opensearch-ingester needs to write
+weld_presets_associations for a robot - one row per combo in INGEST_PRESET_COMBOS, so perfload can
+cycle a run's weld_summary codes through more than one real gas/wire/joint/thickness/position
+combination. Default is a report only; the login for the DB tunnel comes from DB.secrets and is
+never printed."""
 import json
 import os
 import sys
 
 import psycopg2
 
-from cloud_common import (
-    INGEST_PRESET_PROCEDURE, INGEST_PRESET_SETTINGS, preset_matches_ingest, read_kv, require, scrub_sensitive,
-)
+from cloud_common import INGEST_PRESET_COMBOS, preset_matches_combo, read_kv, require, scrub_sensitive
 
 CONNECT_TIMEOUT_S = 10
 
@@ -23,30 +23,48 @@ def user_id_is_nullable(cur):
 
 
 def seed(cur, robot_id, apply):
-    cur.execute("SELECT id, settings FROM weld_monitoring_presets WHERE robot_id = %s AND deleted_at IS NULL", (robot_id,))
-    existing = [pid for pid, settings in cur.fetchall() if preset_matches_ingest(settings)]
-    if existing:
-        return f"already present: robot {robot_id} has a live matching preset (id {existing[0]})"
-    if not user_id_is_nullable(cur):
-        return "error: weld_monitoring_presets.user_id is not nullable here; a real user id is needed, nothing was written"
-    if not apply:
-        return f"would insert 1 preset (procedure '{INGEST_PRESET_PROCEDURE}', user_id NULL) for robot {robot_id}; run again with --apply"
-    cur.execute("INSERT INTO weld_monitoring_presets (robot_id, user_id, procedure, settings, created_at) "
-                "VALUES (%s, NULL, %s, %s, now()) RETURNING id",
-                (robot_id, INGEST_PRESET_PROCEDURE, json.dumps(INGEST_PRESET_SETTINGS)))
-    return f"created: preset id {cur.fetchone()[0]} for robot {robot_id}"
+    nullable = None
+    lines = []
+    for procedure, settings in INGEST_PRESET_COMBOS.items():
+        cur.execute("SELECT id, settings FROM weld_monitoring_presets WHERE robot_id = %s AND deleted_at IS NULL",
+                    (robot_id,))
+        existing = [pid for pid, s in cur.fetchall() if preset_matches_combo(s, procedure)]
+        if existing:
+            lines.append(f"'{procedure}': already present (id {existing[0]})")
+            continue
+        if nullable is None:
+            nullable = user_id_is_nullable(cur)
+        if not nullable:
+            lines.append(f"error: '{procedure}': weld_monitoring_presets.user_id is not nullable here; "
+                          f"a real user id is needed, nothing was written")
+            continue
+        if not apply:
+            lines.append(f"'{procedure}': would insert 1 preset (user_id NULL) for robot {robot_id}; "
+                          f"run again with --apply")
+            continue
+        cur.execute("INSERT INTO weld_monitoring_presets (robot_id, user_id, procedure, settings, created_at) "
+                    "VALUES (%s, NULL, %s, %s, now()) RETURNING id",
+                    (robot_id, procedure, json.dumps(settings)))
+        lines.append(f"'{procedure}': created preset id {cur.fetchone()[0]} for robot {robot_id}")
+    return "\n".join(lines)
 
 
 def remove(cur, robot_id, apply):
-    cur.execute("SELECT id FROM weld_monitoring_presets WHERE robot_id = %s AND procedure = %s AND deleted_at IS NULL",
-                (robot_id, INGEST_PRESET_PROCEDURE))
-    ids = [row[0] for row in cur.fetchall()]
-    if not ids:
-        return f"already removed: robot {robot_id} has no '{INGEST_PRESET_PROCEDURE}' preset"
-    if not apply:
-        return f"would delete {len(ids)} '{INGEST_PRESET_PROCEDURE}' preset(s) of robot {robot_id}; run again with --apply"
-    cur.execute("DELETE FROM weld_monitoring_presets WHERE id = ANY(%s)", (ids,))
-    return f"created: deleted {len(ids)} '{INGEST_PRESET_PROCEDURE}' preset(s) of robot {robot_id}"
+    lines = []
+    for procedure in INGEST_PRESET_COMBOS:
+        cur.execute("SELECT id FROM weld_monitoring_presets WHERE robot_id = %s AND procedure = %s AND deleted_at IS NULL",
+                    (robot_id, procedure))
+        ids = [row[0] for row in cur.fetchall()]
+        if not ids:
+            lines.append(f"'{procedure}': already removed - robot {robot_id} has no such preset")
+            continue
+        if not apply:
+            lines.append(f"'{procedure}': would delete {len(ids)} preset(s) of robot {robot_id}; "
+                          f"run again with --apply")
+            continue
+        cur.execute("DELETE FROM weld_monitoring_presets WHERE id = ANY(%s)", (ids,))
+        lines.append(f"'{procedure}': deleted {len(ids)} preset(s) of robot {robot_id}")
+    return "\n".join(lines)
 
 
 def main():
@@ -73,7 +91,7 @@ def main():
     finally:
         conn.close()
     print(message)
-    if message.startswith("error:"):
+    if any(line.startswith("error:") for line in message.splitlines()):
         sys.exit(1)
 
 

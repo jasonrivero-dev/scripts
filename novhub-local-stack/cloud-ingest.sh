@@ -8,7 +8,7 @@ Usage: cloud-ingest.sh --env dev|test [--robot-id ID] [--probe | --runs N] [--dr
 
 HUB-106: adds synthetic weld_run data to a dev robot via opensearch-ingester's
 perfload, through cloud-tunnel.sh. Full walkthrough, safety model, and worked
-examples: docs/HUB-106-DEV-INGEST-AND-PERFORMANCE-RUNBOOK.md
+examples: docs/dev_cloud_synthetic_data_ingest_runbook.md
 
 Refuses up front unless: both tunnel forwards are open, the dev /etc/hosts
 mapping exists, the AWS SSO session is live, the target robot exists in
@@ -20,6 +20,10 @@ bypasses the audit.
   --probe           ingest exactly 1 run, with verification output
   --runs N          ingest exactly N runs, never capped (no --probe/--runs:
                     ingest up to DEFAULT_TARGET_TOTAL in cloud-ingest.py)
+  --spread-days N   randomly spread run start times backward across this many
+                    days instead of a short contiguous window (default:
+                    DEFAULT_SPREAD_DAYS in cloud-ingest.py; 0 means within the
+                    last 24h); ingest only, printed in the run's own plan
   --dry-run         print the plan, write nothing
   --template PATH   a real Hermit V2 sample file; required for a real ingest
   --remove [--count N] [--confirm-delete]
@@ -44,7 +48,7 @@ while [ $# -gt 0 ]; do
     --env) ENV_NAME="$2"; shift 2 ;;
     --robot-id) ROBOT_ID_OVERRIDE="$2"; shift 2 ;;
     --dry-run|--remove|--confirm-delete|--probe) PY_ARGS+=("$1"); shift ;;
-    --runs|--count) PY_ARGS+=("$1" "$2"); shift 2 ;;
+    --runs|--count|--spread-days) PY_ARGS+=("$1" "$2"); shift 2 ;;
     --template) PY_ARGS+=("--template" "$2"); shift 2 ;;
     *) error "Unknown argument: $1"; exit 1 ;;
   esac

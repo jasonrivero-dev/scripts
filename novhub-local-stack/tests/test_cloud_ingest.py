@@ -3,7 +3,6 @@ import importlib.util
 import io
 import json
 import os
-import random
 import stat
 import sys
 import tempfile
@@ -188,12 +187,10 @@ class CloudIngestTemplateTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_build_varied_template_uses_ranges_and_preserves_structure(self):
+    def test_build_varied_template_sequences_time_fields_and_preserves_structure(self):
         original = make_template()
         original_copy = copy.deepcopy(original)
-        result = cloud_ingest.build_varied_template(
-            original, self.range_map, row_count=50, rng=random.Random(7)
-        )
+        result = cloud_ingest.build_varied_template(original, self.range_map, row_count=50)
 
         self.assertEqual(original, original_copy)
         self.assertEqual(result["schema"], original["schema"])
@@ -201,17 +198,15 @@ class CloudIngestTemplateTests(unittest.TestCase):
         self.assertEqual(len(result["values"]), 50)
 
         field_indexes = {field: index for index, field in enumerate(SCHEMA)}
-        for field, value_type in FEEDBACK_TYPES.items():
-            entry = self.range_map[field]
-            low, high = cloud_ingest.numeric_bounds(entry["Probable Range"], field)
+        # Feedback fields are no longer sampled in Python (perfload samples them per run in
+        # Go) - they just cycle through the source rows untouched, same as any other field.
+        for field in FEEDBACK_TYPES:
             values = [row[field_indexes[field]] for row in result["values"]]
-            self.assertGreaterEqual(min(values), low)
-            self.assertLessEqual(max(values), high)
-            self.assertGreater(len(set(values)), 1)
-            if value_type == "i16":
-                self.assertTrue(all(type(value) is int for value in values))
-            else:
-                self.assertTrue(all(type(value) is float for value in values))
+            expected = [
+                make_template()["values"][index % 2][field_indexes[field]]
+                for index in range(50)
+            ]
+            self.assertEqual(values, expected)
 
         arc_times = [row[field_indexes["arc_time"]] for row in result["values"]]
         plc_times = [row[field_indexes["plc_time"]] for row in result["values"]]
@@ -228,35 +223,15 @@ class CloudIngestTemplateTests(unittest.TestCase):
         )
         self.assertEqual({row[field_indexes["job_id"]] for row in result["values"]}, {"NA"})
 
-    def test_missing_or_malformed_feedback_ranges_fail(self):
-        missing_range = self.range_map.copy()
-        del missing_range["live_amps"]
-        with self.assertRaisesRegex(ValueError, "live_amps"):
-            cloud_ingest.build_varied_template(make_template(), missing_range, rng=random.Random(1))
-
-        malformed_range = self.range_map.copy()
-        malformed_range["live_amps"] = dict(malformed_range["live_amps"])
-        malformed_range["live_amps"]["Probable Range"] = "unknown"
-        with self.assertRaisesRegex(ValueError, "live_amps"):
-            cloud_ingest.build_varied_template(make_template(), malformed_range, rng=random.Random(1))
-
-    def test_incompatible_schema_type_fails(self):
-        template = make_template()
-        template["schema"]["live_wfs"] = "f32"
-        with self.assertRaisesRegex(ValueError, "live_wfs"):
-            cloud_ingest.build_varied_template(template, self.range_map, rng=random.Random(1))
-
     def test_time_sequence_cannot_overflow_unsigned_schema_type(self):
         template = make_template()
         arc_time_index = list(SCHEMA).index("arc_time")
         template["values"][0][arc_time_index] = (1 << 32) - 5
         with self.assertRaisesRegex(ValueError, "arc_time"):
-            cloud_ingest.build_varied_template(template, self.range_map, rng=random.Random(1))
+            cloud_ingest.build_varied_template(template, self.range_map)
 
     def test_private_template_is_owner_only(self):
-        template = cloud_ingest.build_varied_template(
-            make_template(), self.range_map, rng=random.Random(7)
-        )
+        template = cloud_ingest.build_varied_template(make_template(), self.range_map)
         with tempfile.TemporaryDirectory() as directory:
             path = cloud_ingest.write_private_template(template, directory)
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
@@ -264,7 +239,7 @@ class CloudIngestTemplateTests(unittest.TestCase):
                 self.assertEqual(len(json.load(file)["values"]), 50)
 
     def test_dry_run_does_not_transform_template(self):
-        args = Namespace(probe=False, runs=1, dry_run=True, template=None)
+        args = Namespace(probe=False, runs=1, dry_run=True, template=None, spread_days=None)
         with (
             patch.object(cloud_ingest, "current_total", return_value=100),
             patch.object(cloud_ingest, "audit_synthetic_state", return_value=empty_audit_state()),
@@ -278,17 +253,17 @@ class CloudIngestTemplateTests(unittest.TestCase):
 
     def test_explicit_runs_is_never_capped_by_default_target(self):
         requested = cloud_ingest.DEFAULT_TARGET_TOTAL + 5000
-        args = Namespace(probe=False, runs=requested, dry_run=True, template=None)
+        args = Namespace(probe=False, runs=requested, dry_run=True, template=None, spread_days=None)
         with (
             patch.object(cloud_ingest, "current_total", return_value=100),
             patch.object(cloud_ingest, "audit_synthetic_state", return_value=empty_audit_state()),
             patch.object(cloud_ingest, "print_plan") as print_plan,
         ):
             cloud_ingest.do_ingest(args, None, "index", None)
-        print_plan.assert_called_once_with(requested, 100, label="Runs to add")
+        print_plan.assert_called_once_with(requested, 100, cloud_ingest.DEFAULT_SPREAD_DAYS, label="Runs to add")
 
     def test_partial_synthetic_data_stops_before_ingester(self):
-        args = Namespace(probe=False, runs=1, dry_run=False, template="unused.json")
+        args = Namespace(probe=False, runs=1, dry_run=False, template="unused.json", spread_days=None)
         partial_state = {
             "coarse": False,
             "opensearch_counts": {cloud_ingest.RUN_ID_BASE + 1: 50},
@@ -308,7 +283,7 @@ class CloudIngestTemplateTests(unittest.TestCase):
         run_ingester.assert_not_called()
 
     def test_complete_batch_is_verified_noop_before_template_generation(self):
-        args = Namespace(probe=False, runs=1, dry_run=False, template="unused.json")
+        args = Namespace(probe=False, runs=1, dry_run=False, template="unused.json", spread_days=None)
         with (
             patch.object(cloud_ingest, "current_total", return_value=100),
             patch.object(cloud_ingest, "audit_synthetic_state",
@@ -323,7 +298,7 @@ class CloudIngestTemplateTests(unittest.TestCase):
         run_ingester.assert_not_called()
 
     def test_empty_batch_is_ingested_and_post_audit_is_required(self):
-        args = Namespace(probe=False, runs=1, dry_run=False, template="sample.json")
+        args = Namespace(probe=False, runs=1, dry_run=False, template="sample.json", spread_days=None)
         states = [empty_audit_state(), complete_audit_state(1)]
         with (
             patch.object(cloud_ingest, "current_total", side_effect=[100, 101]),
@@ -342,7 +317,7 @@ class CloudIngestTemplateTests(unittest.TestCase):
         run_ingester.assert_called_once()
 
     def test_post_ingest_audit_mismatch_returns_failure(self):
-        args = Namespace(probe=False, runs=1, dry_run=False, template="sample.json")
+        args = Namespace(probe=False, runs=1, dry_run=False, template="sample.json", spread_days=None)
         partial_state = {
             "coarse": False,
             "opensearch_counts": {cloud_ingest.RUN_ID_BASE + 1: 50},
@@ -370,7 +345,7 @@ class CloudIngestTemplateTests(unittest.TestCase):
 
 
 class CloudIngestPresetPreconditionTests(unittest.TestCase):
-    MATCHING = dict(cloud_common.INGEST_PRESET_SETTINGS)
+    COMBOS = cloud_common.INGEST_PRESET_COMBOS
 
     def run_check(self, rows):
         connection = FakeConnection(rows)
@@ -378,22 +353,30 @@ class CloudIngestPresetPreconditionTests(unittest.TestCase):
             cloud_ingest.require_matching_preset({})
         return connection
 
-    def test_matching_live_preset_passes_and_closes_the_connection(self):
-        connection = self.run_check([(self.MATCHING,)])
+    def test_every_combo_present_passes_and_closes_the_connection(self):
+        rows = [(settings,) for settings in self.COMBOS.values()]
+        connection = self.run_check(rows)
         self.assertTrue(connection.closed)
         self.assertIn("deleted_at IS NULL", connection.fake_cursor.query)
 
-    def test_no_preset_row_stops_before_writing(self):
-        with self.assertRaisesRegex(SystemExit, "no live weld_monitoring_presets row matching"):
+    def test_no_preset_rows_names_every_missing_combo(self):
+        with self.assertRaisesRegex(SystemExit, "no live weld_monitoring_presets row for: "
+                                     "perf-ingest, perf-ingest-2, perf-ingest-3"):
             self.run_check([])
 
-    def test_preset_with_other_settings_stops(self):
-        other = dict(self.MATCHING, gas_type="100% CO2")
+    def test_one_missing_combo_is_named_specifically(self):
+        rows = [(settings,) for procedure, settings in self.COMBOS.items() if procedure != "perf-ingest-3"]
+        with self.assertRaisesRegex(SystemExit, "no live weld_monitoring_presets row for: perf-ingest-3"):
+            self.run_check(rows)
+
+    def test_preset_with_other_settings_does_not_count(self):
+        other = dict(self.COMBOS["perf-ingest"], gas_type=999)
         with self.assertRaisesRegex(SystemExit, "cloud-preset-seed.sh"):
             self.run_check([(other,)])
 
-    def test_any_matching_preset_among_several_passes(self):
-        self.run_check([({"gas_type": "x"},), (self.MATCHING,)])
+    def test_extra_unrelated_rows_among_the_matching_ones_still_pass(self):
+        rows = [({"gas_type": "x"},)] + [(settings,) for settings in self.COMBOS.values()]
+        self.run_check(rows)
 
 
 class CloudIngestAuditTests(unittest.TestCase):
@@ -753,7 +736,7 @@ class CloudIngestRemovalTests(unittest.TestCase):
         self.assertEqual(connection.fake_cursor.params, (1555, cloud_ingest.RUN_ID_BASE))
         self.assertTrue(connection.committed)
         self.assertTrue(connection.closed)
-        refresh.assert_called_once_with("example", "index")
+        refresh.assert_called_once_with("example", "index", timeout=cloud_ingest.BULK_VERIFY_TIMEOUT_S)
 
     def test_repeated_removal_of_empty_stores_is_verified_noop(self):
         connection, request, _, _ = self.run_confirmed_remove(

@@ -174,17 +174,43 @@ def get_caller_identity(region, profile):
         return None, f"{type(e).__name__}: {e}{sso_login_hint(e, profile)}"
 
 
-# The settings of dev's working ingest preset (robot 1555): what opensearch-ingester's FindBestPreset
-# must match for weld_presets_associations rows to be written. The match keys are the scored ones.
-INGEST_PRESET_PROCEDURE = "perf-ingest"
-INGEST_PRESET_SETTINGS = {
-    "wfs": {}, "ignore": {}, "amperage": {}, "travel_speed": {},
-    "voltage": {"warning_max": 30, "warning_min": 20, "critical_max": 40, "critical_min": 10},
-    "gas_type": "98% Ar / 2% CO2", "wire_size": "0.035", "wire_type": "Aluminum 4XXX",
-    "joint_type": "Lap - Right", "weld_position": "Horizontal", "material_thickness": "1/4",
+# Ingest preset combos (robot 1555): what opensearch-ingester's FindBestPreset must match for
+# weld_presets_associations rows to be written. Settings use plain integer codes (ingester's
+# internal/presetlookup/tables.go code->label tables), matching exactly what perfload's main.go
+# sends in weld_summary - the previous single combo used string labels and silently scored a
+# match on only 1 of 6 fields (unicode-label mismatches plus two outright wrong codes); numeric
+# sidesteps that whole class of bug. perfload cycles a run's weld_summary codes through every
+# combo here in order, so every combo needs its own live preset row (see require_matching_preset
+# in cloud-ingest.py) or some runs would silently get no association row. The match keys are the
+# scored ones.
+INGEST_PRESET_COMBOS = {
+    "perf-ingest": {
+        "wfs": {}, "ignore": {}, "amperage": {}, "travel_speed": {},
+        "voltage": {"warning_max": 30, "warning_min": 20, "critical_max": 40, "critical_min": 10},
+        "gas_type": 1, "wire_size": 1, "wire_type": 1,
+        "joint_type": 8, "weld_position": 1, "material_thickness": 1,
+    },
+    "perf-ingest-2": {
+        "wfs": {}, "ignore": {}, "amperage": {}, "travel_speed": {},
+        "voltage": {"warning_max": 30, "warning_min": 20, "critical_max": 40, "critical_min": 10},
+        "gas_type": 3, "wire_size": 3, "wire_type": 3,
+        "joint_type": 2, "weld_position": 0, "material_thickness": 3,
+    },
+    "perf-ingest-3": {
+        "wfs": {}, "ignore": {}, "amperage": {}, "travel_speed": {},
+        "voltage": {"warning_max": 30, "warning_min": 20, "critical_max": 40, "critical_min": 10},
+        "gas_type": 0, "wire_size": 6, "wire_type": 6,
+        "joint_type": 3, "weld_position": 2, "material_thickness": 5,
+    },
 }
 INGEST_PRESET_MATCH_KEYS = ("gas_type", "wire_size", "wire_type", "joint_type", "weld_position", "material_thickness")
 
 
+def preset_matches_combo(settings, procedure):
+    combo = INGEST_PRESET_COMBOS[procedure]
+    return all((settings or {}).get(k) == combo[k] for k in INGEST_PRESET_MATCH_KEYS)
+
+
 def preset_matches_ingest(settings):
-    return all((settings or {}).get(k) == INGEST_PRESET_SETTINGS[k] for k in INGEST_PRESET_MATCH_KEYS)
+    """True if settings match any known ingest preset combo, regardless of which."""
+    return any(preset_matches_combo(settings, procedure) for procedure in INGEST_PRESET_COMBOS)

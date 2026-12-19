@@ -14,9 +14,7 @@ calculated does not match" on a real dev run).
 import argparse
 import datetime
 import json
-import math
 import os
-import random
 import re
 import subprocess
 import sys
@@ -26,7 +24,8 @@ import time
 import psycopg2
 
 from cloud_common import (
-    normalize_host, read_kv, require, sigv4_request, get_caller_identity, scrub_sensitive, preset_matches_ingest,
+    normalize_host, read_kv, require, sigv4_request, get_caller_identity, scrub_sensitive,
+    INGEST_PRESET_COMBOS, preset_matches_combo,
 )
 
 ENV = os.environ.get("CLOUD_INGEST_ENV")
@@ -52,25 +51,16 @@ RUN_ID_BASE = 90000000       # far above any real run_id - also the --remove flo
                               # documents because each invocation uses new timestamps and document
                               # IDs. The pre-ingest audit therefore permits only a complete no-op
                               # or an empty state; it rejects partial/conflicting batches.
-RUN_SPACING_S = POINTS_PER_RUN + 300   # perfload's own formula (cmd/perfload/main.go buildPayload)
 SYNTHETIC_JOB_ID_FMT = "PERF-ING-JOB-{robot_id}"   # perfload's own naming (cmd/perfload/main.go)
 RANGE_MAP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema_mapping.json")
 MAX_SAFE_AGGREGATION_SIZE = 9000   # margin under OpenSearch's default search.max_buckets
+DEFAULT_SPREAD_DAYS = 7   # must match perfload's own -spread-days default (cmd/perfload/main.go) -
+                           # always passed explicitly below so the printed plan is never a guess
+BULK_VERIFY_TIMEOUT_S = 60   # sigv4_request's shared 15s default is too short only for _refresh/
+                              # _count right after a large delete or ingest batch (confirmed: a
+                              # 1,020,000-doc delete's own refresh hit 15s and warned) - scoped to
+                              # just that path, not the shared default used by every other call
 RUN_ID_MAPPING_TYPES = {"byte", "short", "integer", "long", "unsigned_long", "keyword"}
-FEEDBACK_FIELDS = (
-    "autonomy_dist_x_raw",
-    "autonomy_dist_y_raw",
-    "camera_temp",
-    "live_amps",
-    "live_travel_speed",
-    "live_trim",
-    "live_voltage",
-    "live_weave_amplitude",
-    "live_weave_frequency",
-    "live_wfs",
-    "max_gap_measurement",
-    "prescan_gap_measurement",
-)
 
 REQUIRED = [ENV, SECRETS_DIR, DB_LOCAL_PORT, ES_LOOPBACK, AWS_REGION, AWS_PROFILE,
             ROBOT_ID, INGESTER_REPO, LOG_DIR]
@@ -108,16 +98,21 @@ def pg_connect(db_kv):
 
 
 def require_matching_preset(db_kv):
-    """perfload writes weld_presets_associations only for a robot with a matching live preset."""
+    """perfload cycles a run's weld_summary codes through every combo in INGEST_PRESET_COMBOS, so
+    every combo needs its own live matching preset or some runs would silently get no
+    weld_presets_associations row."""
     conn = None
     try:
         conn = pg_connect(db_kv)
         with conn.cursor() as cur:
             cur.execute("SELECT settings FROM weld_monitoring_presets WHERE robot_id = %s AND deleted_at IS NULL",
                         (ROBOT_ID,))
-            if not any(preset_matches_ingest(row[0]) for row in cur.fetchall()):
-                sys.exit(f"robot {ROBOT_ID} has no live weld_monitoring_presets row matching the ingest settings, so "
-                         f"no association rows would be written; nothing was written. Run: "
+            rows = [row[0] for row in cur.fetchall()]
+            missing = [procedure for procedure in INGEST_PRESET_COMBOS
+                       if not any(preset_matches_combo(settings, procedure) for settings in rows)]
+            if missing:
+                sys.exit(f"robot {ROBOT_ID} has no live weld_monitoring_presets row for: {', '.join(missing)} - "
+                         f"some runs would get no association row; nothing was written. Run: "
                          f"./cloud-preset-seed.sh --env {ENV.lower()} --robot-id {ROBOT_ID} (add --apply to insert)")
     except psycopg2.Error as e:
         sys.exit(f"preset check failed: {scrub_sensitive(str(e))}")
@@ -137,9 +132,9 @@ def current_total(es_host, index):
     })
 
 
-def os_count(es_host, index, query):
+def os_count(es_host, index, query, timeout=15):
     resp, err = sigv4_request("POST", es_host, ES_LOOPBACK, f"/{index}/_count", AWS_REGION,
-                                AWS_PROFILE, data=json.dumps({"query": query}).encode())
+                                AWS_PROFILE, data=json.dumps({"query": query}).encode(), timeout=timeout)
     if err:
         sys.exit(f"OpenSearch count failed: {err}")
     if not resp.ok:
@@ -548,21 +543,22 @@ def audit_issues(state, expected_run_ids=None):
     return issues
 
 
-def raw_robot_doc_count(es_host, index):
+def raw_robot_doc_count(es_host, index, timeout=15):
     """ALL documents for this robot (real + synthetic) - used only as a before/after sanity
     check around a real ingest, since each run writes POINTS_PER_RUN+1 raw documents (points
     + one summary), not 1 - the raw count moving by N*(POINTS_PER_RUN+1) is what actually
     proves data landed, independent of NovApi's own weld_run total (a different aggregate)."""
-    return os_count(es_host, index, {"term": {"robot.robot_id": ROBOT_ID}})
+    return os_count(es_host, index, {"term": {"robot.robot_id": ROBOT_ID}}, timeout=timeout)
 
 
-def refresh_index(es_host, index):
+def refresh_index(es_host, index, timeout=15):
     """Forces OpenSearch to make just-written documents visible to _count before we read it -
     without this, _count can read a stale shard view right after a bulk completes and
     undercount real data (confirmed on a real run: ingester reported 51/51 indexed, but the
     very next _count only showed a delta of 25). A refresh failure is a warning, not a fatal
     error - the caller still polls _count afterward and reports an honest number either way."""
-    resp, err = sigv4_request("POST", es_host, ES_LOOPBACK, f"/{index}/_refresh", AWS_REGION, AWS_PROFILE)
+    resp, err = sigv4_request("POST", es_host, ES_LOOPBACK, f"/{index}/_refresh", AWS_REGION, AWS_PROFILE,
+                               timeout=timeout)
     if err:
         print(f"[WARN] index refresh failed: {err} - after-count may read stale", file=sys.stderr)
         return
@@ -571,24 +567,24 @@ def refresh_index(es_host, index):
               f"- after-count may read stale", file=sys.stderr)
 
 
-def wait_for_expected_doc_count(es_host, index, raw_before, expected_delta, timeout_s=10):
+def wait_for_expected_doc_count(es_host, index, raw_before, expected_delta, timeout_s=30):
     """Forces a refresh and re-polls _count for up to timeout_s until the delta reaches what
     this run should have written, or gives up and returns whatever the last read was - so a
     real shortfall is reported honestly instead of being masked as "pass" by reading too soon,
-    and a real pass isn't misreported as a failure for the same reason."""
+    and a real pass isn't misreported as a failure for the same reason. Each refresh/count request
+    gets BULK_VERIFY_TIMEOUT_S, not the shared 15s default, since one alone can take longer than
+    that right after a large batch - timeout_s was bumped from 10 to stay consistent with that."""
     deadline = time.monotonic() + timeout_s
     raw_after = raw_before
     while True:
-        refresh_index(es_host, index)
-        raw_after = raw_robot_doc_count(es_host, index)
+        refresh_index(es_host, index, timeout=BULK_VERIFY_TIMEOUT_S)
+        raw_after = raw_robot_doc_count(es_host, index, timeout=BULK_VERIFY_TIMEOUT_S)
         if raw_after - raw_before >= expected_delta or time.monotonic() >= deadline:
             return raw_after
         time.sleep(1)
 
 
-def print_plan(n_runs, total_now, label="Runs to add"):
-    oldest_offset_s = n_runs * RUN_SPACING_S
-    oldest_days = oldest_offset_s / 86400
+def print_plan(n_runs, total_now, spread_days, label="Runs to add"):
     print(f"""ENV:                  {ENV}
 ROBOT ID:             {ROBOT_ID}
 Current total:        {total_now}
@@ -598,10 +594,9 @@ Points per run:       {POINTS_PER_RUN}
 Run-id base:          {RUN_ID_BASE} (fixed - also the removal boundary; every run of this
                       tool restarts at base+1 - exact completed batches are a no-op;
                       partial/conflicting batches fail the automatic audit before writing)
-Spacing between runs: {RUN_SPACING_S}s (perfload's own formula: points_per_run + 300)
-Oldest run in this batch: ~{oldest_days:.1f} days before whenever this actually runs
-  (the capture pins its own date range separately, so this window is informational, not
-  constrained to 7 days.)
+Run start times:      randomly spread across the last {spread_days} day(s) (perfload's own
+                      -spread-days; 0 means within the last 24h) - not sequential, runs may
+                      overlap each other in time
 
 Writes:
   OpenSearch ({ENV}'s real index) - {n_runs} weld_run documents + matching per-run
@@ -651,39 +646,6 @@ def mapping_entry(range_map, field, schema_type):
     return entry
 
 
-def numeric_bounds(range_text, field):
-    if not isinstance(range_text, str):
-        raise ValueError(f"range for {field} must be text")
-    match = re.match(
-        r"\s*(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)\b",
-        range_text.replace(",", ""),
-    )
-    if not match:
-        raise ValueError(f"range for {field} is not a numeric minimum-to-maximum range")
-    low, high = map(float, match.groups())
-    if not math.isfinite(low) or not math.isfinite(high) or low >= high:
-        raise ValueError(f"range for {field} has invalid bounds")
-    return low, high
-
-
-def sample_values(field, schema_type, range_text, count, rng):
-    low, high = numeric_bounds(range_text, field)
-    if re.fullmatch(r"[iu]\d+", schema_type):
-        low_int, high_int = math.ceil(low), math.floor(high)
-        if low_int >= high_int:
-            raise ValueError(f"integer range for {field} cannot provide distinct values")
-        values = [rng.randint(low_int, high_int) for _ in range(count)]
-        if len(set(values)) < 2:
-            values[1] = high_int if values[0] != high_int else low_int
-        return values
-    if schema_type in ("f32", "f64"):
-        values = [rng.uniform(low, high) for _ in range(count)]
-        if len(set(values)) < 2:
-            values[1] = high if values[0] != high else low
-        return values
-    raise ValueError(f"unsupported measurement type {schema_type!r} for {field}")
-
-
 def row_increment(range_text, field):
     if not isinstance(range_text, str):
         raise ValueError(f"range for {field} must be text")
@@ -706,7 +668,7 @@ def utc_timestamp(value, field):
     return parsed.astimezone(datetime.timezone.utc)
 
 
-def build_varied_template(template, range_map, row_count=POINTS_PER_RUN, rng=None):
+def build_varied_template(template, range_map, row_count=POINTS_PER_RUN):
     if row_count < 2:
         raise ValueError("at least two template rows are required")
     if not isinstance(template, dict) or not isinstance(template.get("schema"), dict):
@@ -719,16 +681,6 @@ def build_varied_template(template, range_map, row_count=POINTS_PER_RUN, rng=Non
     for row_number, row in enumerate(source_rows):
         if not isinstance(row, list) or len(row) != len(field_indexes):
             raise ValueError(f"Hermit template values row {row_number} does not match its schema")
-
-    rng = rng or random.SystemRandom()
-    generated_values = {}
-    for field in FEEDBACK_FIELDS:
-        if field not in field_indexes:
-            raise ValueError(f"Hermit template schema is missing feedback field {field}")
-        entry = mapping_entry(range_map, field, schema[field])
-        generated_values[field] = sample_values(
-            field, schema[field], entry.get("Probable Range"), row_count, rng
-        )
 
     sequenced_values = {}
     for field in ("arc_time", "plc_time", "timestamp"):
@@ -761,8 +713,6 @@ def build_varied_template(template, range_map, row_count=POINTS_PER_RUN, rng=Non
     rows = []
     for index in range(row_count):
         row = list(source_rows[index % len(source_rows)])
-        for field, values in generated_values.items():
-            row[field_indexes[field]] = values[index]
         for field, values in sequenced_values.items():
             row[field_indexes[field]] = values[index]
         rows.append(row)
@@ -970,7 +920,7 @@ def do_remove(args, es_host, index, db_kv):
         delete_errors.append(scrub_sensitive(str(e)))
         print(f"[WARN] {delete_errors[-1]}", file=sys.stderr)
 
-    refresh_index(es_host, index)
+    refresh_index(es_host, index, timeout=BULK_VERIFY_TIMEOUT_S)
     try:
         post_state = audit_synthetic_state(es_host, index, db_kv)
     except ValueError as e:
@@ -1001,6 +951,7 @@ def do_remove(args, es_host, index, db_kv):
 def do_ingest(args, es_host, index, db_kv):
     total_now = current_total(es_host, index)
     remaining = max(DEFAULT_TARGET_TOTAL - total_now, 0)
+    spread_days = args.spread_days if args.spread_days is not None else DEFAULT_SPREAD_DAYS
 
     if args.probe:
         n_runs = 1
@@ -1033,7 +984,7 @@ def do_ingest(args, es_host, index, db_kv):
                      "no write was attempted: " + "; ".join(issues))
         if args.dry_run:
             label = "Runs (probe)" if args.probe else "Runs to add"
-            print_plan(n_runs, total_now, label=label)
+            print_plan(n_runs, total_now, spread_days, label=label)
             print("(--dry-run: nothing written, perfload not invoked)")
         else:
             print(f"[INFO] requested synthetic batch of {n_runs} run(s) is already complete "
@@ -1042,7 +993,7 @@ def do_ingest(args, es_host, index, db_kv):
 
     require_matching_preset(db_kv)
     label = "Runs (probe)" if args.probe else "Runs to add"
-    print_plan(n_runs, total_now, label=label)
+    print_plan(n_runs, total_now, spread_days, label=label)
 
     if args.dry_run:
         print("(--dry-run: nothing written, perfload not invoked)")
@@ -1068,11 +1019,13 @@ def do_ingest(args, es_host, index, db_kv):
         child_env = build_child_env(es_host, index, db_kv)
         cmd = ["go", "run", "./cmd/perfload",
                "-template", temp_template_path,
+               "-range-map", RANGE_MAP_PATH,
                "-robot-id-start", str(ROBOT_ID), "-robot-count", "1",
                "-runs-per-robot", str(n_runs), "-points-per-run", str(POINTS_PER_RUN),
-               "-run-id-base", str(RUN_ID_BASE)]
+               "-run-id-base", str(RUN_ID_BASE), "-spread-days", str(spread_days)]
         print(f"[INFO] running: go run ./cmd/perfload -robot-id-start {ROBOT_ID} -robot-count 1 "
               f"-runs-per-robot {n_runs} -points-per-run {POINTS_PER_RUN} -run-id-base {RUN_ID_BASE} "
+              f"-spread-days {spread_days} "
               f"(cwd={INGESTER_REPO}) - credentials/DSN are set only on this subprocess's own "
               f"environment, never printed, never in argv. Combined output is scrubbed and logged "
               f"below.", file=sys.stderr)
@@ -1143,6 +1096,9 @@ def main():
                      help="--remove only: actually delete (after typing the robot id back) - "
                           "without this, --remove only ever prints what it would delete")
     ap.add_argument("--template", help="path to a real Hermit V2 sample file (required for a real ingest run)")
+    ap.add_argument("--spread-days", type=int, help="ingest mode: randomly spread run start times "
+                     f"backward across this many days, instead of a short contiguous window "
+                     f"(default {DEFAULT_SPREAD_DAYS}); 0 means within the last 24h")
     args = ap.parse_args()
 
     if args.runs is not None and args.runs < 1:
@@ -1154,6 +1110,11 @@ def main():
             sys.exit("--count is only valid with --remove")
         if args.count < 1:
             sys.exit("--count must be a positive integer")
+    if args.spread_days is not None:
+        if args.remove:
+            sys.exit("--spread-days is only valid for an ingest run, not --remove")
+        if args.spread_days < 0:
+            sys.exit("--spread-days must be 0 or a positive integer")
 
     live_identity, identity_err = get_caller_identity(AWS_REGION, AWS_PROFILE)
     if live_identity is None:

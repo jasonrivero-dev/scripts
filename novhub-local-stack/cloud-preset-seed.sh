@@ -7,15 +7,20 @@ Usage: cloud-preset-seed.sh --env dev|test --robot-id N [--remove] [--apply]
 
 HUB-106: opensearch-ingester writes weld_presets_associations only for a robot
 with a live weld_monitoring_presets row whose settings match the ingest's. This
-adds that one row (procedure 'perf-ingest', user_id NULL, settings copied from
-dev's working row for robot 1555) through the env's open cloud-tunnel.sh DB
-forward. Without --apply it only reports.
-  seed (default)  prints 'already present' when a live matching preset exists,
-                  'would insert ...' without --apply, 'created: ...' with it;
-                  stops with an error when user_id cannot be NULL
-  --remove        deletes only this tool's 'perf-ingest' preset of the robot
-                  ('already removed' when none); remove the ingest's synthetic
-                  runs first, because their association rows point at it
+adds one row per known combo (perf-ingest, perf-ingest-2, perf-ingest-3 -
+INGEST_PRESET_COMBOS in cloud_common.py, user_id NULL) through the env's open
+cloud-tunnel.sh DB forward, so perfload can cycle a run's weld_summary codes
+through more than one real gas/wire/joint/thickness/position combination.
+Without --apply it only reports. Each combo is handled independently and
+idempotently - already seeding 2 of 3 and re-running only adds the missing one.
+  seed (default)  per combo: prints 'already present' when a live matching
+                  preset exists, 'would insert ...' without --apply,
+                  'created ...' with it; stops that one combo with an error
+                  when user_id cannot be NULL
+  --remove        deletes only this tool's own presets (perf-ingest*) of the
+                  robot, one combo at a time ('already removed' per combo with
+                  none); remove the ingest's synthetic runs first, because
+                  their association rows point at these presets
 
   --env dev|test   which environment's database
   --robot-id N     robot that gets (or loses) the preset
