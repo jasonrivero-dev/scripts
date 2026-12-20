@@ -360,6 +360,33 @@ def opensearch_run_summary_coarse(es_host, index, run_id_field, job_id_field):
     return summary, missing_count
 
 
+def opensearch_run_timestamp_range(es_host, index, job_id_field, job_id):
+    """Min/max @timestamp across this batch's run documents - the real spread perfload
+    achieved, not just the run_id range (which says nothing about actual run times)."""
+    response = signed_opensearch_json(
+        "POST",
+        es_host,
+        f"/{index}/_search",
+        {
+            "size": 0,
+            "track_total_hits": True,
+            "query": {"term": {job_id_field: job_id}},
+            "aggs": {
+                "ts_min": {"min": {"field": "@timestamp"}},
+                "ts_max": {"max": {"field": "@timestamp"}},
+            },
+        },
+    )
+    aggregations = _validated_aggregations(
+        response, lambda: os_count(es_host, index, {"term": {job_id_field: job_id}})
+    )
+    ts_min = aggregations.get("ts_min", {}).get("value_as_string")
+    ts_max = aggregations.get("ts_max", {}).get("value_as_string")
+    if ts_min is None or ts_max is None:
+        raise ValueError("OpenSearch synthetic-run audit is missing a @timestamp range")
+    return ts_min, ts_max
+
+
 def postgres_run_counts(db_kv):
     conn = None
     try:
@@ -1047,6 +1074,12 @@ def do_ingest(args, es_host, index, db_kv):
     pg_run_count = len(post_state["postgres_counts"])
     pg_count = sum(post_state["postgres_counts"].values())
     rank_total = current_total(es_host, index)
+    job_id = SYNTHETIC_JOB_ID_FMT.format(robot_id=ROBOT_ID)
+    try:
+        ts_min, ts_max = opensearch_run_timestamp_range(es_host, index, post_state["job_id_field"], job_id)
+        ts_range_line = f"OpenSearch run start timestamps: {ts_min} .. {ts_max} (spread-days {spread_days})\n"
+    except ValueError as e:
+        ts_range_line = f"[WARN] could not read the run timestamp range: {scrub_sensitive(str(e))}\n"
 
     print(f"""
 === VERIFICATION ===
@@ -1054,7 +1087,7 @@ OpenSearch raw doc count for robot {ROBOT_ID}: {raw_before} -> {raw_after} (delt
 OpenSearch synthetic runs/documents: {os_run_count}/{n_runs} runs, {os_doc_count}/{expected_delta} documents
 Postgres synthetic runs/associations: {pg_run_count}/{n_runs} runs, {pg_count}/{n_runs} rows
 OpenSearch weld_run summary count for robot {ROBOT_ID}: {rank_total} (expected {total_now + n_runs})
-""")
+{ts_range_line}""")
 
     verification_errors = list(post_issues)
     if final_delta != expected_delta:

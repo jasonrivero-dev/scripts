@@ -3,20 +3,25 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-local.sh start|status|stop|restart --env dev [--swr-app] [--preview]
+Usage: cloud-local.sh start|status|stop|restart|preflight --env dev|test [--swr-app] [--preview]
 
-Runs this checkout's NovApi and NovApp against the existing dev Postgres and
-OpenSearch tunnels. Both forwards and the OpenSearch hosts mapping must already
-be in place. This command never opens or closes tunnels, changes application
-checkouts, runs migrations, or writes/deletes dev data.
+Runs this checkout's NovApi and NovApp against the existing dev or test
+Postgres and OpenSearch tunnels. Both forwards and the OpenSearch hosts
+mapping must already be in place. This command never opens or closes
+tunnels, changes application checkouts, runs migrations, or writes/deletes
+cloud data.
 
-  start   verify dev access and start local NovApi/NovApp
-  status  show only cloud-local managed process state
-  stop    stop only cloud-local managed processes
-  restart stop then start (both services down briefly); same dev access
-          and port checks as start, same rollback as stop - no partial state
-          left if either half fails. No NovApi-only restart: both always
-          stop together.
+  start     verify cloud access and start local NovApi/NovApp
+  status    show only cloud-local managed process state
+  stop      stop only cloud-local managed processes
+  restart   stop then start (both services down briefly); same cloud access
+            and port checks as start, same rollback as stop - no partial
+            state left if either half fails. No NovApi-only restart: both
+            always stop together.
+  preflight run the same checks start runs (secrets, /etc/hosts, AWS ARN,
+            tunnel listeners, cloud-check.sh --via-hostname) and report
+            pass/fail, without starting NovApi or NovApp - the single
+            "is everything connected" command to run before start.
 
   --swr-app   starts NovApp (only) with VITE_IS_NOVAI=false instead of the
               default true - for testing NovApp's SWR-branded UI. NovApi
@@ -70,8 +75,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$ENV_NAME" != "dev" ]; then
-  error "--env dev is required"
+if [ "$ENV_NAME" != "dev" ] && [ "$ENV_NAME" != "test" ]; then
+  error "--env dev or --env test is required"
   exit 2
 fi
 
@@ -80,8 +85,9 @@ case "$ACTION" in
   status) cloud_local_status "$ENV_NAME" ;;
   stop) cloud_local_stop "$ENV_NAME" ;;
   restart) cloud_local_restart "$ENV_NAME" "$APP_IS_NOVAI" "$APP_MODE" ;;
+  preflight) cloud_local_preflight "$ENV_NAME" ;;
   *)
-    error "first argument must be start, status, stop, or restart"
+    error "first argument must be start, status, stop, restart, or preflight"
     exit 2
     ;;
 esac

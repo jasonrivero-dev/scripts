@@ -19,7 +19,7 @@ Index and architecture guide for local development, Luna native execution, and d
 | Document | What It Covers |
 | :--- | :--- |
 | **[full_local_stack_luna_runbook.md](./full_local_stack_luna_runbook.md)** | Full local stack setup and teardown (`run-novhub.sh`), host kernel/inotify limits (`setup-host.sh`), local login (`sim@example.com` via `LOCAL_PASSWORD`), simulated welds and sync (`weld.sh`, `sync.sh`), building/running/packaging Luna natively (`run-luna.sh`, `build-backend.sh`), and OpenSearch manual recovery/heap resizing |
-| **[cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)** | Running local `NovApi` and `NovApp` against dev cloud Postgres and OpenSearch through SSH port-forwards (`cloud-local.sh`, `cloud-tunnel.sh`, `cloud-hosts.sh`, `cloud-check.sh`), dev-cloud read-only safety rules, and full teardown |
+| **[cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)** | Running local `NovApi` and `NovApp` against dev or test cloud Postgres and OpenSearch through SSH port-forwards (`cloud-local.sh`, `cloud-tunnel.sh`, `cloud-hosts.sh`, `cloud-check.sh`), cloud read-only safety rules, and full teardown |
 | **[dev_cloud_synthetic_data_ingest_runbook.md](./dev_cloud_synthetic_data_ingest_runbook.md)** | Seeding, auditing, resizing, and removing synthetic test runs on dev cloud (`cloud-ingest.sh` and `perf-rank-robots.sh`), including probe-first checks, port-443 OpenSearch SigV4 pinning, and non-incremental `--runs <N>` rules |
 | **[network_trace_performance_capture_runbook.md](./network_trace_performance_capture_runbook.md)** | Network, trace, and before/after performance benchmarking across `local`, `dev-local`, and `dev` targets using Chrome DevTools (HAR/trace), `trace-secret-scan.sh`, Playwright (`perf-capture.sh`, `perf-after.sh`, `perf-sweep.sh`), `perf-slowlog.sh`, and `perf-report.sh` |
 
@@ -28,7 +28,7 @@ Index and architecture guide for local development, Luna native execution, and d
 ## Which Mode to Use
 
 * **Full local stack + Luna ([full_local_stack_luna_runbook.md](./full_local_stack_luna_runbook.md)):** Use for local end-to-end work across OpenSearch, Postgres, MinIO, `NovApi`, `NovApp`, `PLCSIM`, `plc-node`, and native `Luna` (with `weld.sh` and `sync.sh` when testing simulated welds).
-* **Cloud-local tunnel mode ([cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)):** Use when you want local `NovApi` and `NovApp` checkouts talking to dev cloud Postgres and OpenSearch over SSH tunnels without running the full local simulation stack.
+* **Cloud-local tunnel mode ([cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)):** Use when you want local `NovApi` and `NovApp` checkouts talking to dev or test cloud Postgres and OpenSearch over SSH tunnels without running the full local simulation stack.
 * **Dev cloud synthetic ingest ([dev_cloud_synthetic_data_ingest_runbook.md](./dev_cloud_synthetic_data_ingest_runbook.md)):** Use when preparing or cleaning synthetic run batches in dev cloud before running cloud performance comparisons.
 * **Performance capture & reporting ([network_trace_performance_capture_runbook.md](./network_trace_performance_capture_runbook.md)):** Use when capturing HARs, DevTools/Playwright traces, slow-query breakdowns, or before/after `perf-report.sh` comparisons.
 ---

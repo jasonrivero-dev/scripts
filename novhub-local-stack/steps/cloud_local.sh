@@ -8,21 +8,29 @@ CLOUD_LOCAL_APP_PORT=5173
 CLOUD_LOCAL_API_PROCESS=cloud-local-novapi
 CLOUD_LOCAL_APP_PROCESS=cloud-local-novapp
 
-cloud_local_preflight() {
-  local env_name="${1:-}"
-  if [ "$env_name" != "dev" ]; then
-    error "cloud-local supports only --env dev"
+# cloud-local supports dev and test - same checks, env-scoped secrets/config (novai-${env}).
+_cloud_local_check_env_name() {
+  if [ "$1" != "dev" ] && [ "$1" != "test" ]; then
+    error "cloud-local supports only --env dev or --env test"
     return 2
   fi
+}
 
-  local db_file="$NOVHUB_ROOT/.state/secrets/novai-dev/DB.secrets"
-  local es_file="$NOVHUB_ROOT/.state/secrets/novai-dev/OPENSEARCH.secrets"
+cloud_local_preflight() {
+  local env_name="${1:-}"
+  _cloud_local_check_env_name "$env_name" || return $?
+  local env_prefix
+  env_prefix="$(printf '%s' "$env_name" | tr '[:lower:]' '[:upper:]')"
+  local aws_profile="novai-${env_name}"
+
+  local db_file="$NOVHUB_ROOT/.state/secrets/${aws_profile}/DB.secrets"
+  local es_file="$NOVHUB_ROOT/.state/secrets/${aws_profile}/OPENSEARCH.secrets"
   if [ ! -f "$db_file" ] || [ ! -f "$es_file" ]; then
-    error "missing dev DB/OpenSearch secret file(s) under $NOVHUB_ROOT/.state/secrets/novai-dev"
+    error "missing $env_name DB/OpenSearch secret file(s) under $NOVHUB_ROOT/.state/secrets/${aws_profile}"
     return 1
   fi
-  require_0600 "$db_file" "dev DB secrets"
-  require_0600 "$es_file" "dev OpenSearch secrets"
+  require_0600 "$db_file" "$env_name DB secrets"
+  require_0600 "$es_file" "$env_name OpenSearch secrets"
 
   if [ ! -f "$NOVAPI_REPO/package.json" ] ||
      [ ! -f "$NOVAPI_REPO/bin/www" ] ||
@@ -36,10 +44,10 @@ cloud_local_preflight() {
   fi
 
   local db_local_port es_loopback
-  db_local_port="$(cloud_tunnel_port_get DEV_DB_LOCAL_PORT)"
-  es_loopback="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
+  db_local_port="$(cloud_tunnel_port_get "${env_prefix}_DB_LOCAL_PORT")"
+  es_loopback="$(cloud_tunnel_port_get "${env_prefix}_OPENSEARCH_LOOPBACK")"
   if [[ ! "$db_local_port" =~ ^[0-9]+$ ]] || [ -z "$es_loopback" ]; then
-    error "dev tunnel ports are missing or invalid in $CLOUD_TUNNEL_PORTS_FILE"
+    error "$env_name tunnel ports are missing or invalid in $CLOUD_TUNNEL_PORTS_FILE"
     return 1
   fi
 
@@ -49,29 +57,29 @@ cloud_local_preflight() {
   es_host="$(normalize_host "$es_host_raw")"
   es_index="$(secrets_kv_get "$es_file" index)"
   if [ -z "$db_host_raw" ] || [ -z "$es_host" ] || [ -z "$es_index" ]; then
-    error "dev DB/OpenSearch secrets are missing a required host or index setting"
+    error "$env_name DB/OpenSearch secrets are missing a required host or index setting"
     return 1
   fi
 
   local marker expected_hosts_line
-  marker="$(cloud_hosts_marker dev)"
+  marker="$(cloud_hosts_marker "$env_name")"
   expected_hosts_line="${es_loopback} ${es_host} ${marker}"
   if ! grep -Fqx "$expected_hosts_line" /etc/hosts; then
-    error "dev OpenSearch hosts mapping is missing; expected the cloud-hosts.sh dev mapping"
+    error "$env_name OpenSearch hosts mapping is missing; expected the cloud-hosts.sh $env_name mapping"
     return 1
   fi
 
   local cloud_profile cloud_region
-  cloud_profile="$(cloud_env_get DEV_AWS_PROFILE)"
-  cloud_region="$(cloud_env_get DEV_AWS_REGION)"
-  if [ "$cloud_profile" != "novai-dev" ] || [ "$cloud_region" != "us-west-2" ]; then
-    error "cloud-env.env must configure dev with AWS profile novai-dev and region us-west-2"
+  cloud_profile="$(cloud_env_get "${env_prefix}_AWS_PROFILE")"
+  cloud_region="$(cloud_env_get "${env_prefix}_AWS_REGION")"
+  if [ "$cloud_profile" != "$aws_profile" ] || [ "$cloud_region" != "us-west-2" ]; then
+    error "cloud-env.env must configure $env_name with AWS profile $aws_profile and region us-west-2"
     return 1
   fi
   local s3_bucket_name
-  s3_bucket_name="$(cloud_env_get DEV_S3_BUCKET_NAME)"
+  s3_bucket_name="$(cloud_env_get "${env_prefix}_S3_BUCKET_NAME")"
   if [ -z "$s3_bucket_name" ]; then
-    error "cloud-env.env must configure DEV_S3_BUCKET_NAME for NovApi's robot data bucket"
+    error "cloud-env.env must configure ${env_prefix}_S3_BUCKET_NAME for NovApi's robot data bucket"
     return 1
   fi
   local jwt_secret
@@ -82,33 +90,38 @@ cloud_local_preflight() {
   fi
   require_aws_credentials_file_0600
 
+  local expected_account
+  case "$env_name" in
+    dev) expected_account="905418409424" ;;
+    test) expected_account="978364618948" ;;
+  esac
   local caller_arn
-  if ! caller_arn="$(aws sts get-caller-identity --profile novai-dev --query Arn --output text)"; then
-    error "AWS session for profile novai-dev is unavailable; complete AWS SSO login before starting"
+  if ! caller_arn="$(aws sts get-caller-identity --profile "$aws_profile" --query Arn --output text)"; then
+    error "AWS session for profile $aws_profile is unavailable; complete AWS SSO login before starting"
     return 1
   fi
-  if [[ ! "$caller_arn" =~ ^arn:aws:sts::905418409424:assumed-role/AWSReservedSSO_AdministratorAccess_ ]]; then
-    error "AWS profile novai-dev is not using the expected dev administrator role"
+  if [[ ! "$caller_arn" =~ ^arn:aws:sts::${expected_account}:assumed-role/AWSReservedSSO_AdministratorAccess_ ]]; then
+    error "AWS profile $aws_profile is not using the expected $env_name administrator role"
     return 1
   fi
 
-  "$NOVHUB_ROOT/cloud-tunnel.sh" status --env dev >/dev/null || {
-    error "could not read dev tunnel status"
+  "$NOVHUB_ROOT/cloud-tunnel.sh" status --env "$env_name" >/dev/null || {
+    error "could not read $env_name tunnel status"
     return 1
   }
-  if ! is_running "cloud-tunnel-dev-db" ||
+  if ! is_running "cloud-tunnel-${env_name}-db" ||
      ! listening_on_address "127.0.0.1" "$db_local_port"; then
-    error "dev Postgres forward is not open on 127.0.0.1:$db_local_port"
+    error "$env_name Postgres forward is not open on 127.0.0.1:$db_local_port"
     return 1
   fi
-  if ! is_running "cloud-tunnel-dev-es" ||
+  if ! is_running "cloud-tunnel-${env_name}-es" ||
      ! listening_on_address "$es_loopback" 443; then
-    error "dev OpenSearch forward is not open on $es_loopback:443"
+    error "$env_name OpenSearch forward is not open on $es_loopback:443"
     return 1
   fi
 
-  if ! "$NOVHUB_ROOT/cloud-check.sh" --env dev --via-hostname; then
-    error "dev connectivity check failed; no local application services were started"
+  if ! "$NOVHUB_ROOT/cloud-check.sh" --env "$env_name" --via-hostname; then
+    error "$env_name connectivity check failed; no local application services were started"
     return 1
   fi
 
@@ -117,7 +130,7 @@ cloud_local_preflight() {
   db_username="$(secrets_kv_get "$db_file" username)"
   db_password="$(secrets_kv_get "$db_file" password)"
   if [ -z "$db_name" ] || [ -z "$db_username" ] || [ -z "$db_password" ]; then
-    error "dev DB secrets are missing a required name, username, or password setting"
+    error "$env_name DB secrets are missing a required name, username, or password setting"
     return 1
   fi
 
@@ -129,21 +142,22 @@ cloud_local_preflight() {
   CLOUD_LOCAL_ES_INDEX="$es_index"
   CLOUD_LOCAL_S3_BUCKET_NAME="$s3_bucket_name"
   CLOUD_LOCAL_JWT_SECRET="$jwt_secret"
+  CLOUD_LOCAL_AWS_PROFILE="$aws_profile"
   export CLOUD_LOCAL_DB_NAME CLOUD_LOCAL_DB_USERNAME CLOUD_LOCAL_DB_PASSWORD
   export CLOUD_LOCAL_DB_LOCAL_PORT CLOUD_LOCAL_ES_HOST CLOUD_LOCAL_ES_INDEX
-  export CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET
+  export CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET CLOUD_LOCAL_AWS_PROFILE
 
   cloud_local_write_runtime_env || {
     unset CLOUD_LOCAL_DB_NAME CLOUD_LOCAL_DB_USERNAME CLOUD_LOCAL_DB_PASSWORD
     unset CLOUD_LOCAL_DB_LOCAL_PORT CLOUD_LOCAL_ES_HOST CLOUD_LOCAL_ES_INDEX
-    unset CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET
+    unset CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET CLOUD_LOCAL_AWS_PROFILE
     return 1
   }
   unset CLOUD_LOCAL_DB_NAME CLOUD_LOCAL_DB_USERNAME CLOUD_LOCAL_DB_PASSWORD
   unset CLOUD_LOCAL_DB_LOCAL_PORT CLOUD_LOCAL_ES_HOST CLOUD_LOCAL_ES_INDEX
-  unset CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET
+  unset CLOUD_LOCAL_S3_BUCKET_NAME CLOUD_LOCAL_JWT_SECRET CLOUD_LOCAL_AWS_PROFILE
 
-  log "dev preflight passed; NovApi runtime configuration is private"
+  log "$env_name preflight passed; NovApi runtime configuration is private"
 }
 
 cloud_local_write_runtime_env() {
@@ -196,7 +210,7 @@ values = {
     "NODE_ENV": "development",
     "PORT": "3000",
     "IS_NOVAI": "true",
-    "AWS_PROFILE": "novai-dev",
+    "AWS_PROFILE": os.environ["CLOUD_LOCAL_AWS_PROFILE"],
     "AWS_DEFAULT_REGION": "us-west-2",
     "DB_HOST": "127.0.0.1",
     "DB_PORT": os.environ["CLOUD_LOCAL_DB_LOCAL_PORT"],
@@ -276,10 +290,7 @@ _cloud_local_report_service() {
 
 cloud_local_status() {
   local env_name="${1:-}"
-  if [ "$env_name" != "dev" ]; then
-    error "cloud-local supports only --env dev"
-    return 2
-  fi
+  _cloud_local_check_env_name "$env_name" || return $?
 
   local failed=0
   _cloud_local_report_service "NovApi" "$CLOUD_LOCAL_API_PROCESS" "$CLOUD_LOCAL_DB_PORT" || failed=1
@@ -364,10 +375,7 @@ cloud_local_start() {
   local env_name="${1:-}"
   local app_is_novai="${2:-true}"
   local app_mode="${3:-dev}"
-  if [ "$env_name" != "dev" ]; then
-    error "cloud-local supports only --env dev"
-    return 2
-  fi
+  _cloud_local_check_env_name "$env_name" || return $?
 
   if _cloud_local_is_running "$CLOUD_LOCAL_API_PROCESS" &&
      listening_on_address "127.0.0.1" "$CLOUD_LOCAL_DB_PORT" &&
@@ -395,7 +403,7 @@ cloud_local_start() {
     _cloud_local_start_background "$CLOUD_LOCAL_API_PROCESS" env -i \
       "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
       NODE_ENV=development IS_NOVAI=true PORT="$CLOUD_LOCAL_DB_PORT" \
-      AWS_PROFILE=novai-dev AWS_DEFAULT_REGION=us-west-2 \
+      AWS_PROFILE="novai-${env_name}" AWS_DEFAULT_REGION=us-west-2 \
       bash -c 'cd "$1" && exec node "$2"' _ \
       "$CLOUD_LOCAL_NOVAPI_RUNTIME_DIR" "$NOVAPI_REPO/bin/www"
     api_started=1
@@ -447,20 +455,14 @@ cloud_local_restart() {
   local env_name="${1:-}"
   local app_is_novai="${2:-true}"
   local app_mode="${3:-dev}"
-  if [ "$env_name" != "dev" ]; then
-    error "cloud-local supports only --env dev"
-    return 2
-  fi
+  _cloud_local_check_env_name "$env_name" || return $?
   cloud_local_stop "$env_name" || return 1
   cloud_local_start "$env_name" "$app_is_novai" "$app_mode"
 }
 
 cloud_local_stop() {
   local env_name="${1:-}"
-  if [ "$env_name" != "dev" ]; then
-    error "cloud-local supports only --env dev"
-    return 2
-  fi
+  _cloud_local_check_env_name "$env_name" || return $?
 
   local failed=0
   _cloud_local_stop_one "$CLOUD_LOCAL_APP_PROCESS" "NovApp" "$CLOUD_LOCAL_APP_PORT" || failed=1
@@ -472,5 +474,5 @@ cloud_local_stop() {
   if [ "$failed" -ne 0 ]; then
     return 1
   fi
-  log "cloud-local stopped; dev tunnels remain open"
+  log "cloud-local stopped; $env_name tunnels remain open"
 }

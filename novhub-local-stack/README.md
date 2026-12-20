@@ -192,8 +192,8 @@ it, or stopping just PLCSIM+`plc-node`), use `./novhub-local-stack/reset.sh` —
 
 ## HUB-106 perf-testing tools
 
-To run local NovApi and NovApp against the existing dev data, follow the
-[cloud-local launcher guide](CLOUD-LOCAL-LAUNCHER.md). This mode is separate
+To run local NovApi and NovApp against the existing dev or test cloud data, follow the
+[cloud-local launcher guide](docs/cloud_local_tunnel_mode_runbook.md). This mode is separate
 from the local-stack startup sequence and does not manage tunnels or seed data.
 
 ```bash
