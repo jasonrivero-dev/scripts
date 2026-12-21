@@ -319,6 +319,8 @@ class CloudIngestTemplateTests(unittest.TestCase):
     def test_post_ingest_audit_mismatch_returns_failure(self):
         args = Namespace(probe=False, runs=1, dry_run=False, template="sample.json", spread_days=None)
         partial_state = {
+            "run_id_field": "run_id",
+            "job_id_field": "weld_session.job_id.keyword",
             "coarse": False,
             "opensearch_counts": {cloud_ingest.RUN_ID_BASE + 1: 50},
             "opensearch_summary": None,

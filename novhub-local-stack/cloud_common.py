@@ -117,8 +117,11 @@ def sso_login_hint(exc, profile):
 
 
 def sigv4_sign(method, url, region, profile, headers, data=None):
-    session = botocore.session.Session(profile=profile)
-    creds = session.get_credentials()
+    try:
+        session = botocore.session.Session(profile=profile)
+        creds = session.get_credentials()
+    except Exception as e:
+        return None, f"{type(e).__name__}: {e}{sso_login_hint(e, profile)}"
     if creds is None:
         return None, (f"no AWS credentials found for profile '{profile}' - check it exists "
                        f"(SSO profiles live in ~/.aws/config, static-key profiles in ~/.aws/credentials)")
