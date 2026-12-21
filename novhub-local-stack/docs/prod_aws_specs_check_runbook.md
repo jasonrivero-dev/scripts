@@ -67,6 +67,24 @@ count, but not its exact resource name. NovApi needs the literal name to call
      if it's an Aurora Serverless cluster.
    - Engine and version.
 
+## Scenario: Check prod's OpenSearch Cluster Insights (shard count, replicas)
+
+Added 2026-12-20, after HUB-123 found test's `novcloud-domain` had breached AWS's own
+shard-per-JVM-heap ratio (123 shards vs a 100-shard ceiling on its single node at the time —
+see `dev_test_opensearch_capacity_diagnosis_runbook.md`). Confirms whether prod has the same
+problem or whether it's test-specific.
+
+1. Go to **Amazon OpenSearch Service** → **Domains** → the prod domain.
+2. On the domain overview page (**General information** panel), read **Cluster insights** —
+   it shows a count (e.g. "0 Active insights" or "N Active insights").
+3. If N > 0, click through to the **Cluster health** tab → **Insights** table. Record each
+   insight's name, type, severity, and status (ACTIVE/RESOLVED), the same fields captured for
+   test in the capacity-diagnosis doc.
+4. If a **Shard Count** insight is present, open it and record its Affected Resources table
+   (node id, actual shards, allowed shards) — same format as test's.
+5. Record the result (chat, or append to this doc, or to the capacity-diagnosis doc if it's
+   the same investigation): prod has/doesn't have this problem, and if it does, its numbers.
+
 ## Scenario: Query prod run counts per robot (OpenSearch Dev Tools)
 
 For HUB-174 PRD-11: top 10 robots by run count, total distinct robot count, and the date span
