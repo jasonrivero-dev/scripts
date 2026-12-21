@@ -1,9 +1,10 @@
 # Prod AWS Specs Check Runbook
 
 Confirms the real OpenSearch, Elastic Beanstalk app server, and RDS/Aurora specs for the
-**prod** NovAI environment, via the AWS Console. Read-only, visual inspection — no CLI access
-to prod exists in this tooling (`cloud-env.env` only has `DEV_`/`TEST_` entries), so this is
-run by hand by an AWS admin.
+**prod** NovAI environment, via the AWS Console. Read-only, visual inspection — run by hand by
+an AWS admin. For running NovApi/NovApp locally against prod's real data instead (a tunneled
+connection, not the Console), see
+**[prod_tunnel_access_runbook.md](./prod_tunnel_access_runbook.md)**.
 
 Context: HUB-123's NovApi search-concurrency investigation found dev and test each run with
 assumptions (dev-only calibration, a hardcoded 4-instance divisor) that didn't match either
@@ -84,6 +85,12 @@ problem or whether it's test-specific.
    (node id, actual shards, allowed shards) — same format as test's.
 5. Record the result (chat, or append to this doc, or to the capacity-diagnosis doc if it's
    the same investigation): prod has/doesn't have this problem, and if it does, its numbers.
+
+**Result (2026-12-21, Console screenshot, `novcloud-domain`):** `0 Active insights` (Last 30
+days). Prod does **not** have test's shard-count problem — status Green, 2 nodes, Cluster
+writes / Master instance connection / Snapshot failure all green. See
+`hub106-perf-results/PROD-LARGE-ROBOT-DIAGNOSIS.md` for why this rules out the shard-overallocation
+mechanism as the cause of prod's own (different) large-robot slowness.
 
 ## Scenario: Query prod run counts per robot (OpenSearch Dev Tools)
 

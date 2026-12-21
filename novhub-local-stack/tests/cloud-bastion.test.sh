@@ -26,11 +26,14 @@ DEV_KEY_RAW="$(sed -n 's/^CAT_DEV_BASTION_KEY="\(.*\)"/\1/p' "$REAL_FUNCTIONS")"
 DEV_KEY="${DEV_KEY_RAW/\$HOME/$HOME}"
 check "dev resolves to the cat-dev host, key and user" eq "$(resolve "$REAL_FUNCTIONS" dev)" "cat-dev $DEV_HOST $DEV_KEY ec2-user "
 check "test resolves to novai-test" eq "$(resolve "$REAL_FUNCTIONS" test | cut -d' ' -f1)" "novai-test"
-check "unknown env is refused" eq "$(resolve "$REAL_FUNCTIONS" prod)" "FAILED"
+check "prod resolves to novai-prod via SSM, no host/key" eq "$(resolve "$REAL_FUNCTIONS" prod)" "novai-prod   ec2-user i-0a4a14ba10abb7aa1"
+check "unknown env is refused" eq "$(resolve "$REAL_FUNCTIONS" staging)" "FAILED"
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 printf 'NOVAI_TEST_BASTION_HOST=""\nNOVAI_TEST_BASTION_KEY="/k"\n' >"$TMP/empty.functions"
 check "test with an empty host is refused" eq "$(resolve "$TMP/empty.functions" test)" "FAILED"
+printf 'NOVAI_PROD_BASTION_INSTANCE_ID="i-fake"\n' >"$TMP/no-profile.functions"
+check "prod SSM bastion with no profile/region is refused" eq "$(resolve "$TMP/no-profile.functions" prod)" "FAILED"
 
 TREE="$TMP/tree"; mkdir -p "$TREE/novhub-local-stack" "$TREE/lib" "$TMP/bin" "$TMP/fake"
 cp -r "$ROOT/lib" "$ROOT/steps" "$ROOT/cloud-bastion-key.sh" "$ROOT/cloud-env.env.example" "$TREE/novhub-local-stack/"

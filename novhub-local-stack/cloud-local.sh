@@ -3,13 +3,16 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-local.sh start|status|stop|restart|preflight --env dev|test [--swr-app] [--preview]
+Usage: cloud-local.sh start|status|stop|restart|preflight --env dev|test|prod [--swr-app] [--preview]
 
-Runs this checkout's NovApi and NovApp against the existing dev or test
-Postgres and OpenSearch tunnels. Both forwards and the OpenSearch hosts
-mapping must already be in place. This command never opens or closes
+Runs this checkout's NovApi and NovApp against the existing dev, test or
+prod Postgres and OpenSearch tunnels. Both forwards and the OpenSearch
+hosts mapping must already be in place. This command never opens or closes
 tunnels, changes application checkouts, runs migrations, or writes/deletes
-cloud data.
+cloud data - itself. Pointed at prod, NovApi's own normal write routes
+(saving a preset, editing a config, etc.) still reach prod's real Aurora
+the moment you click them in the UI - this command gives no code-level
+guard against that. Treat it as strictly look-only: browse, don't save.
 
   start     verify cloud access and start local NovApi/NovApp
   status    show only cloud-local managed process state
@@ -75,8 +78,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$ENV_NAME" != "dev" ] && [ "$ENV_NAME" != "test" ]; then
-  error "--env dev or --env test is required"
+if [ "$ENV_NAME" != "dev" ] && [ "$ENV_NAME" != "test" ] && [ "$ENV_NAME" != "prod" ]; then
+  error "--env dev, --env test, or --env prod is required"
   exit 2
 fi
 

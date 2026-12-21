@@ -267,24 +267,37 @@ require_owner_and_0600() {
 # One format for the /etc/hosts marker, shared by cloud-hosts.sh (which adds/removes it) and
 # cloud-ingest.sh (which checks it's present before signing a request to the real hostname) -
 # never duplicate the string in two places.
-# Sets BASTION_NAME (an exec_ubuntu target), BASTION_HOST, BASTION_KEY, BASTION_USER and BASTION_INSTANCE_ID (test only).
+# Sets BASTION_NAME (an exec_ubuntu target), BASTION_METHOD (ssh or ssm), and either
+# BASTION_HOST/BASTION_KEY/BASTION_USER (ssh) or BASTION_INSTANCE_ID/BASTION_PROFILE/
+# BASTION_REGION (ssm - prod has no public-IP bastion, only an SSM-managed one).
 resolve_bastion() {
   local env_name="$1" prefix functions_file="${BASTION_FUNCTIONS:-$HOME/dev/scripts/bashrc/.functions}"
   case "$env_name" in
     dev) BASTION_NAME="cat-dev"; prefix="CAT_DEV_BASTION" ;;
     test) BASTION_NAME="novai-test"; prefix="NOVAI_TEST_BASTION" ;;
+    prod) BASTION_NAME="novai-prod"; prefix="NOVAI_PROD_BASTION" ;;
     *) error "no bastion defined for env '$env_name'"; return 1 ;;
   esac
   [ -f "$functions_file" ] || { error "not found: $functions_file"; return 1; }
-  eval "$(grep -E "^${prefix}_(HOST|KEY|USER|INSTANCE_ID)=" "$functions_file")"
+  eval "$(grep -E "^${prefix}_(HOST|KEY|USER|INSTANCE_ID|PROFILE|REGION)=" "$functions_file")"
   local host_var="${prefix}_HOST" key_var="${prefix}_KEY" user_var="${prefix}_USER"
+  local id_var="${prefix}_INSTANCE_ID" profile_var="${prefix}_PROFILE" region_var="${prefix}_REGION"
   BASTION_HOST="${!host_var:-}"
   BASTION_KEY="${!key_var:-}"
   BASTION_USER="${!user_var:-ec2-user}"
-  local id_var="${prefix}_INSTANCE_ID"
   BASTION_INSTANCE_ID="${!id_var:-}"
-  if [ -z "$BASTION_HOST" ] || [ -z "$BASTION_KEY" ]; then
-    error "no bastion host/key for '$env_name': set ${host_var} and ${key_var} in $functions_file"
+  BASTION_PROFILE="${!profile_var:-}"
+  BASTION_REGION="${!region_var:-}"
+  if [ -n "$BASTION_HOST" ] && [ -n "$BASTION_KEY" ]; then
+    BASTION_METHOD="ssh"
+  elif [ -n "$BASTION_INSTANCE_ID" ]; then
+    BASTION_METHOD="ssm"
+    if [ -z "$BASTION_PROFILE" ] || [ -z "$BASTION_REGION" ]; then
+      error "no AWS profile/region for '$env_name' SSM bastion: set ${profile_var} and ${region_var} in $functions_file"
+      return 1
+    fi
+  else
+    error "no bastion host/key or SSM instance id for '$env_name': set ${host_var}/${key_var} or ${id_var} in $functions_file"
     return 1
   fi
 }
@@ -307,7 +320,10 @@ ensure_cloud_tunnel_ports() {
 }
 
 cloud_tunnel_port_get() {
-  grep -E "^${1}=" "$CLOUD_TUNNEL_PORTS_FILE" 2>/dev/null | head -1 | cut -d= -f2-
+  # `|| true`: a key that's absent (not just empty) makes grep exit 1, which under
+  # `pipefail`+`set -e` (every cloud-*.sh caller) kills the whole script silently, mid-pipe,
+  # with no error message - confirmed live for cloud_env_get's INGEST_ROBOT_ID case below.
+  { grep -E "^${1}=" "$CLOUD_TUNNEL_PORTS_FILE" 2>/dev/null || true; } | head -1 | cut -d= -f2-
 }
 
 # AWS region + named credentials profile per environment - non-secret (a region code and a
@@ -327,7 +343,9 @@ ensure_cloud_env_config() {
 }
 
 cloud_env_get() {
-  grep -E "^${1}=" "$CLOUD_ENV_CONFIG_FILE" 2>/dev/null | head -1 | cut -d= -f2-
+  # `|| true`: see cloud_tunnel_port_get's comment - an absent (not just empty) key, e.g. an
+  # unset PROD_INGEST_ROBOT_ID, otherwise kills the whole script silently under pipefail.
+  { grep -E "^${1}=" "$CLOUD_ENV_CONFIG_FILE" 2>/dev/null || true; } | head -1 | cut -d= -f2-
 }
 
 # The named-profile route's actual secret material (static keys) lives only in the owner's

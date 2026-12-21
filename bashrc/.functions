@@ -17,6 +17,11 @@ NOVAI_TEST_BASTION_HOST="44.249.212.183"
 NOVAI_TEST_BASTION_KEY="$HOME/.ssh/bastion-ssh.pem"
 NOVAI_TEST_BASTION_USER="ec2-user"
 NOVAI_TEST_BASTION_INSTANCE_ID="i-0eb46e8ab29019e6b"
+# prod has no public-IP bastion - an existing SSM-managed instance already allow-listed to
+# reach prod's OpenSearch, reused as-is rather than standing up new infrastructure.
+NOVAI_PROD_BASTION_INSTANCE_ID="i-0a4a14ba10abb7aa1"
+NOVAI_PROD_BASTION_PROFILE="novai-prod"
+NOVAI_PROD_BASTION_REGION="us-west-2"
 
 # ==============================================================================
 # Remote Server Management (Ubuntu & Amazon Linux)

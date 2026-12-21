@@ -8,12 +8,16 @@ OPENSEARCH_TUNNEL_PORT=443 # fixed: AWS SigV4 signs the Host header with no port
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-tunnel.sh open|status|close --env dev|test
+Usage: cloud-tunnel.sh open|status|close --env dev|test|prod
 
-HUB-106: two read-only SSH local-port-forward tunnels through the env's
+HUB-106: two read-only local-port-forward tunnels through the env's
 bastion to one environment's DB (real port 5432, an ordinary high local
 port) and OpenSearch (real port 443, forced to local port 443 too - see
-below). Hosts are read at run time from
+below). dev/test forward over plain SSH through a public-IP bastion;
+prod has no such bastion and forwards instead over AWS SSM Session
+Manager (document AWS-StartPortForwardingSessionToRemoteHost) through
+an existing SSM-managed instance already allow-listed to reach prod's
+OpenSearch - no new prod infrastructure. Hosts are read at run time from
 .state/secrets/novai-<env>/{DB,OPENSEARCH}.secrets. The REMOTE port
 forwarded to is an explicit :port in the host value itself if it has
 one, else OpenSearch always falls back to 443 (its real HTTPS endpoint -
@@ -55,9 +59,12 @@ already held by something else does not count, even briefly, so a dead
 forward never gets reported as open. If a forward exits before coming
 up, prints its log tail and exits non-zero.
 
-The bastion is chosen by --env: cat-dev for dev, novai-test for test. Its host/user/key come from ~/dev/scripts/bashrc/.functions (the
-same place connect_ubuntu/cp_ubuntu/exec_ubuntu read them from) - this
-tool only adds port-forwarding, which those don't do.
+The bastion is chosen by --env: cat-dev for dev, novai-test for test,
+novai-prod (SSM, no SSH) for prod. dev/test host/user/key come from
+~/dev/scripts/bashrc/.functions (the same place connect_ubuntu/cp_ubuntu/
+exec_ubuntu read them from) - this tool only adds port-forwarding, which
+those don't do. prod's SSM instance id/profile/region come from the same
+file.
 
 Run cloud-bastion-check.sh --env <env> first to confirm the bastion reaches
 that env's DB/OpenSearch hosts.
@@ -83,18 +90,25 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$ENV_NAME" in
-  dev | test) ;;
-  *) error "--env dev|test is required"; exit 1 ;;
+  dev | test | prod) ;;
+  *) error "--env dev|test|prod is required"; exit 1 ;;
 esac
 
 ensure_cloud_tunnel_ports
-if [ "$ENV_NAME" = "dev" ]; then
-  DB_LOCAL_PORT="$(cloud_tunnel_port_get DEV_DB_LOCAL_PORT)"
-  ES_LOOPBACK="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
-else
-  DB_LOCAL_PORT="$(cloud_tunnel_port_get TEST_DB_LOCAL_PORT)"
-  ES_LOOPBACK="$(cloud_tunnel_port_get TEST_OPENSEARCH_LOOPBACK)"
-fi
+case "$ENV_NAME" in
+  dev)
+    DB_LOCAL_PORT="$(cloud_tunnel_port_get DEV_DB_LOCAL_PORT)"
+    ES_LOOPBACK="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
+    ;;
+  test)
+    DB_LOCAL_PORT="$(cloud_tunnel_port_get TEST_DB_LOCAL_PORT)"
+    ES_LOOPBACK="$(cloud_tunnel_port_get TEST_OPENSEARCH_LOOPBACK)"
+    ;;
+  prod)
+    DB_LOCAL_PORT="$(cloud_tunnel_port_get PROD_DB_LOCAL_PORT)"
+    ES_LOOPBACK="$(cloud_tunnel_port_get PROD_OPENSEARCH_LOOPBACK)"
+    ;;
+esac
 [ -n "$DB_LOCAL_PORT" ] || { error "no local DB port configured for '$ENV_NAME' in $CLOUD_TUNNEL_PORTS_FILE"; exit 1; }
 [ -n "$ES_LOOPBACK" ] || { error "no OpenSearch loopback address configured for '$ENV_NAME' in $CLOUD_TUNNEL_PORTS_FILE"; exit 1; }
 
@@ -116,8 +130,8 @@ if [ "$ACTION" = "status" ]; then
 fi
 
 if [ "$ACTION" = "close" ]; then
-  if is_running "$TUNNEL_DB"; then stop_background "$TUNNEL_DB"; else log "DB: already closed"; fi
-  if is_running "$TUNNEL_ES"; then stop_background "$TUNNEL_ES"; else log "OpenSearch: already closed"; fi
+  if is_running "$TUNNEL_DB"; then stop_background "$TUNNEL_DB"; else rm -f "$STATE_DIR/${TUNNEL_DB}.pid"; log "DB: already closed"; fi
+  if is_running "$TUNNEL_ES"; then stop_background "$TUNNEL_ES"; else rm -f "$STATE_DIR/${TUNNEL_ES}.pid"; log "OpenSearch: already closed"; fi
   rm -f "$STATE_DIR/cloud-tunnel-${ENV_NAME}.ssh_config"
   exit 0
 fi
@@ -145,7 +159,14 @@ if [ "$ES_ALREADY_OPEN" -eq 0 ] && listening_on_address "$ES_LOOPBACK" "$OPENSEA
 fi
 
 resolve_bastion "$ENV_NAME" || exit 1
-require_0600 "$BASTION_KEY" "bastion key"
+if [ "$BASTION_METHOD" = "ssh" ]; then
+  require_0600 "$BASTION_KEY" "bastion key"
+elif [ "$ES_LOOPBACK" != "127.0.0.1" ]; then
+  # SSM's port-forwarding plugin binds "localhost" only - unlike ssh -L, it has no parameter
+  # for an arbitrary loopback alias, so prod can't share 127.0.0.1:443 with a dev/test forward.
+  error "prod's SSM tunnel requires PROD_OPENSEARCH_LOOPBACK=127.0.0.1 in $CLOUD_TUNNEL_PORTS_FILE (got $ES_LOOPBACK)"
+  exit 1
+fi
 
 SECRETS_DIR="$NOVHUB_ROOT/.state/secrets/novai-${ENV_NAME}"
 DB_FILE="$SECRETS_DIR/DB.secrets"
@@ -181,10 +202,14 @@ ES_PORT_REMOTE="$(url_port "$ES_HOST_RAW")"
 [[ "$DB_PORT_REMOTE" =~ ^[0-9]+$ ]] || { error "$DB_FILE: could not resolve a remote DB port (no :port in 'host', and 'port' key is missing or not a number)"; exit 1; }
 [[ "$ES_PORT_REMOTE" =~ ^[0-9]+$ ]] || { error "internal error: ES_PORT_REMOTE resolved to '$ES_PORT_REMOTE'"; exit 1; }
 
-# Host/port values go in this 0600 SSH config file, never on ssh's own command line - keeps
-# them out of `ps` output, unlike passing -L arguments directly. One file, two Host blocks -
-# the DB one run as you, the OpenSearch one run as root (via sudo) for its privileged port.
-cat > "$SSH_CONFIG" <<EOF
+log "DB forward target: ${DB_HOST}:${DB_PORT_REMOTE}"
+log "OpenSearch forward target: ${ES_HOST}:${ES_PORT_REMOTE}"
+
+if [ "$BASTION_METHOD" = "ssh" ]; then
+  # Host/port values go in this 0600 SSH config file, never on ssh's own command line - keeps
+  # them out of `ps` output, unlike passing -L arguments directly. One file, two Host blocks -
+  # the DB one run as you, the OpenSearch one run as root (via sudo) for its privileged port.
+  cat > "$SSH_CONFIG" <<EOF
 Host $TUNNEL_DB
   HostName $BASTION_HOST
   User $BASTION_USER
@@ -205,25 +230,46 @@ Host $TUNNEL_ES
   ServerAliveCountMax 3
   LocalForward ${ES_LOOPBACK}:${OPENSEARCH_TUNNEL_PORT} ${ES_HOST}:${ES_PORT_REMOTE}
 EOF
-chmod 600 "$SSH_CONFIG"
+  chmod 600 "$SSH_CONFIG"
 
-log "DB forward target: ${DB_HOST}:${DB_PORT_REMOTE}"
-log "OpenSearch forward target: ${ES_HOST}:${ES_PORT_REMOTE}"
+  if [ "$DB_ALREADY_OPEN" -eq 1 ]; then
+    log "DB: already open (pid $(cat "$STATE_DIR/${TUNNEL_DB}.pid"))"
+  else
+    start_background "$TUNNEL_DB" ssh -F "$SSH_CONFIG" -N "$TUNNEL_DB"
+  fi
 
-if [ "$DB_ALREADY_OPEN" -eq 1 ]; then
-  log "DB: already open (pid $(cat "$STATE_DIR/${TUNNEL_DB}.pid"))"
+  if [ "$ES_ALREADY_OPEN" -eq 1 ]; then
+    log "OpenSearch: already open (pid $(cat "$STATE_DIR/${TUNNEL_ES}.pid"))"
+  else
+    require_owner_and_0600 "$SSH_CONFIG" "SSH config"
+    require_owner_and_0600 "$BASTION_KEY" "bastion key"
+    log "OpenSearch forward needs port ${OPENSEARCH_TUNNEL_PORT} - sudo password may be requested now"
+    sudo -v || { error "sudo authentication failed - refusing to start the OpenSearch forward"; exit 1; }
+    start_background "$TUNNEL_ES" sudo ssh -F "$SSH_CONFIG" -N "$TUNNEL_ES"
+  fi
 else
-  start_background "$TUNNEL_DB" ssh -F "$SSH_CONFIG" -N "$TUNNEL_DB"
-fi
+  # SSM mode (prod): no SSH config, no key - host/port aren't secret (same as the SSH
+  # LocalForward values above), so they go straight into the document's --parameters.
+  SSM_COMMON=(--profile "$BASTION_PROFILE" --region "$BASTION_REGION" --target "$BASTION_INSTANCE_ID" --document-name AWS-StartPortForwardingSessionToRemoteHost)
 
-if [ "$ES_ALREADY_OPEN" -eq 1 ]; then
-  log "OpenSearch: already open (pid $(cat "$STATE_DIR/${TUNNEL_ES}.pid"))"
-else
-  require_owner_and_0600 "$SSH_CONFIG" "SSH config"
-  require_owner_and_0600 "$BASTION_KEY" "bastion key"
-  log "OpenSearch forward needs port ${OPENSEARCH_TUNNEL_PORT} - sudo password may be requested now"
-  sudo -v || { error "sudo authentication failed - refusing to start the OpenSearch forward"; exit 1; }
-  start_background "$TUNNEL_ES" sudo ssh -F "$SSH_CONFIG" -N "$TUNNEL_ES"
+  if [ "$DB_ALREADY_OPEN" -eq 1 ]; then
+    log "DB: already open (pid $(cat "$STATE_DIR/${TUNNEL_DB}.pid"))"
+  else
+    start_background "$TUNNEL_DB" aws ssm start-session "${SSM_COMMON[@]}" \
+      --parameters "{\"host\":[\"${DB_HOST}\"],\"portNumber\":[\"${DB_PORT_REMOTE}\"],\"localPortNumber\":[\"${DB_LOCAL_PORT}\"]}"
+  fi
+
+  if [ "$ES_ALREADY_OPEN" -eq 1 ]; then
+    log "OpenSearch: already open (pid $(cat "$STATE_DIR/${TUNNEL_ES}.pid"))"
+  else
+    log "OpenSearch forward needs port ${OPENSEARCH_TUNNEL_PORT} - sudo password may be requested now"
+    sudo -v || { error "sudo authentication failed - refusing to start the OpenSearch forward"; exit 1; }
+    # --preserve-env: aws needs the invoking user's $HOME to find the SSO-cached credentials
+    # for $BASTION_PROFILE - sudo's default env_reset must not silently fall back to root's own.
+    start_background "$TUNNEL_ES" sudo --preserve-env=HOME,AWS_PROFILE,AWS_CONFIG_FILE,AWS_SHARED_CREDENTIALS_FILE \
+      aws ssm start-session "${SSM_COMMON[@]}" \
+      --parameters "{\"host\":[\"${ES_HOST}\"],\"portNumber\":[\"${ES_PORT_REMOTE}\"],\"localPortNumber\":[\"${OPENSEARCH_TUNNEL_PORT}\"]}"
+  fi
 fi
 
 # "Up" requires BOTH our own tracked pid still alive AND something listening - port state

@@ -3,14 +3,16 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -eq 0 ]; then
   cat <<USAGE
-Usage: cloud-hosts.sh add|remove --env dev|test
+Usage: cloud-hosts.sh add|remove --env dev|test|prod
 
 HUB-106: adds/removes exactly one /etc/hosts line mapping that
 environment's real OpenSearch hostname to its own loopback address
-(DEV/TEST_OPENSEARCH_LOOPBACK in cloud-tunnel-ports.env - each env gets
-its own so both can have port 443 open at once), so a request built for
-the real hostname (for SNI + the correct Host header) actually lands on
-cloud-tunnel.sh's local forward. The host comes from
+(DEV/TEST/PROD_OPENSEARCH_LOOPBACK in cloud-tunnel-ports.env - dev and
+test each get their own so both can have port 443 open at once; prod's
+tunnel goes over SSM, which only binds "localhost", so prod shares
+127.0.0.1 with dev and can't be open alongside it), so a request built
+for the real hostname (for SNI + the correct Host header) actually lands
+on cloud-tunnel.sh's local forward. The host comes from
 .state/secrets/novai-<env>/OPENSEARCH.secrets at run time, never
 hardcoded, never printed - only the resolved line itself is shown, since
 that's the whole point of this tool (you're about to put it in a system
@@ -47,8 +49,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$ENV_NAME" in
-  dev | test) ;;
-  *) error "--env dev|test is required"; exit 1 ;;
+  dev | test | prod) ;;
+  *) error "--env dev|test|prod is required"; exit 1 ;;
 esac
 
 ES_FILE="$NOVHUB_ROOT/.state/secrets/novai-${ENV_NAME}/OPENSEARCH.secrets"
@@ -60,11 +62,8 @@ ES_HOST="$(normalize_host "$ES_HOST_RAW")"
 [ -n "$ES_HOST" ] || { error "$ES_FILE: 'host' value doesn't look like a plain hostname after stripping scheme/path/port"; exit 1; }
 
 ensure_cloud_tunnel_ports
-if [ "$ENV_NAME" = "dev" ]; then
-  ES_LOOPBACK="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
-else
-  ES_LOOPBACK="$(cloud_tunnel_port_get TEST_OPENSEARCH_LOOPBACK)"
-fi
+ENV_PREFIX="$(printf '%s' "$ENV_NAME" | tr '[:lower:]' '[:upper:]')"
+ES_LOOPBACK="$(cloud_tunnel_port_get "${ENV_PREFIX}_OPENSEARCH_LOOPBACK")"
 [ -n "$ES_LOOPBACK" ] || { error "no OpenSearch loopback address configured for '$ENV_NAME' in $CLOUD_TUNNEL_PORTS_FILE"; exit 1; }
 
 MARKER="$(cloud_hosts_marker "$ENV_NAME")"

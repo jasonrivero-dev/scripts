@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<USAGE
-Usage: cloud-check.sh --env dev|test [--via-hostname]
+Usage: cloud-check.sh --env dev|test|prod [--via-hostname]
 
 HUB-106: read-only credential check for one environment, through its
 cloud-tunnel.sh tunnel (open it first - this refuses if it isn't).
@@ -68,8 +68,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$ENV_NAME" in
-  dev | test) ;;
-  *) error "--env dev|test is required"; exit 1 ;;
+  dev | test | prod) ;;
+  *) error "--env dev|test|prod is required"; exit 1 ;;
 esac
 
 if ! is_running "cloud-tunnel-${ENV_NAME}-db" || ! is_running "cloud-tunnel-${ENV_NAME}-es"; then
@@ -77,35 +77,23 @@ if ! is_running "cloud-tunnel-${ENV_NAME}-db" || ! is_running "cloud-tunnel-${EN
   exit 1
 fi
 
+ENV_PREFIX="$(printf '%s' "$ENV_NAME" | tr '[:lower:]' '[:upper:]')"
+
 ensure_cloud_tunnel_ports
-if [ "$ENV_NAME" = "dev" ]; then
-  DB_LOCAL_PORT="$(cloud_tunnel_port_get DEV_DB_LOCAL_PORT)"
-  ES_LOOPBACK="$(cloud_tunnel_port_get DEV_OPENSEARCH_LOOPBACK)"
-else
-  DB_LOCAL_PORT="$(cloud_tunnel_port_get TEST_DB_LOCAL_PORT)"
-  ES_LOOPBACK="$(cloud_tunnel_port_get TEST_OPENSEARCH_LOOPBACK)"
-fi
+DB_LOCAL_PORT="$(cloud_tunnel_port_get "${ENV_PREFIX}_DB_LOCAL_PORT")"
+ES_LOOPBACK="$(cloud_tunnel_port_get "${ENV_PREFIX}_OPENSEARCH_LOOPBACK")"
 
 SECRETS_DIR="$NOVHUB_ROOT/.state/secrets/novai-${ENV_NAME}"
 [ -d "$SECRETS_DIR" ] || { error "missing: $SECRETS_DIR"; exit 1; }
 
 ensure_cloud_env_config
-if [ "$ENV_NAME" = "dev" ]; then
-  AWS_REGION_CFG="$(cloud_env_get DEV_AWS_REGION)"
-  AWS_PROFILE_CFG="$(cloud_env_get DEV_AWS_PROFILE)"
-else
-  AWS_REGION_CFG="$(cloud_env_get TEST_AWS_REGION)"
-  AWS_PROFILE_CFG="$(cloud_env_get TEST_AWS_PROFILE)"
-fi
+AWS_REGION_CFG="$(cloud_env_get "${ENV_PREFIX}_AWS_REGION")"
+AWS_PROFILE_CFG="$(cloud_env_get "${ENV_PREFIX}_AWS_PROFILE")"
 [ -n "$AWS_REGION_CFG" ] || { error "no AWS region configured for '$ENV_NAME' in $CLOUD_ENV_CONFIG_FILE"; exit 1; }
 [ -n "$AWS_PROFILE_CFG" ] || { error "no AWS profile configured for '$ENV_NAME' in $CLOUD_ENV_CONFIG_FILE - set it to a profile already configured for the AWS CLI (SSO profiles live in ~/.aws/config, static-key profiles in ~/.aws/credentials)"; exit 1; }
 require_aws_credentials_file_0600
 
-if [ "$ENV_NAME" = "dev" ]; then
-  INGEST_ROBOT_ID_CFG="$(cloud_env_get DEV_INGEST_ROBOT_ID)"
-else
-  INGEST_ROBOT_ID_CFG="$(cloud_env_get TEST_INGEST_ROBOT_ID)"
-fi
+INGEST_ROBOT_ID_CFG="$(cloud_env_get "${ENV_PREFIX}_INGEST_ROBOT_ID")"
 
 VENV_DIR="$NOVHUB_ROOT/.venv"
 if [ -d "$VENV_DIR" ]; then

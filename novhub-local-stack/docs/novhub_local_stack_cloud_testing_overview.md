@@ -20,6 +20,7 @@ Index and architecture guide for local development, Luna native execution, and d
 | :--- | :--- |
 | **[full_local_stack_luna_runbook.md](./full_local_stack_luna_runbook.md)** | Full local stack setup and teardown (`run-novhub.sh`), host kernel/inotify limits (`setup-host.sh`), local login (`sim@example.com` via `LOCAL_PASSWORD`), simulated welds and sync (`weld.sh`, `sync.sh`), building/running/packaging Luna natively (`run-luna.sh`, `build-backend.sh`), and OpenSearch manual recovery/heap resizing |
 | **[cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)** | Running local `NovApi` and `NovApp` against dev or test cloud Postgres and OpenSearch through SSH port-forwards (`cloud-local.sh`, `cloud-tunnel.sh`, `cloud-hosts.sh`, `cloud-check.sh`), cloud read-only safety rules, and full teardown |
+| **[prod_tunnel_access_runbook.md](./prod_tunnel_access_runbook.md)** | The same `cloud-local.sh` flow pointed at prod instead, over AWS SSM port-forwarding (no public-IP bastion exists for prod) through an existing SSM-managed instance; strictly read-only by operational discipline, not a code guard |
 | **[dev_cloud_synthetic_data_ingest_runbook.md](./dev_cloud_synthetic_data_ingest_runbook.md)** | Seeding, auditing, resizing, and removing synthetic test runs on dev cloud (`cloud-ingest.sh` and `perf-rank-robots.sh`), including probe-first checks, port-443 OpenSearch SigV4 pinning, and non-incremental `--runs <N>` rules |
 | **[network_trace_performance_capture_runbook.md](./network_trace_performance_capture_runbook.md)** | Network, trace, and before/after performance benchmarking across `local`, `dev-local`, and `dev` targets using Chrome DevTools (HAR/trace), `trace-secret-scan.sh`, Playwright (`perf-capture.sh`, `perf-after.sh`, `perf-sweep.sh`), `perf-slowlog.sh`, and `perf-report.sh` |
 
@@ -29,6 +30,7 @@ Index and architecture guide for local development, Luna native execution, and d
 
 * **Full local stack + Luna ([full_local_stack_luna_runbook.md](./full_local_stack_luna_runbook.md)):** Use for local end-to-end work across OpenSearch, Postgres, MinIO, `NovApi`, `NovApp`, `PLCSIM`, `plc-node`, and native `Luna` (with `weld.sh` and `sync.sh` when testing simulated welds).
 * **Cloud-local tunnel mode ([cloud_local_tunnel_mode_runbook.md](./cloud_local_tunnel_mode_runbook.md)):** Use when you want local `NovApi` and `NovApp` checkouts talking to dev or test cloud Postgres and OpenSearch over SSH tunnels without running the full local simulation stack.
+* **Prod tunnel access ([prod_tunnel_access_runbook.md](./prod_tunnel_access_runbook.md)):** Use when you need to test against prod-scale real data (robots with 100,000+ runs) - same idea as cloud-local tunnel mode, but over SSM instead of SSH, and strictly browse-only.
 * **Dev cloud synthetic ingest ([dev_cloud_synthetic_data_ingest_runbook.md](./dev_cloud_synthetic_data_ingest_runbook.md)):** Use when preparing or cleaning synthetic run batches in dev cloud before running cloud performance comparisons.
 * **Performance capture & reporting ([network_trace_performance_capture_runbook.md](./network_trace_performance_capture_runbook.md)):** Use when capturing HARs, DevTools/Playwright traces, slow-query breakdowns, or before/after `perf-report.sh` comparisons.
 ---
@@ -60,7 +62,7 @@ Orchestrates seven local checkouts (`~/dev/NovApi`, `~/dev/NovData`, `~/dev/NovS
 | **PLCSIM** | `systemd`: `plc-simulator` | `127.0.0.1:9600` (FINS), `:8081` (REST) | Full Local (Required by Luna) |
 | **plc-node** | Background `plc_node` (as `novarc`) | `127.0.0.1:9601` (gRPC) | Full Local (Required by Luna) |
 | **Luna** | Manual: `./luna` + `flutter run -d linux` | Desktop Display + local gRPC/HTTP | Full Local |
-| **Cloud Tunnels** | `cloud-tunnel-dev-db` / `-es` | `127.0.0.1:<DEV_DB_LOCAL_PORT>`, `<loopback>:443` | Cloud-Local / Cloud Ingest |
+| **Cloud Tunnels** | `cloud-tunnel-dev-db` / `-es` (dev/test: SSH; prod: AWS SSM) | `127.0.0.1:<*_DB_LOCAL_PORT>`, `<loopback>:443` | Cloud-Local / Cloud Ingest |
 
 ---
 
@@ -77,6 +79,9 @@ All local and cloud secret files live under `~/dev/scripts/novhub-local-stack/.s
 ├── novai-test/
 │   ├── DB.secrets                # Test cloud RDS host & credentials (for tunnels/checks)
 │   └── OPENSEARCH.secrets        # Test cloud OpenSearch host & index
+├── novai-prod/
+│   ├── DB.secrets                # Prod Aurora host & credentials (for tunnels/checks) - read-only use only
+│   └── OPENSEARCH.secrets        # Prod OpenSearch host & index - read-only use only
 ├── perf-test-user.secret         # Password for local synthetic user (hub106-perf-test@local.synthetic)
 ├── perf-test-user-dev.secret     # Login secret for novai-dev Playwright/rank scripts (--target dev)
 └── perf-test-user-test.secret    # Login secret for novai-test Playwright/rank scripts (--target test)
@@ -107,11 +112,11 @@ Every script meant to be run directly accepts `-h` or `--help`.
 ### Cloud-Local & Tunnel Scripts
 | Script | Purpose |
 | :--- | :--- |
-| `cloud-hosts.sh` | `add\|remove --env dev\|test` `/etc/hosts` mapping for cloud OpenSearch SigV4 hostname verification. |
-| `cloud-tunnel.sh` | `open\|status\|close --env dev\|test` SSH port-forwards through the `cat-dev` bastion to RDS & OpenSearch. |
+| `cloud-hosts.sh` | `add\|remove --env dev\|test\|prod` `/etc/hosts` mapping for cloud OpenSearch SigV4 hostname verification. |
+| `cloud-tunnel.sh` | `open\|status\|close --env dev\|test\|prod` port-forwards to RDS & OpenSearch - SSH through the `cat-dev`/`novai-test` bastions for dev/test, AWS SSM through an existing SSM-managed instance for prod (no public-IP bastion there). |
 | `cloud-check.sh` | Read-only connectivity & auth check (`SELECT 1`, robot count, OpenSearch SigV4 health) over the tunnel. |
-| `cloud-bastion-check.sh` | Plain TCP reachability check run from the bastion itself via `exec_ubuntu`. |
-| `cloud-local.sh` | `start\|status\|restart\|stop --env dev` local `NovApi` + `NovApp` against `novai-dev` tunnels using isolated `.state/cloud-local/` config. |
+| `cloud-bastion-check.sh` | Plain TCP reachability check run from the bastion itself via `exec_ubuntu` - dev/test only (SSH-based); see `prod_tunnel_access_runbook.md`'s own first-time verification for prod's SSM equivalent. |
+| `cloud-local.sh` | `start\|status\|restart\|stop --env dev\|test\|prod` local `NovApi` + `NovApp` against that env's tunnels using isolated `.state/cloud-local/` config. |
 
 ### Synthetic Data & Performance Benchmarking
 | Script | Purpose |

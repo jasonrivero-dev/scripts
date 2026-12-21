@@ -8,10 +8,12 @@ CLOUD_LOCAL_APP_PORT=5173
 CLOUD_LOCAL_API_PROCESS=cloud-local-novapi
 CLOUD_LOCAL_APP_PROCESS=cloud-local-novapp
 
-# cloud-local supports dev and test - same checks, env-scoped secrets/config (novai-${env}).
+# cloud-local supports dev, test and prod - same checks, env-scoped secrets/config
+# (novai-${env}). prod is strictly read-only by convention, not by a code guard here - see
+# cloud-local.sh --help.
 _cloud_local_check_env_name() {
-  if [ "$1" != "dev" ] && [ "$1" != "test" ]; then
-    error "cloud-local supports only --env dev or --env test"
+  if [ "$1" != "dev" ] && [ "$1" != "test" ] && [ "$1" != "prod" ]; then
+    error "cloud-local supports only --env dev, --env test, or --env prod"
     return 2
   fi
 }
@@ -94,6 +96,7 @@ cloud_local_preflight() {
   case "$env_name" in
     dev) expected_account="905418409424" ;;
     test) expected_account="978364618948" ;;
+    prod) expected_account="120569605614" ;;
   esac
   local caller_arn
   if ! caller_arn="$(aws sts get-caller-identity --profile "$aws_profile" --query Arn --output text)"; then
