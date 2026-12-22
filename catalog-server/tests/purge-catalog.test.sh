@@ -16,7 +16,7 @@ R="$TMP/repo"; EXT="$TMP/ext"
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE" "$HOME/dev/catalog-server" "$EXT" "$TMP/mk"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC/purge-catalog.sh" "$SRC/database.conf" "$SRC/prerequisites.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
+cp "$SRC/purge-catalog.sh" "$SRC/database.conf" "$SRC/api.conf" "$SRC/prerequisites.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
 ETC="$TMP/etc/catalog"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
 cp "$R/catalog-server/database.conf" "$TMP/database.conf.base"
@@ -97,7 +97,7 @@ world() {
   rm -rf "$R/novhub-local-stack" "$FAKE" "$EXT" "$ETC"
   mkdir -p "$FAKE/dbs" "$FAKE/roles" "$FAKE/apt" "$FAKE/apt-extra" "$FAKE/cargo" "$FAKE/comp" "$EXT/bin" "$EXT/aws-cli" \
     "$SECDIR" "$(dirname "$MAN")" "$(dirname "$OTHERSEC")" "$(dirname "$EVID")"
-  touch "$FAKE/pg_up" "$FAKE/svc" "$FAKE/dbs/catalog" "$FAKE/dbs/catalog_test" "$FAKE/roles/catalog" "$FAKE/dbs/swrdb_aggr" "$FAKE/roles/other_app" "$FAKE/dbs/postgres" "$FAKE/dbs/template0" "$FAKE/dbs/template1" "$FAKE/roles/postgres"
+  touch "$FAKE/pg_up" "$FAKE/svc" "$FAKE/dbs/catalog" "$FAKE/dbs/catalog_test" "$FAKE/roles/catalog" "$FAKE/roles/catalog_api" "$FAKE/dbs/swrdb_aggr" "$FAKE/roles/other_app" "$FAKE/dbs/postgres" "$FAKE/dbs/template0" "$FAKE/dbs/template1" "$FAKE/roles/postgres"
   touch "$FAKE/apt/cmake" "$FAKE/apt/postgresql" "$FAKE/apt/postgresql-client" "$FAKE/apt/pkg-unlisted" "$FAKE/cargo/sqlx-cli" "$FAKE/cargo/other-tool" "$FAKE/comp/clippy"
   echo secret >"$SECRETS"; chmod 600 "$SECRETS"
   echo other >"$OTHERSEC"; echo evidence >"$EVID"
@@ -140,11 +140,13 @@ check "purge: exit 0" test "$RC" -eq 0
 check "purge: says verified" has "purged: verified" "$TMP/out"
 check "purge: database catalog gone" bash -c "! test -f '$FAKE/dbs/catalog'"
 check "purge: role catalog gone" bash -c "! test -f '$FAKE/roles/catalog'"
+check "purge: role catalog_api gone" bash -c "! test -f '$FAKE/roles/catalog_api'"
+check "purge: plan lists the api role as present" has "[present] api-role          catalog_api" "$TMP/out"
 check "purge: swrdb_aggr untouched" db_exists swrdb_aggr
 check "purge: postgres db untouched" db_exists postgres
 check "purge: other role untouched" role_exists other_app
 check "purge: postgres role untouched" role_exists postgres
-check "purge: DROP names only catalog, catalog_test and the role catalog" bash -c "grep DROP '$CALLS' | grep -v 'DROP DATABASE IF EXISTS catalog WITH (FORCE)' | grep -v 'DROP DATABASE IF EXISTS catalog_test WITH (FORCE)' | grep -v 'DROP ROLE IF EXISTS catalog'; test \$? -eq 1"
+check "purge: DROP names only catalog, catalog_test and the roles catalog and catalog_api" bash -c "grep DROP '$CALLS' | grep -v 'DROP DATABASE IF EXISTS catalog WITH (FORCE)' | grep -v 'DROP DATABASE IF EXISTS catalog_test WITH (FORCE)' | grep -vE 'DROP ROLE IF EXISTS (catalog|catalog_api)$'; test \$? -eq 1"
 check "purge: test database catalog_test gone" bash -c "! test -f '$FAKE/dbs/catalog_test'"
 check "purge: secrets removed through sudo rm of that exact path" has "sudo rm -f $SECRETS" "$CALLS"
 check "purge: env value emptied through sudo install, keeping root:novarc and the mode" has "sudo install -o root -g novarc -m 640" "$CALLS"

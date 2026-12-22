@@ -221,7 +221,7 @@ They cannot show that the SQL runs on PostgreSQL: `./robot-seed.sh all`, `./robo
 
 Yes. This section removes the configured catalog databases, role, secrets and recorded tools.
 
-`./purge-catalog.sh` returns the machine to "nothing installed" for the catalog, as far as it is safe. It removes only what the configuration names (the databases and role of `database.conf`, `/etc/novarc/catalog/DB.secrets`, the value of `ENV_KEY` in `/etc/novarc/catalog/catalog.env`) and the tools that `./install-prerequisites.sh` recorded in its manifest (`MANIFEST_FILE` in `prerequisites.conf`). A tool that was already installed is not in the manifest and is never removed. Dropping the database removes every catalog and robot table, view and trigger in it.
+`./purge-catalog.sh` returns the machine to "nothing installed" for the catalog, as far as it is safe. It removes only what the configuration names (the databases and role of `database.conf`, the role `API_ROLE` of `api.conf`, `/etc/novarc/catalog/DB.secrets`, the value of `ENV_KEY` in `/etc/novarc/catalog/catalog.env`) and the tools that `./install-prerequisites.sh` recorded in its manifest (`MANIFEST_FILE` in `prerequisites.conf`). A tool that was already installed is not in the manifest and is never removed. Dropping the database removes every catalog and robot table, view and trigger in it.
 
 Never touched: other databases and roles (`swrdb_aggr`, `postgres`, templates), the PostgreSQL cluster and its data, the rustup toolchain and `~/.cargo` of the real home, `~/.aws`, `.state/s3-discovery`, the group `novarc`, the directory `/etc/novarc/catalog` and other files in it, the installed package and its `catalog-sync.toml`.
 

@@ -10,6 +10,7 @@ source "$SCRIPT_DIR/protected-lib.sh"
 
 DB_CONF="$SCRIPT_DIR/database.conf"
 REQ_CONF="$SCRIPT_DIR/prerequisites.conf"
+API_CONF="$SCRIPT_DIR/api.conf"
 PURGE_PHRASE="purge catalog"
 POSTGRES_PHRASE="remove postgresql"
 SCRATCH_MARKER=".catalog-scratch-home"
@@ -18,7 +19,7 @@ PURGE_ENV_NAME="catalog.env"
 PROTECTED_DATABASES=(swrdb_aggr postgres template0 template1)
 PROTECTED_ROLES=(postgres)
 
-DB_ROLE=""; DB_NAME=""; DB_TEST_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; CONF_DIR=""; SERVICE_GROUP=""; FILE_MODE=""
+API_ROLE=""; DB_ROLE=""; DB_NAME=""; DB_TEST_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""; ENV_FILE=""; ENV_KEY=""; CONF_DIR=""; SERVICE_GROUP=""; FILE_MODE=""
 MANIFEST_FILE=""; AWSCLI_INSTALL_DIR=""; AWSCLI_BIN_DIR=""
 MANIFEST=""; PURGE_TMP=""
 R_NAME=(); R_METHOD=(); R_ARG=()
@@ -35,7 +36,8 @@ Usage: $(basename "$0") [--check] [--yes] [--tool NAME ...] [--remove-postgresql
        $(basename "$0") -h | --help
 
 Returns this machine to "nothing installed" for the catalog, as far as it is safe. Only these are touched:
-  - the databases DB_NAME and DB_TEST_NAME and the role DB_ROLE of $(basename "$DB_CONF"), and nothing else in PostgreSQL
+  - the databases DB_NAME and DB_TEST_NAME and the role DB_ROLE of $(basename "$DB_CONF"), the read-only role API_ROLE of
+    $(basename "$API_CONF"), and nothing else in PostgreSQL
   - the secrets file CONF_DIR/DB.secrets
   - the value of ENV_KEY in CONF_DIR/catalog.env (set back to empty; the file stays)
   - the tools listed in the install manifest, which install-prerequisites.sh writes for every tool it created
@@ -49,7 +51,7 @@ Every run prints this plan first. A tool that was already installed is not in th
                         typed confirmation
   --scratch-home DIR    remove a directory created by install-prerequisites.sh --scratch-home (needs its marker file); nothing else
 
-Never touched: the group and the directory CONF_DIR (the package and the service use them), catalog-sync.toml and other files
+Never touched: API-DB.secrets and ~/.config/novarc-catalog-api (setup-api-role.sh reuses them), the group and the directory CONF_DIR (the package and the service use them), catalog-sync.toml and other files
 there, other databases and roles (swrdb_aggr, postgres, templates), the PostgreSQL cluster and its data, the
 rustup toolchain and ~/.cargo of the real home, ~/.aws, .state/s3-discovery, any file
 outside the paths computed from the configuration, and any tool the manifest does not list.
@@ -58,7 +60,7 @@ USAGE
 
 load_conf() {
   local line key val name min cmd method arg
-  [ -f "$DB_CONF" ] && [ -f "$REQ_CONF" ] || { error "missing $DB_CONF or $REQ_CONF"; exit 1; }
+  [ -f "$DB_CONF" ] && [ -f "$REQ_CONF" ] && [ -f "$API_CONF" ] || { error "missing $DB_CONF, $REQ_CONF or $API_CONF"; exit 1; }
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"
@@ -72,11 +74,14 @@ load_conf() {
       REQ) IFS='|' read -r name min cmd method arg <<<"$val"; R_NAME+=("$name"); R_METHOD+=("$method"); R_ARG+=("$arg") ;;
     esac
   done <"$REQ_CONF"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in API_ROLE=*) API_ROLE="${line#*=}" ;; esac
+  done <"$API_CONF"
   local k
-  for k in DB_ROLE DB_NAME DB_HOST DB_PORT SECRETS_FILE ENV_FILE ENV_KEY CONF_DIR SERVICE_GROUP FILE_MODE MANIFEST_FILE AWSCLI_INSTALL_DIR AWSCLI_BIN_DIR; do
+  for k in API_ROLE DB_ROLE DB_NAME DB_HOST DB_PORT SECRETS_FILE ENV_FILE ENV_KEY CONF_DIR SERVICE_GROUP FILE_MODE MANIFEST_FILE AWSCLI_INSTALL_DIR AWSCLI_BIN_DIR; do
     [ -n "${!k}" ] || { error "$k is missing from the configuration"; exit 1; }
   done
-  [[ "$DB_ROLE" =~ ^[a-z_][a-z0-9_]*$ && "$DB_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_ROLE and DB_NAME must be plain lowercase identifiers"; exit 1; }
+  [[ "$DB_ROLE" =~ ^[a-z_][a-z0-9_]*$ && "$API_ROLE" =~ ^[a-z_][a-z0-9_]*$ && "$DB_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_ROLE, API_ROLE and DB_NAME must be plain lowercase identifiers"; exit 1; }
   [ -z "$DB_TEST_NAME" ] || [[ "$DB_TEST_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || { error "DB_TEST_NAME must be a plain lowercase identifier"; exit 1; }
   MANIFEST="$REPO_ROOT/$MANIFEST_FILE"
 }
@@ -88,6 +93,8 @@ refuse_protected_names() {
   [ -z "$DB_TEST_NAME" ] || ! in_list "$DB_TEST_NAME" "${PROTECTED_DATABASES[@]}" || { error "refusing: DB_TEST_NAME '$DB_TEST_NAME' is a protected database"; exit 1; }
   in_list "$DB_ROLE" "${PROTECTED_ROLES[@]}" && { error "refusing: DB_ROLE '$DB_ROLE' is a protected role"; exit 1; }
   [[ "$DB_ROLE" == pg_* ]] && { error "refusing: DB_ROLE '$DB_ROLE' is a built-in role"; exit 1; }
+  in_list "$API_ROLE" "${PROTECTED_ROLES[@]}" "$DB_ROLE" && { error "refusing: API_ROLE '$API_ROLE' is a protected role or the DB_ROLE"; exit 1; }
+  [[ "$API_ROLE" == pg_* ]] && { error "refusing: API_ROLE '$API_ROLE' is a built-in role"; exit 1; }
   return 0
 }
 
@@ -112,7 +119,7 @@ probe_pg_object() { # sql returning 1 when the object exists
   [ "$out" = 1 ] && echo present || echo absent
 }
 probe_database() { probe_pg_object "SELECT 1 FROM pg_database WHERE datname='${1:-$DB_NAME}'"; }
-probe_role() { probe_pg_object "SELECT 1 FROM pg_roles WHERE rolname='$DB_ROLE'"; }
+probe_role() { probe_pg_object "SELECT 1 FROM pg_roles WHERE rolname='${1:-$DB_ROLE}'"; }
 
 path_guard() { # path name: 0 when the path is exactly CONF_DIR/name, a regular file, with no symbolic link on the way
   [ "$(readlink -m "$1")" = "$CONF_DIR/$2" ] || return 1
@@ -173,6 +180,7 @@ build_plan() {
   ITEMS+=("database|$DB_NAME|$(probe_database)")
   [ -z "$DB_TEST_NAME" ] || ITEMS+=("database|$DB_TEST_NAME|$(probe_database "$DB_TEST_NAME")")
   ITEMS+=("role|$DB_ROLE|$(probe_role)")
+  ITEMS+=("api-role|$API_ROLE|$(probe_role "$API_ROLE")")
   ITEMS+=("secrets|$SECRETS_FILE|$(probe_secrets)")
   ITEMS+=("env-url|$ENV_FILE|$(probe_env)")
   ITEMS+=("group-dir|$SERVICE_GROUP $CONF_DIR|kept")
@@ -214,7 +222,7 @@ confirm() { # phrase
 }
 
 remove_database() { pg_admin -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null && log "database $1: removed"; }
-remove_role() { pg_admin -c "DROP ROLE IF EXISTS $DB_ROLE" >/dev/null && log "role $DB_ROLE: removed"; }
+remove_role() { pg_admin -c "DROP ROLE IF EXISTS $1" >/dev/null && log "role $1: removed"; }
 remove_secrets() {
   secrets_guard || { warn "secrets file left in place: not the expected regular file in $CONF_DIR"; return 0; }
   prv rm -f "$SECRETS_FILE" && log "secrets file: removed"
@@ -329,7 +337,8 @@ main() {
     [ "$state" = present ] || continue
     case "$kind" in
       database) remove_database "$value" || rc=1 ;;
-      role) remove_role || rc=1 ;;
+      role) remove_role "$DB_ROLE" || rc=1 ;;
+      api-role) remove_role "$API_ROLE" || rc=1 ;;
       secrets) remove_secrets || rc=1 ;;
       env-url) remove_env || rc=1 ;;
       manifest|group-dir) ;;
