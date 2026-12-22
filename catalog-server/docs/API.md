@@ -12,13 +12,14 @@ Run all commands from `~/dev/scripts/catalog-server`.
 |--------|--------------|---------|
 | `./api-keys.sh` | Creates the RSA key pair the test tokens are signed with. | `~/.config/novarc-catalog-api/` (mode 700) |
 | `./api-token.sh` | Signs the test token (RS256) and keeps it in a 0600 file. | the token file |
-| `./setup-api-role.sh` | Creates the role `catalog_api` with SELECT on nine tables and views, then proves it cannot write. | PostgreSQL role and grants, `/etc/novarc/catalog/API-DB.secrets` |
+| `./setup-api-role.sh` | Creates the role `catalog_api` with SELECT on ten tables and views, then proves it cannot write. | PostgreSQL role and grants, `/etc/novarc/catalog/API-DB.secrets` |
 | `./api-setup.sh` | Installs the public key, the server config and the env file in `/etc/novarc/catalog`. | those three files |
 | `./api-install.sh` | Copies the built server binary to `/opt/novarc/catalog/catalog-server`, where `novarc` can execute it; reports when it was built. | that one file (root:root, mode 755) |
+| `./api-e2e.sh` | Runs the steps above in order with a synthetic robot and checks `POST /robots/batch`; the e2e phase `api`. | the same files, and the synthetic robot while it runs |
 | `./api-run.sh` | Runs the installed server binary in the foreground as the user `novarc`. | nothing (the server only reads) |
 | `./api-client.sh` | Calls `POST /bundle-versions/batch`, `GET /bundle-versions` and `POST /robots/batch` with the token. | nothing |
 
-Settings: `api.conf` (paths, token issuer, audience and lifetime, the server config values, the role name and its nine objects). The group, directory, database host and port come from `database.conf`. Every script prints its usage with `--help`, checks before it changes and prints `already ...` or `created`.
+Settings: `api.conf` (paths, token issuer, audience and lifetime, the server config values, the role name and its ten objects). The group, directory, database host and port come from `database.conf`. Every script prints its usage with `--help`, checks before it changes and prints `already ...` or `created`.
 
 What goes where:
 
@@ -39,7 +40,7 @@ The server accepts only RS256, checks the signature, `iss`, `aud` and `exp` (30 
 
 ## 2. First time: from nothing to a reply
 
-Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-database.sh`, `./cat-ctl.sh migrate` (the nine objects must exist) and a built server binary at `SERVER_BINARY` of `api.conf` (`target/release/catalog-server` in the catalog-server checkout; `./cat-ctl.sh build`).
+Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-database.sh`, `./cat-ctl.sh migrate` (the ten objects must exist) and a built server binary at `SERVER_BINARY` of `api.conf` (`target/release/catalog-server` in the catalog-server checkout; `./cat-ctl.sh build`).
 
 1. Install the missing tool:
 
@@ -144,10 +145,10 @@ The role `catalog_api` is separate from the role `catalog` that `catalog-sync` u
 
 - `--check` changes nothing; exit 1 when something is missing or the grants differ.
 - `--reset-password` stores a new password; run `./api-setup.sh` afterwards to refresh the env file, then restart the server.
-- The self-check connects as the role with a 0600 password file and proves: the nine objects can be read, `robot_snapshot_entry` cannot, INSERT, UPDATE, DELETE and TRUNCATE are refused. Every probe is wrapped in a transaction that is rolled back.
+- The self-check connects as the role with a 0600 password file and proves: the ten objects can be read, `robot_snapshot_entry` cannot, INSERT, UPDATE, DELETE and TRUNCATE are refused. Every probe is wrapped in a transaction that is rolled back.
 - `./cat-ctl.sh test` passes `CATALOG_API_TEST_DATABASE_URL` (the test database URL with this role's login) to the integration stage once this script has stored the role's password; the table row for `integration` then says `read-only role catalog_api on`. Without the secrets file the row says `read-only role test skipped (setup-api-role.sh)`. The URL is never printed.
-- The integration tests create a temporary schema per test, so `catalog_test` has no public tables. The read-only role test grants the nine objects itself inside its temporary schema; it needs the role, its password and CONNECT on `catalog_test`, which `./setup-api-role.sh` grants.
-- `./purge-catalog.sh` does not remove the role `catalog_api`, `API-DB.secrets` or `~/.config/novarc-catalog-api/`; running the steps of section 2 again reuses them.
+- The integration tests create a temporary schema per test, so `catalog_test` has no public tables. The read-only role test grants the ten objects itself inside its temporary schema; it needs the role, its password and CONNECT on `catalog_test`, which `./setup-api-role.sh` grants.
+- `./purge-catalog.sh` removes the role `catalog_api` with the databases; it does not remove `API-DB.secrets` or `~/.config/novarc-catalog-api/`, and `./setup-api-role.sh` creates the role again with the stored password.
 
 ---
 

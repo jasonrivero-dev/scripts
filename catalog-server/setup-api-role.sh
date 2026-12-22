@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the read-only PostgreSQL role of the catalog read API (SELECT on nine tables and views) and proves it cannot write; idempotent.
+# Creates the read-only PostgreSQL role of the catalog read API (SELECT on ten tables and views) and proves it cannot write; idempotent.
 
 set -uo pipefail
 

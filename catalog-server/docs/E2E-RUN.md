@@ -32,7 +32,7 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
    - Phase 5 (`api-role`) runs `./setup-api-role.sh` before the tests, so the integration stage reads `catalog_test` as the read-only role `catalog_api` with CONNECT already granted. A second run prints `already ...` for what exists.
    - Expected: every phase `ok` in the result table, exit code 0.
 
-4. If a phase fails, the script prints `FAILED at phase X (n/18)` and `continue with: e2e.sh --from X`. Fix the cause, then run:
+4. If a phase fails, the script prints `FAILED at phase X (n/19)` and `continue with: e2e.sh --from X`. Fix the cause, then run:
 
    ```bash
    ./e2e.sh --from X
@@ -84,7 +84,7 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
 | 2 | database | sudo |
 | 3 | access | sudo |
 | 4 | migrate | |
-| 5 | api-role (read-only role `catalog_api`: SELECT on the nine objects, CONNECT on `catalog_test`; [API.md](API.md), section 4) | sudo |
+| 5 | api-role (read-only role `catalog_api`: SELECT on the ten objects, CONNECT on `catalog_test`; [API.md](API.md), section 4) | sudo |
 | 6 | build | |
 | 7 | test-unit (format check, lint and unit) | |
 | 8 | test-integration (PostgreSQL `catalog_test`) | |
@@ -95,9 +95,10 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
 | 13 | config (appends the missing `[robot_data.<key>]` tables and adds the `aws_profile` lines to `/etc/novarc/catalog/catalog-sync.toml`, backup first) | sudo |
 | 14 | run (first real sync) | sudo |
 | 15 | robot-seed (synthetic robot: `./robot-seed.sh all` seeds, shows, verifies the bundle mapping, removes it) | |
-| 16 | trigger (one run through the systemd unit) | sudo |
-| 17 | status | |
-| 18 | report | |
+| 16 | api (read API: `./api-e2e.sh` restarts the packaged service, reads the synthetic robot through `POST /robots/batch`, removes the robot) | sudo |
+| 17 | trigger (one run through the systemd unit) | sudo |
+| 18 | status | |
+| 19 | report | |
 
 7. Check the robot data pass (phase 14 runs it once; the second run and the checks below are manual) (feature HUB-111, migration `0004`). After the artifact passes, a run lists the robot prefixes of each `[robot_data.<key>]` bucket, reads each robot's `NovHealth/software_version.json` and stores the installed packages. Run a sync:
 
@@ -118,6 +119,8 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
    `./cat-ctl.sh ingest --source KEY` skips the robot pass. A bucket whose profile is not logged in or not readable shows `F` above 0 with the error text; log in with `./cat-ctl.sh aws`.
 
    Phase 15 (`robot-seed`) runs `./robot-seed.sh all`, the proof of the bundle mapping on a synthetic robot (needs the catalog filled by phase 14; the views, the eight checks and what to do on a failure are in [DATABASE.md](DATABASE.md), section 5). The denied-bucket test (`./cat-ctl.sh deny`, `./cat-ctl.sh allow`) is manual: [CAT-CTL.md](CAT-CTL.md), *Robot Mapping Verification Procedure*, step 14.
+
+   Phase 16 (`api`) runs `./api-e2e.sh`: `./api-keys.sh`, `./api-install.sh`, `./api-setup.sh` and `./api-token.sh` (each `already ...` or `created`), `sudo systemctl restart novarc-catalog-server.service` when that unit is active (it is left running; with no active unit the script starts `./api-run.sh` itself and stops it at the end), the synthetic robot, then `./api-client.sh robots synthetic-e2e:SYNTHETIC-1`. Expected: `robots: PASS HTTP 200, synthetic-e2e:SYNTHETIC-1 found with a bundle that is in the catalog`, `server: novarc-catalog-server.service left running`, `api: passed`. It needs the migrations applied, `./setup-api-role.sh` run (phase 5) and the server built (phase 6); on a failure it still removes the robot, and `./robot-seed.sh remove` repairs a leftover robot.
 
    `./purge-catalog.sh` drops the whole `catalog` database, so the tables `robot`, `robot_snapshot`, `robot_snapshot_entry`, `robot_package_change`, the five views `v_catalog_package`, `v_robot_entry`, `v_robot_bundle`, `v_robot_component`, `v_robot_other_package` and the trigger `robot_changes` go with it. Nothing else is needed there.
 

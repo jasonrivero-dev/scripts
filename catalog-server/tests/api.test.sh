@@ -179,7 +179,7 @@ check "token: a token file with a loose mode is not valid" bash -c "[ $RC -eq 1 
 
 # ---- setup-api-role.sh ----
 mkgrants() { :; }
-ROLE_TABLES="bundle_version bundle_component sbom release_note robot robot_snapshot v_robot_bundle v_robot_component v_robot_other_package"
+ROLE_TABLES="bundle_version bundle_component sbom release_note robot robot_snapshot v_robot_bundle v_robot_component v_robot_other_package v_robot_bundle_package"
 world; rm -f "$FAKE/pg_up"; run setup-api-role.sh
 check "role: PostgreSQL down: exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'not reachable' '$TMP/out'"
 world; run setup-api-role.sh --check
@@ -193,7 +193,7 @@ check "role: password is 64 hex chars and differs from the sync role path" bash 
 check "role: password not on screen, in a command line or in SQL text" bash -c "! grep -qF '$PW' '$TMP/out' && ! grep -qF '$PW' '$FAKE/calls.log' && ! grep -qF '$PW' '$FAKE/stdin.log'"
 check "role: SQL carries a SCRAM verifier and no extra rights" bash -c "grep -q \"PASSWORD 'SCRAM-SHA-256\\\$4096:\" '$FAKE/stdin.log' && grep -q 'NOSUPERUSER NOCREATEDB NOCREATEROLE' '$FAKE/stdin.log'"
 check "role: password reaches the role login only through a 0600 password file" bash -c "grep -qF ':$PW' '$FAKE/pgpass.seen'"
-check "role: grants are SELECT on exactly the nine objects" bash -c "g=\$(grep '^GRANT SELECT ON' '$FAKE/stdin.log' | head -1); [ \"\$g\" = 'GRANT SELECT ON bundle_version,bundle_component,sbom,release_note,robot,robot_snapshot,v_robot_bundle,v_robot_component,v_robot_other_package TO catalog_api;' ]"
+check "role: grants are SELECT on exactly the ten objects" bash -c "g=\$(grep '^GRANT SELECT ON' '$FAKE/stdin.log' | head -1); [ \"\$g\" = 'GRANT SELECT ON bundle_version,bundle_component,sbom,release_note,robot,robot_snapshot,v_robot_bundle,v_robot_component,v_robot_other_package,v_robot_bundle_package TO catalog_api;' ]"
 check "role: everything else is revoked first, no write grant anywhere" bash -c "grep -q '^REVOKE ALL ON ALL TABLES IN SCHEMA public FROM catalog_api;' '$FAKE/stdin.log' && ! grep -qE 'GRANT (INSERT|UPDATE|DELETE|ALL|TRUNCATE)' '$FAKE/stdin.log'"
 check "role: self-check proves reads, an unlisted table, and the writes" bash -c "grep -q 'PASS catalog: read of robot_snapshot_entry refused' '$TMP/out' && grep -q 'PASS catalog: INSERT refused' '$TMP/out' && grep -q 'PASS catalog: UPDATE refused' '$TMP/out' && grep -q 'PASS catalog: DELETE refused' '$TMP/out' && grep -q 'PASS catalog: TRUNCATE refused' '$TMP/out' && grep -q 'PASS catalog: CREATE TABLE refused' '$TMP/out'"
 check "role: every probe runs inside a transaction that is rolled back" bash -c "grep -c '^ROLLBACK;' '$FAKE/stdin.log' | grep -qE '^[1-9]'"
