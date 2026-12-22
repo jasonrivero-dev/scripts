@@ -39,6 +39,7 @@ for p in "$@"; do case "$p" in -*|install|update) continue ;; esac
     pkg-config) printf '#!/bin/sh\necho 0.29.2\n' >"$BIN/pkg-config"; chmod +x "$BIN/pkg-config" ;;
     openssl) printf '#!/bin/sh\necho "OpenSSL 3.0.13 30 Jan 2024"\n' >"$BIN/openssl"; chmod +x "$BIN/openssl" ;;
     acl) printf '#!/bin/sh\necho "getfacl 2.3.1"\n' >"$BIN/getfacl"; chmod +x "$BIN/getfacl" ;;
+    jq) printf '#!/bin/sh\necho "jq-1.7"\n' >"$BIN/jq"; chmod +x "$BIN/jq" ;;
     postgresql) echo "16+257" >"$FAKE/pkgver/postgresql"
       printf '#!/bin/sh\necho "psql (PostgreSQL) 16.4"\n' >"$BIN/psql"
       printf '#!/bin/sh\n[ -f "$FAKE/pg_up" ]\n' >"$BIN/pg_isready"; chmod +x "$BIN/psql" "$BIN/pg_isready" ;;
@@ -107,7 +108,7 @@ export PATH="$BIN"
 run() { bash "$S" "$@" >"$TMP/out" 2>&1; RC=$?; }
 reset_world() {
   local t
-  for t in cc cmake pkg-config getfacl openssl psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
+  for t in cc cmake pkg-config getfacl openssl jq psql pg_isready rustc cargo rustup sqlx aws; do rm -f "$BIN/$t"; done
   rm -rf "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp" "$HOMEDIR/.cargo" "$FAKE/pg_up" "$FAKE/calls.log"
   mkdir -p "$FAKE/pkgs" "$FAKE/pkgver" "$FAKE/comp"; echo 16+257 >"$FAKE/cand"
 }
@@ -116,11 +117,13 @@ reset_world
 run --check
 check "empty machine, --check: exit 1" test "$RC" -eq 1
 check "empty machine, --check: rustc missing" has "rustc: missing" "$TMP/out"
+check "empty machine, --check: jq missing" has "jq: missing" "$TMP/out"
 check "empty machine, --check: bootstrap missing" has "bootstrap packages missing: curl ca-certificates unzip" "$TMP/out"
 check "empty machine, --check: no installs" bash -c "! test -f '$FAKE/calls.log'"
 
 run
 check "empty machine: exit 0" test "$RC" -eq 0
+check "empty machine: jq installed through apt" grep -qE "apt-get install .* jq" "$FAKE/calls.log"
 check "empty machine: every step created" bash -c "test \$(grep -c ': created' '$TMP/out') -ge 10"
 check "empty machine: bootstrap installed" has "bootstrap packages: created (curl ca-certificates unzip)" "$TMP/out"
 check "empty machine: no FAILED" hasnt "FAILED" "$TMP/out"
@@ -175,7 +178,7 @@ run
 check "manifest: created by the first run" test -f "$MAN"
 check "manifest: mode 600" test "$(stat -c %a "$MAN")" = 600
 check "manifest: directory mode 700" test "$(stat -c %a "$(dirname "$MAN")")" = 700
-for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	acl" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "cargo	cargo-deb" "cargo	cargo-audit" "awscli	/usr/local/aws-cli" "service	postgresql"; do
+for row in "apt	curl" "apt	unzip" "apt	build-essential" "apt	cmake" "apt	acl" "apt	jq" "apt	postgresql" "rustup	$HOMEDIR" "rustup-component	rustfmt" "rustup-component	clippy" "cargo	sqlx-cli" "cargo	cargo-deb" "cargo	cargo-audit" "awscli	/usr/local/aws-cli" "service	postgresql"; do
   check "manifest records: ${row//$'\t'/ }" grep -qxF "$row" "$MAN"
 done
 check "manifest: a tool that was already ok is not recorded (cargo)" bash -c "! grep -qx 'rustup-component	cargo' '$MAN'"
@@ -184,7 +187,7 @@ run
 check "manifest: second run adds nothing" test "$(wc -l <"$MAN")" = "$LINES"
 
 reset_world; rm -rf "$TMP/repo/novhub-local-stack"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"; mk jq "jq-1.7"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 touch "$FAKE/pkgs/curl" "$FAKE/pkgs/ca-certificates" "$FAKE/pkgs/unzip"
@@ -200,7 +203,7 @@ rm -rf "$HOMEDIR/.cargo"
 
 SCR="$TMP/scratch"
 reset_world; rm -rf "$TMP/repo/novhub-local-stack" "$SCR"
-mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"
+mk cc "cc (Ubuntu 11.4.0-1) 11.4.0"; mk cmake "cmake version 3.22.1"; mk pkg-config 0.29.2; mk getfacl "getfacl 2.3.1"; mk openssl "OpenSSL 3.0.13 30 Jan 2024"; mk jq "jq-1.7"
 mk psql "psql (PostgreSQL) 16.4"; printf '#!/bin/sh\ntrue\n' >"$BIN/pg_isready"; chmod +x "$BIN/pg_isready"
 mk aws "aws-cli/2.20.0 Python/3.12"; echo 16+257 >"$FAKE/pkgver/postgresql"
 run --scratch-home "$SCR"
