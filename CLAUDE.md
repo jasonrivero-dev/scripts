@@ -117,6 +117,11 @@ Never use sub-agents to write production code.
 Every mistake the agent makes is an opportunity to add a rule here so it never makes
 that mistake again. This file compounds over time.
 
+- **Never suggest bare commands where a function or script exists.** To reach a remote host use
+  `connect_server`, `exec_server` and `cp_server` from `bashrc/.functions` (targets are listed in their usage),
+  never `ssh`, `scp` or `ssh -i ...` typed by hand; the same for every other helper in this repo. Check `bashrc/.functions`
+  and the project scripts first; if none covers the need, add a target or a script, then document that.
+
 ---
 
 ## Application Overview
