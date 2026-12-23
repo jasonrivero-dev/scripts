@@ -11,6 +11,7 @@ scenario guide (TRD Step 5).
 |------|-------------|
 | Test | Verify `check` and `status` on a real EC2 host, including SSH access and host state. |
 | Local directory | Run every command from `~/dev/scripts/catalog-server`. |
+| Terminals | Use two terminals. Terminal L is on the laptop: every command in this document runs there, including `connect_server`, `exec_server` and `cp_server`. Terminal H is only for a session opened on the host by `connect_server`: a prompt `ubuntu@ip-...` means you are on the host; type `exit` to come back. |
 | Host changes | `check` and `status` do not change host configuration. The optional package test in section 6 installs a package manually. |
 | AWS resources | The operator creates and removes them; `catalog-host.sh` does not (HOST-12). |
 | Evidence | Record the real `check` and `status` output on tracker item TEST-6. |
@@ -51,7 +52,7 @@ Use these exact values for this run. The catalog is one global server in its own
 
 Create one dev host in the account and region in section 1. Use the specified values even if AWS changes the console labels.
 
-| Step | Who | Status | Command | Expected | If it differs |
+| Step | Who | Status | Action | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
 | 1 | Owner | [ ] | AWS access portal: open account `novai-dev` with the administrator role, then the EC2 console; set the region selector (top right) to `us-west-2` (Oregon) | the console shows `Oregon` and the EC2 dashboard of `novai-dev` | wrong account name in the top right: sign out of the portal tab and open `novai-dev` again |
 | 2 | Owner | [ ] | EC2, Network & Security, Key Pairs, Create key pair: name `DEV-Catalog-Server`, type `ED25519`, format `.pem`; the browser downloads `DEV-Catalog-Server.pem` | the key pair is listed; the file is in your downloads folder | the name exists and you lack its `.pem`: create `DEV-Catalog-Server-2` and use it below. Never `cat-dev-bastion` or `novapi-ssh` |
@@ -60,35 +61,42 @@ Create one dev host in the account and region in section 1. Use the specified va
 | 5 | Owner | [ ] | EC2, Instances, Launch instances: Name `catalog-dev`; Application and OS Images: Quick Start `Ubuntu`, `Ubuntu Server 24.04 LTS`, architecture `64-bit (x86)` | the AMI line says Ubuntu 24.04 and x86_64 | a different architecture (Arm): switch it, the `.deb` is `amd64` |
 | 6 | Owner | [ ] | Same screen: Instance type `t3.medium`; Key pair name: select `DEV-Catalog-Server` (not `cat-dev-bastion`, not `novapi-ssh`); not in the list: `Create new key pair` with the step 2 values, then step 3; Network settings, Edit: your VPC and a subnet with a public address, Auto-assign public IP `Enable`, Select existing security group `catalog-dev-ssh`; Configure storage: `30` GiB (the screen shows 8 by default), `gp3` | the summary on the right shows 1 instance, `t3.medium`, 30 GiB | no public address in the subnet: pick a public subnet, otherwise `ssh` cannot reach the host |
 | 7 | Owner | [ ] | Same screen, Advanced details: leave the IAM instance profile empty (it is added when `config` needs it); Launch instance | `Successfully initiated launch of instance`, then the instance reaches state `running` with `2/2 checks passed` (a few minutes) | `Failed`/`Pending` for long: open the instance, Status checks, and send the text shown |
-| 8 | Owner | [ ] | Select the instance and copy its `Public IPv4 address`; then run `read -r HOST_ADDR` (on its own line), paste the address and press Enter | `echo "$HOST_ADDR"` prints the address you pasted | an empty line: run `read -r HOST_ADDR` again |
-| 9 | Owner | [ ] | `ssh -i ~/.ssh/DEV-Catalog-Server.pem ubuntu@"$HOST_ADDR"` (manual, not the script) | The first connection asks to trust the host key (answer `yes`); you reach a prompt `ubuntu@ip-...:~$`. | Connection refused or timeout: the security group source is not your current IP (edit the rule to your IPv4 `/32`), or the instance has no public address. `Permission denied (publickey)`: wrong user (`ubuntu`) or wrong key file. |
-| 10 | Owner | [ ] | on that shell: `sudo -n true; echo $?` | `0` (passwordless sudo) | non-zero: TRD assumption A2 requires passwordless sudo for this user; `check` below will report it missing but will not stop early |
-| 11 | Owner | [ ] | on that shell: `lsb_release -rs; uname -m; df -h /` | `24.04`, `x86_64`, a table whose `Size` is about 29G for `/` | another release or architecture: terminate the instance and redo from step 5 |
 
-- **Changed address:** If the instance has no Elastic IP, its public address changes after stop/start. Update the `HOST` row in section 3.
+- **Changed address:** If the instance has no Elastic IP, its public address changes after stop/start. Edit the `catalog-dev` line of `/etc/hosts` (section 3, step 2).
 - **Repository on host:** Not required (HOST-11). Future `install`/`config` commands copy required files over SSH/SCP.
 
-## 3. Point catalog-host.conf at the real host
+## 3. Make the laptop reach the host
 
-| Step | Who | Status | Command | Expected | If it differs |
-|------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | Edit the `dev` `HOST` row in `catalog-host.conf` to `HOST=dev\|<alias-or-address>\|ssh\|<user>\|us-west-2`, matching section 1's SSH user | — | — |
-| 2 | Owner | [ ] | Add a block to `~/.ssh/config` with the lines `Host catalog-dev`, `HostName` and the public address, `User ubuntu`, `IdentityFile ~/.ssh/DEV-Catalog-Server.pem`; use `catalog-dev` as the address field of the `HOST` row | `ssh catalog-dev` reaches the host with no extra flags | `Permission denied`: check `User` and `IdentityFile`; a timeout: the address changed or the security group source is not your IP |
+Run every step in Terminal L (the laptop), except step 6: it opens a session on the host, so run it in Terminal H and type `exit` there. The host address is the public IPv4 address on the instance's detail page in the EC2 console.
+
+| Step | Who | Status | Command | Note | Expected | If it differs |
+|------|-----|--------|---------|------|----------|---------------|
+| 1 | Owner | [x] | `cd ~/dev/scripts/catalog-server && grep '^HOST=dev' catalog-host.conf` | | `HOST=dev\|catalog-dev\|ssh\|ubuntu\|us-west-2` | another alias or user: edit the `dev` `HOST` row to that line |
+| 2 | Owner | [x] | `getent hosts catalog-dev` | | one line: the public address from the EC2 console, then `catalog-dev`; skip steps 3 and 4 | no output: do steps 3 and 4; a different address than the console shows (after a stop and start): edit that one line of `/etc/hosts`, then skip steps 3 and 4 |
+| 3 | Owner | [x] | `read -r HOST_ADDR` | Only if step 2 printed nothing. On its own line; paste the public address. | the prompt returns | — |
+| 4 | Owner | [x] | `printf '%s catalog-dev\n' "$HOST_ADDR" \| sudo tee -a /etc/hosts` | Only if step 2 printed nothing. | the line is printed; `getent hosts catalog-dev` now prints it | — |
+| 5 | Owner | [x] | `grep -A4 'Host catalog-dev' ~/.ssh/config` | | exactly these lines: `Host catalog-dev`, `HostName catalog-dev`, `User ubuntu`, `IdentityFile ~/.ssh/DEV-Catalog-Server.pem`, `IdentitiesOnly yes` | no output or other values: add or fix the block |
+| 6 | Owner | [x] | `connect_server catalog-dev` | Functions are in `bashrc/.functions`. Answer `yes` to the host-key question; it is asked once per name and `catalog-host.sh` cannot answer it. | the banner `Ubuntu 24.04` and a prompt `ubuntu@ip-...`; type `exit` | `command not found`: `source ~/dev/scripts/bashrc/.functions`; `SSH key is missing`: `~/.ssh/DEV-Catalog-Server.pem` is not there; `Permission denied (publickey)`: the key file is not mode 400; timeout: the address in `/etc/hosts` is out of date or the security group source is not your current IPv4 `/32` |
+| 7 | Owner | [x] | `exec_server catalog-dev 'echo reached'` | | `reached`, with no question asked | `Host key verification failed.`: step 6 was not done |
+| 8 | Owner | [x] | `exec_server catalog-dev 'sudo -n true; echo $?'` | | `0` (passwordless sudo) | non-zero: TRD assumption A2 requires passwordless sudo for this user; `check` reports it missing but does not stop early |
+| 9 | Owner | [x] | `exec_server catalog-dev 'lsb_release -rs; uname -m; df -h /'` | | `24.04`, `x86_64`, a table whose `Size` is about 29G for `/` | another release or architecture: terminate the instance and redo section 2 from step 5 |
 
 > Do not commit `catalog-host.conf` with the real host address before TEST-6 is decided.
 > Nothing is committed before the live test is complete.
 
 ## 4. Run check (expected: everything missing, changes nothing)
 
+Start in `~/dev/scripts/catalog-server`, after section 3 step 9 passed.
+
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./catalog-host.sh --env dev check` | One `ok` or `missing` line for each item below; exit `1` because this host is not configured:<br><br>- Passwordless sudo for `<user>` (unless section 2, step 10 confirmed it).<br>- Prerequisites: `psql`, `aws`, `python3`, `pg_isready` (one line per command).<br>- Package `novarc-catalog-sync`.<br>- Database `catalog`.<br>- Env file `/etc/novarc/catalog/catalog.env`.<br>- Profile file `/var/opt/novarc/.aws/config`.<br>- Timer `novarc-catalog-sync.timer` enabled and active. | `ok` for an item is acceptable if the AMI already has it. For a crash, `unbound variable`, hang, or other unexpected output: stop and send the output. |
+| 1 | Owner | [ ] | `./catalog-host.sh --env dev check; echo "exit $?"` | One `ok` or `missing` line for each item below; the last line is `exit 1` because this host is not configured:<br><br>- Passwordless sudo for `ubuntu` (unless section 3, step 8 confirmed it).<br>- Prerequisites: `psql`, `aws`, `python3`, `pg_isready` (one line per command).<br>- Package `novarc-catalog-sync`.<br>- Database `catalog`.<br>- Env file `/etc/novarc/catalog/catalog.env`.<br>- Profile file `/var/opt/novarc/.aws/config`.<br>- Timer `novarc-catalog-sync.timer` enabled and active. | `check: cannot reach catalog-dev over ssh as ubuntu`: section 3 step 6 or 7 is not done; `ok` for an item is acceptable if the AMI already has it; a crash, `unbound variable`, hang, or other unexpected output: stop and send the output |
 
 ## 5. Run status (expected: fails cleanly, reports why)
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./catalog-host.sh --env dev status` | Expect these failures on the empty host:<br><br>- `fail package novarc-catalog-sync is not installed`.<br>- Config file missing or wrong mode/owner.<br>- No `[robot_data.*]` tables in the installed config, so bucket checks cannot run.<br>- Timer is not enabled and active.<br>- Sync run exits non-zero.<br><br>Exit `1`; no stack trace. | SSH timeout, `unbound variable`, hang, or another unexpected error: stop and report it as a defect. |
+| 1 | Owner | [ ] | `./catalog-host.sh --env dev status; echo "exit $?"` | Expect these failures on the empty host:<br><br>- `fail package novarc-catalog-sync is not installed`.<br>- Config file missing or wrong mode/owner.<br>- No `[robot_data.*]` tables in the installed config, so bucket checks cannot run.<br>- Timer is not enabled and active.<br>- Sync run exits non-zero.<br><br>The last line is `exit 1`; no stack trace. | SSH timeout, `unbound variable`, hang, or another unexpected error: stop and report it as a defect. |
 
 ## 6. (Optional) Hand-install, to see status's installed-host path for real
 
@@ -98,13 +106,15 @@ the future `catalog-host.sh install` behavior.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./cat-ctl.sh build --deb` (laptop) | a `.deb` appears under `$HOME/dev/catalog-server/target/debian` | — |
-| 2 | Owner | [ ] | `scp` that `.deb` to the host, then `ssh ... sudo dpkg -i <file>.deb` (manual) | package installs on the host | — |
-| 3 | Owner | [ ] | `./catalog-host.sh --env dev status` | Package line: `ok package novarc-catalog-sync <version>`. This package install alone does not configure the database, AWS profiles, or timer. Check the config, bucket-access, timer, and sync results against the actual host; the overall command should still exit `1` until the host is configured. | — |
+| 1 | Owner | [ ] | `./cat-ctl.sh build --deb` | a `.deb` appears under `$HOME/dev/catalog-server/target/debian` | — |
+| 2 | Owner | [ ] | `read -r DEB` | the prompt waits: paste the full path of that `.deb` and press Enter; `echo "$DEB"` then prints it | an empty line: run it again |
+| 3 | Owner | [ ] | `cp_server catalog-dev "$DEB"` | the file is uploaded to `/home/ubuntu/` | `SSH key is missing`: see section 3 step 6 |
+| 4 | Owner | [ ] | `exec_server catalog-dev "sudo dpkg -i /home/ubuntu/$(basename "$DEB")"` | `Setting up novarc-catalog-sync` | a dependency error: send the output |
+| 5 | Owner | [ ] | `./catalog-host.sh --env dev status` | Package line: `ok package novarc-catalog-sync <version>`. This package install alone does not configure the database, AWS profiles, or timer. Check the config, bucket-access, timer, and sync results against the actual host; the overall command should still exit `1` until the host is configured. | — |
 
 ## 7. Closing validation and cleanup
 
-| Step | Who | Status | Command | Expected | If it differs |
+| Step | Who | Status | Action | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
 | 1 | Owner | [ ] | `bash tests/catalog-host.test.sh` | last line `passed 80, failed 0` (fake host — confirms the live run above came from the real host's state, not a code change) | a `FAIL` line: send the output |
 | 2 | Owner | [ ] | EC2 console: terminate the instance if it was only created for this test, or leave it running if you intend to keep it as the standing `dev` host for later `install`/`config` testing | — | — |
