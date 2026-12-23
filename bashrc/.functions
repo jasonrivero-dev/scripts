@@ -17,7 +17,7 @@ NOVAI_TEST_BASTION_HOST="44.249.212.183"
 NOVAI_TEST_BASTION_KEY="$HOME/.ssh/bastion-ssh.pem"
 NOVAI_TEST_BASTION_USER="ec2-user"
 NOVAI_TEST_BASTION_INSTANCE_ID="i-0eb46e8ab29019e6b"
-CATALOG_DEV_HOST="184.36.98.115"
+CATALOG_DEV_HOST="catalog-dev"
 CATALOG_DEV_KEY="$HOME/.ssh/DEV-Catalog-Server.pem"
 CATALOG_DEV_USER="ubuntu"
 # prod has no public-IP bastion - an existing SSM-managed instance already allow-listed to
