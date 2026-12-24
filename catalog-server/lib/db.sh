@@ -14,7 +14,7 @@ test_url() { # the URL with DB_TEST_NAME swapped in; fails when no test database
   printf '%s/%s%s' "${head%/*}" "$DB_TEST_NAME" "$query"
 }
 
-api_test_url() { # the test URL with the login of the read-only role (setup-api-role.sh); fails when that role has no stored password
+api_test_url() { # the test URL with the login of the read-only role (created by the installer); fails when that role has no stored password
   local url pw
   [ -n "$API_ROLE" ] && [ -n "$API_SECRETS_FILE" ] && url="$(test_url)" || return 1
   pw="$(env_get "$API_SECRETS_FILE" CATALOG_API_PASSWORD)" || return 1
@@ -23,7 +23,7 @@ api_test_url() { # the test URL with the login of the read-only role (setup-api-
 
 migrations_pending() { # prints the number of pending migrations
   local url out
-  url="$(db_url)" || { error "$ENV_KEY is not set in $ENV_FILE: run setup-database.sh" >&2; return 1; }
+  url="$(db_url)" || { error "$ENV_KEY is not set in $ENV_FILE: run ./local-install.sh" >&2; return 1; }
   out="$(cd "$CATALOG_REPO" && DATABASE_URL="$url" clean_env sqlx migrate info --source "$MIGRATIONS_DIR" 2>&1)" \
     || { error "cannot read the migration state (is PostgreSQL running and the login valid?)" >&2; return 1; }
   printf '%s\n' "$out" | grep -c 'pending'

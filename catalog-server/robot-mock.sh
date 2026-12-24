@@ -112,11 +112,11 @@ cleanup() { [ -n "$PGPASS" ] && rm -f "$PGPASS"; [ -n "$TMPWORK" ] && rm -rf "$T
 
 read_password() {
   local line
-  prv_test -f "$SECRETS_FILE" || { error "secrets file not found: run setup-database.sh first"; return 1; }
+  prv_test -f "$SECRETS_FILE" || { error "secrets file not found: run ./local-install.sh first"; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in CATALOG_DB_PASSWORD=*) PASSWORD="${line#*=}" ;; esac
   done < <(prv_read "$SECRETS_FILE")
-  [ -n "$PASSWORD" ] || { error "no CATALOG_DB_PASSWORD in the secrets file: run setup-database.sh"; return 1; }
+  [ -n "$PASSWORD" ] || { error "no CATALOG_DB_PASSWORD in the secrets file: run ./local-install.sh"; return 1; }
 }
 
 db_connect() {

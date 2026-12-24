@@ -7,27 +7,29 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 
-# name|needs|description|command (relative to this directory). needs: sudo, browser or - (nothing from the owner).
+# name|needs|description|command (relative to this directory). needs: sudo, browser, host (runs only with --only, it wipes the catalog host) or - (nothing from the owner).
 PHASES=(
   "prerequisites|sudo|install the toolchain, PostgreSQL, AWS CLI, sqlx-cli, cargo-deb, cargo-audit|install-prerequisites.sh"
-  "database|sudo|role, databases catalog and catalog_test, /etc/novarc/catalog files|setup-database.sh"
+  "build|-|cargo build --workspace --release|cat-ctl.sh build"
+  "package|-|cargo deb for both packages|cat-ctl.sh build --deb"
+  "api-keys|-|signing key pair for the read API (the installer takes its public half)|api-keys.sh"
+  "laptop-packages|sudo|install both packages on this machine|cat-ctl.sh install"
+  "aws|browser|novarc AWS credentials and device-code login|cat-ctl.sh aws"
+  "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|cat-ctl.sh config"
+  "laptop-install|sudo|the packaged installer: database, migrations, read-only role, key, server|local-install.sh"
+  "test-database|sudo|database catalog_test and CONNECT for the read-only role|local-test-db.sh"
   "access|sudo|novarc group, your membership, modes and ACLs of the novarc files|cat-ctl.sh access"
   "migrate|-|apply the pending migrations|cat-ctl.sh migrate"
-  "api-role|sudo|read-only role catalog_api: SELECT on the ten objects, CONNECT on catalog_test|setup-api-role.sh"
-  "build|-|cargo build --workspace --release|cat-ctl.sh build"
   "test-unit|-|format check, lint and unit tests|cat-ctl.sh test --stage fmt --stage lint --stage unit"
   "test-integration|-|integration tests, PostgreSQL ones on catalog_test|cat-ctl.sh test --stage integration"
   "audit|-|cargo audit of the dependencies, accepted advisories from audit-accepted.txt|cat-ctl.sh test --stage audit"
-  "package|-|cargo deb|cat-ctl.sh build --deb"
-  "install|sudo|install the package|cat-ctl.sh install"
-  "aws|browser|novarc AWS credentials and device-code login|cat-ctl.sh aws"
-  "config|sudo|aws_profile lines in the installed catalog-sync.toml (laptop)|cat-ctl.sh config"
   "ingest|sudo|first real sync as novarc|cat-ctl.sh ingest"
   "robot-seed|-|synthetic robot: bundle mapping, installed flags and other software proved on the views, then removed|robot-seed.sh all"
   "api|sudo|read API: packaged service restarted, one synthetic robot read through POST /robots/batch, then removed|api-e2e.sh"
   "trigger|sudo|one run through the systemd unit (unit file, service user, sandbox)|cat-ctl.sh trigger"
   "status|-|binary, database, service, timer, AWS|cat-ctl.sh status"
   "report|-|what the catalog database holds|catalog-report.sh"
+  "installer|host|packaged installer cases on the catalog host over ssh, then removes the catalog from it|installer-e2e.sh"
 )
 NAMES=(); NEEDS=(); DESCS=(); CMDS=()
 RESULTS=()
@@ -47,6 +49,8 @@ listed by --list, which is idempotent: run the whole thing again, or only part o
   --from PHASE    start at PHASE and run all after it
   --only P,Q      run only these phases, in the usual order
   --yes           do not pause before a phase that needs the browser
+
+The phase installer (needs: host) wipes the catalog host: it is skipped unless you name it with --only installer.
 
 A phase that needs sudo asks for your password (sudo -v) before it starts. A phase that needs the browser pauses first;
 the device-code login then shows a code to confirm in your browser. purge-catalog.sh is never called.
@@ -133,7 +137,8 @@ main() {
   trap print_summary EXIT
   for i in "${!NAMES[@]}"; do
     if [ -n "$ONLY" ]; then case ",$ONLY," in *",${NAMES[$i]},"*) ;; *) RESULTS[i]="skipped"; continue ;; esac
-    elif [ "$i" -lt "$first" ]; then RESULTS[i]="skipped"; continue; fi
+    elif [ "$i" -lt "$first" ]; then RESULTS[i]="skipped"; continue
+    elif [ "${NEEDS[$i]}" = host ]; then RESULTS[i]="skipped (--only ${NAMES[$i]})"; continue; fi
     run_phase "$i" || exit 1
   done
   log "all selected phases finished"

@@ -18,7 +18,7 @@ PORT=48481; export PORT
 sed -i "s|^API_BIND=.*|API_BIND=127.0.0.1:$PORT|; s|^E2E_SERVER_WAIT_SECONDS=.*|E2E_SERVER_WAIT_SECONDS=3|; s|^E2E_SERVER_POLL_SECONDS=.*|E2E_SERVER_POLL_SECONDS=1|" "$R/catalog-server/api.conf"
 E="$R/catalog-server/api-e2e.sh"
 for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink date basename rm touch wc tail mkdir mktemp sleep kill setsid jq python3 stat find; do ln -s "$(command -v "$t")" "$BIN/$t"; done
-for s in api-keys.sh api-install.sh api-setup.sh api-token.sh robot-seed.sh; do
+for s in api-keys.sh api-token.sh robot-seed.sh; do
   cat >"$R/catalog-server/$s" <<'X'
 #!/bin/bash
 n="$(basename "$0")"; echo "$n $*" >>"$FAKE/calls.log"
@@ -82,7 +82,7 @@ run --bogus; check "unknown option: exit 2" test "$RC" -eq 2
 
 world; run
 check "pass: exit 0 and says passed" bash -c "[ '$RC' -eq 0 ] && grep -q 'api: passed' '$TMP/out'"
-check "pass: order keys, install, setup, token, server, seed, call, remove" bash -c "[ \"\$(awk '{printf \"%s|\", \$1}' '$CALLS')\" = 'api-keys.sh|api-install.sh|api-setup.sh|api-token.sh|systemctl|api-run.sh|robot-seed.sh|api-client.sh|robot-seed.sh|' ]"
+check "pass: order keys, token, server, seed, call, remove" bash -c "[ \"\$(awk '{printf \"%s|\", \$1}' '$CALLS')\" = 'api-keys.sh|api-token.sh|systemctl|api-run.sh|robot-seed.sh|api-client.sh|robot-seed.sh|' ]"
 check "pass: the call names the synthetic robot" has "api-client.sh robots synthetic-e2e:SYNTHETIC-1" "$CALLS"
 check "pass: the robot is removed at the end" bash -c "tail -1 '$CALLS' | grep -q 'robot-seed.sh remove'"
 check "pass: the server is stopped" server_gone
@@ -97,8 +97,8 @@ world; export FAKE_CODE=500; run; unset FAKE_CODE
 check "HTTP 500: exit 1, call failed" bash -c "[ '$RC' -eq 1 ] && grep -q 'the call failed' '$TMP/out'"
 check "HTTP 500: server stopped" server_gone
 
-world; touch "$FAKE/fail_api-install"; run
-check "a failing step: exit 1, names it, server never started, no seed" bash -c "[ '$RC' -eq 1 ] && grep -q 'step failed: api-install.sh' '$TMP/out' && ! grep -q 'api-run.sh' '$CALLS' && ! grep -q 'robot-seed.sh seed' '$CALLS'"
+world; touch "$FAKE/fail_api-token"; run
+check "a failing step: exit 1, names it, server never started, no seed" bash -c "[ '$RC' -eq 1 ] && grep -q 'step failed: api-token.sh' '$TMP/out' && ! grep -q 'api-run.sh' '$CALLS' && ! grep -q 'robot-seed.sh seed' '$CALLS'"
 world; touch "$FAKE/server_exits"; run
 check "server exits early: exit 1, its log shown" bash -c "[ '$RC' -eq 1 ] && grep -q 'exited before it listened' '$TMP/out' && grep -q 'server stub exits' '$TMP/out'"
 world; touch "$FAKE/fail_robot-seed"; run

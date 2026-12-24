@@ -107,7 +107,7 @@ check "a real robot bucket name as SEED_BUCKET: refused, psql never called" bash
 world; sed -i "s/^SEED_BUCKET=.*/SEED_BUCKET=a'b/" "$R/catalog-server/robot-seed.conf"; run seed
 check "SEED_BUCKET with a quote: refused" test "$RC" -eq 1
 world; rm -f "$SECRETS"; run seed
-check "no secrets file: exit 1, says to run setup-database.sh, psql never called" bash -c "[ '$RC' -eq 1 ] && grep -q setup-database.sh '$TMP/out' && [ \$(cat '$FAKE/n' 2>/dev/null || echo 0) -eq 0 ]"
+check "no secrets file: exit 1, says to run local-install.sh, psql never called" bash -c "[ '$RC' -eq 1 ] && grep -q local-install.sh '$TMP/out' && [ \$(cat '$FAKE/n' 2>/dev/null || echo 0) -eq 0 ]"
 world; mv "$BIN/psql" "$BIN/psql.keep"; run seed; mv "$BIN/psql.keep" "$BIN/psql"
 check "psql missing: exit 1 with install hint" bash -c "[ '$RC' -eq 1 ] && grep -q install-prerequisites '$TMP/out'"
 

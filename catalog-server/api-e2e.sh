@@ -19,14 +19,14 @@ Usage: $(basename "$0")
        $(basename "$0") -h | --help
 
 End-to-end check of the catalog read API on this machine, each step idempotent:
-  1 api-keys.sh, api-install.sh, api-setup.sh, api-token.sh (each prints "already ..." or "created")
+  1 api-keys.sh, api-token.sh (each prints "already ..." or "created")
   2 the packaged service SERVER_UNIT, when it is active, is restarted (so it runs the installed binary) and left running; otherwise
     api-run.sh starts in the background and is stopped at the end. Waits up to E2E_SERVER_WAIT_SECONDS of $(basename "$API_CONF") for API_BIND
   3 robot-seed.sh seed: the synthetic robot of $(basename "$SEED_CONF")
   4 api-client.sh robots BUCKET:ROBOT_ID: needs HTTP 200, that robot in found, and a bundle of it that is in the catalog
   5 robot-seed.sh remove, and the server stopped when this script started it, also when a step failed
 
-Needs the migrations applied (cat-ctl.sh migrate), the read-only role (setup-api-role.sh) and a built server (cat-ctl.sh build).
+Needs the migrations applied (cat-ctl.sh migrate), the packaged installer run (local-install.sh: read-only role, server config, key) and the installed server package (cat-ctl.sh install).
 It asks for your sudo password when no sudo session is open. Exit 0 when every check passed, 1 otherwise.
 USAGE
 }
@@ -104,7 +104,7 @@ main() {
   load_api_conf; load_seed
   command -v jq >/dev/null 2>&1 || { error "jq is missing: run ./install-prerequisites.sh"; exit 1; }
   trap cleanup EXIT
-  step api-keys.sh && step api-install.sh && step api-setup.sh && step api-token.sh || exit 1
+  step api-keys.sh && step api-token.sh || exit 1
   start_server || exit 1
   step robot-seed.sh seed || exit 1
   REPLY="$(umask 077; mktemp)" || { error "cannot create a temporary file"; exit 1; }

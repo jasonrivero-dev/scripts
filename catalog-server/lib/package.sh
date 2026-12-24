@@ -19,7 +19,7 @@ install_package() { # $1 package, $2 built binary (relative to the repository), 
     reinst=(--reinstall)
   fi
   need_sudo || return 1
-  "${SUDO[@]}" apt-get install -y ${reinst[@]+"${reinst[@]}"} "$deb" >/dev/null || { error "install: apt-get install failed for $deb"; return 1; }
+  "${SUDO[@]}" apt-get -o "DPkg::Lock::Timeout=$DPKG_LOCK_WAIT_SECONDS" install -y ${reinst[@]+"${reinst[@]}"} "$deb" >/dev/null || { error "install: apt-get install failed for $deb"; return 1; }
   [ "$(dpkg-query -W -f='${Version}' "$name" 2>/dev/null)" = "$want" ] || { error "install: $name $want is not installed after the install"; return 1; }
   log "package: installed $name $want (created)"
 }
@@ -35,7 +35,7 @@ deb_files() { # "<octal mode> <path>" per entry of the package that is not a dir
 }
 
 check_server_package() { # content of the built server package: files and modes, maintainer scripts, no key, token or database URL
-  local deb="$1" want got s w t f rel bin ok=0
+  local deb="$1" want got s w t f rel bin e ex ok=0
   want="$(printf '%s\n' "${SERVER_FILES[@]}" | tr '|' ' ' | sort)"
   got="$(deb_files "$deb")"
   if [ "$got" = "$want" ]; then log "package content: files and modes match ($(wc -l <<<"$want" | tr -d ' ') files)"
@@ -56,6 +56,11 @@ check_server_package() { # content of the built server package: files and modes,
     rel="${f#"$t/x"}"
     [ "$rel" != "$bin" ] || continue
     for w in "${SERVER_DENY_TEXTS[@]}"; do
+      ex=0
+      for e in ${SERVER_DENY_EXEMPTS[@]+"${SERVER_DENY_EXEMPTS[@]}"}; do
+        case "$rel" in ${e%%|*}) [ "${e#*|}" != "$w" ] || ex=1 ;; esac
+      done
+      [ "$ex" -eq 0 ] || continue
       ! grep -qIF -- "$w" "$f" || { error "package content: $(basename "$f") holds the denied text '$w'"; ok=1; }
     done
   done < <(find "$t/x" "$t/c" -type f)
@@ -79,6 +84,18 @@ cmd_build() {
   log "package: $(pkg_deb "$PACKAGE_NAME")"
   log "package: $(pkg_deb "$SERVER_PACKAGE_NAME")"
   check_server_package "$(pkg_deb "$SERVER_PACKAGE_NAME")"
+}
+
+cmd_deploy() { # build --deb, then the host script's install for the chosen env; stops when the build or its content check fails
+  local env_args=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --env) [ "$#" -ge 2 ] || { error "deploy: --env needs a name"; return 2; }; env_args=(--env "$2"); shift 2 ;;
+      *) error "deploy: unknown option $1"; return 2 ;;
+    esac
+  done
+  cmd_build --deb || { error "deploy: build failed, nothing was installed on the host"; return 1; }
+  "$SCRIPT_DIR/$HOST_SCRIPT" ${env_args[@]+"${env_args[@]}"} install
 }
 
 cmd_install() { # installs the newest built package of each kind

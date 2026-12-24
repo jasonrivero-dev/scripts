@@ -5,6 +5,8 @@
 
 unit_installed() { systemctl list-unit-files "$1" 2>/dev/null | grep -q "^$1"; }
 
+unit_running() { case "$(systemctl is-active "$1" 2>/dev/null)" in active|activating|reloading) return 0 ;; esac; return 1; } # a oneshot service is "activating" while it runs
+
 interval_ok() { local i; IFS=',' read -ra i <<<"$INTERVALS"; for x in "${i[@]}" default; do [ "$1" = "$x" ] && return 0; done; return 1; }
 
 dropin_text() { printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=%s\nRandomizedDelaySec=0\n' "$1"; }
@@ -83,7 +85,7 @@ cmd_stop() {
   if ! unit_installed "$TIMER" && ! unit_installed "$UNIT"; then warn "not installed: $TIMER, $UNIT (nothing to stop)"; return 0; fi
   need_sudo || return 1
   if unit_installed "$UNIT"; then
-    if systemctl is-active --quiet "$UNIT"; then
+    if unit_running "$UNIT"; then
       if "${SUDO[@]}" systemctl stop "$UNIT"; then log "service: stopped (created)"; else error "could not stop $UNIT"; rc=1; fi
     else log "service: already stopped"; fi
   fi

@@ -90,11 +90,11 @@ cleanup() { [ -n "$PGPASS" ] && rm -f "$PGPASS"; return 0; }
 
 read_password() {
   local line
-  prv_test -f "$SECRETS_FILE" || { error "secrets file not found: run setup-database.sh first"; return 1; }
+  prv_test -f "$SECRETS_FILE" || { error "secrets file not found: run ./local-install.sh first"; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in CATALOG_DB_PASSWORD=*) PASSWORD="${line#*=}" ;; esac
   done < <(prv_read "$SECRETS_FILE")
-  [ -n "$PASSWORD" ] || { error "no CATALOG_DB_PASSWORD in the secrets file: run setup-database.sh"; return 1; }
+  [ -n "$PASSWORD" ] || { error "no CATALOG_DB_PASSWORD in the secrets file: run ./local-install.sh"; return 1; }
 }
 
 emit_sql() {
@@ -287,7 +287,7 @@ main() {
   printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_ROLE" "$PASSWORD" >"$PGPASS"
   { if [ "$ROBOT_GIVEN" -eq 0 ]; then emit_sql; elif [ -n "$RID" ]; then emit_robot_sql; else emit_robot_list_sql; fi; } | PGPASSFILE="$PGPASS" PGOPTIONS="-c default_transaction_read_only=on" \
     psql -X -q -h "$DB_HOST" -p "$DB_PORT" -U "$DB_ROLE" -d "$DB_NAME" -v "rbucket=$RBUCKET" -v "rid=$RID" -f - \
-    || { error "the report failed: check that PostgreSQL is running and the login works (setup-database.sh --check) and that ./cat-ctl.sh migrate has applied every migration"; exit 1; }
+    || { error "the report failed: check that PostgreSQL is running and the login works (./local-install.sh --check) and that ./cat-ctl.sh migrate has applied every migration"; exit 1; }
 }
 
 main "$@"

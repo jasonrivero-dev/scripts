@@ -113,7 +113,7 @@ check "a missing settings file is refused" test "$RC" -eq 1
 world; run show
 check "password is not in the output" hasnt "$PW" "$TMP/out"
 world; rm -f "$SECRETS"; run generate
-check "no secrets file: exit 1, says to run setup-database.sh" bash -c "[ '$RC' -eq 1 ] && grep -q 'setup-database.sh' '$TMP/out'"
+check "no secrets file: exit 1, says to run local-install.sh" bash -c "[ '$RC' -eq 1 ] && grep -q 'local-install.sh' '$TMP/out'"
 world; printf 'OTHER=1\n' >"$SECRETS"; run generate
 check "no password key: exit 1" test "$RC" -eq 1
 world; mv "$BIN/psql" "$BIN/psql.keep"; run generate; mv "$BIN/psql.keep" "$BIN/psql"

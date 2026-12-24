@@ -21,7 +21,7 @@ cmd_ingest() {
   getent passwd "$SERVICE_USER" >/dev/null 2>&1 || { warn "not installed: user $SERVICE_USER (the package creates it)"; return 1; }
   prv_test -f "$RUN_CONFIG" || { warn "not installed: $RUN_CONFIG (the package creates it)"; return 1; }
   need_sudo || return 1
-  env_get "$ENV_FILE" "$ENV_KEY" >/dev/null || { error "ingest: $ENV_KEY is not set in $ENV_FILE: run setup-database.sh"; return 1; }
+  env_get "$ENV_FILE" "$ENV_KEY" >/dev/null || { error "ingest: $ENV_KEY is not set in $ENV_FILE: run ./local-install.sh"; return 1; }
   ensure_service_aws || return 1
   log "ingest: as $SERVICE_USER: $RUN_BINARY --config $RUN_CONFIG ${args[*]-}"
   as_service env -i HOME="$NOVARC_HOME" PATH="$RUN_PATH" bash -c "$LOAD_ENV" _ "$ENV_FILE" "$RUN_BINARY" --config "$RUN_CONFIG" ${args[@]+"${args[@]}"}

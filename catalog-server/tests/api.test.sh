@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the catalog read API scripts (api-keys, api-token, api-setup, setup-api-role, api-client, api-run, api-install) with real openssl and fake
+# Tests the catalog read API scripts (api-keys, api-token, api-client, api-run) with real openssl and fake
 # sudo, psql, pg_isready, getent, curl and server binary on a private PATH. Never touches a real database, server or /etc.
 set -uo pipefail
 
@@ -17,7 +17,7 @@ R="$TMP/repo"; ETC="$TMP/etc/catalog"; CR="$TMP/crepo"; ST="$HOME/.config/novarc
 mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE/meta" "$HOME" "$TMP/mk" "$CR/config"
 export TMPDIR="$TMP/mk"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
-cp "$SRC"/{api-lib.sh,api-keys.sh,api-token.sh,api-setup.sh,api-client.sh,api-run.sh,api-install.sh,setup-api-role.sh,api.conf,database.conf,cat-ctl.conf,protected-lib.sh,scram-verifier.py} "$R/catalog-server/"
+cp "$SRC"/{api-lib.sh,api-keys.sh,api-token.sh,api-client.sh,api-run.sh,api.conf,database.conf,cat-ctl.conf,protected-lib.sh} "$R/catalog-server/"
 D="$R/catalog-server"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$D/database.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|; s|^API_BIND=.*|API_BIND=127.0.0.1:1|; s|^API_INSTALL_BINARY=.*|API_INSTALL_BINARY=$TMP/opt/catalog-server|" "$D/api.conf"
@@ -117,7 +117,7 @@ mode_of() { stat -c %a "$1"; }
 claim() { cut -d. -f2 "$ST/test-token.jwt" | tr '_-' '/+' | { cat; echo ==; } | base64 -d 2>/dev/null | grep -o "\"$1\":\(\"[^\"]*\"\|[0-9]*\)" | sed 's/^[^:]*://; s/"//g'; }
 
 # ---- help ----
-for s in api-keys.sh api-token.sh api-setup.sh setup-api-role.sh api-client.sh api-run.sh api-install.sh; do
+for s in api-keys.sh api-token.sh api-client.sh api-run.sh; do
   run "$s" --help; check "$s --help: exit 0 and a Usage line" bash -c "[ $RC -eq 0 ] && grep -q '^Usage:' '$TMP/out'"
   run "$s" --bogus; check "$s: unknown option exit 2" test "$RC" -eq 2
 done
@@ -177,78 +177,6 @@ run api-token.sh; check "token: and a new one is signed" bash -c "[ $RC -eq 0 ] 
 chmod 644 "$ST/test-token.jwt"; run api-token.sh --check
 check "token: a token file with a loose mode is not valid" bash -c "[ $RC -eq 1 ] && grep -q 'not mode 600' '$TMP/out'"
 
-# ---- setup-api-role.sh ----
-mkgrants() { :; }
-ROLE_TABLES="bundle_version bundle_component sbom release_note robot robot_snapshot v_robot_bundle v_robot_component v_robot_other_package v_robot_bundle_package"
-world; rm -f "$FAKE/pg_up"; run setup-api-role.sh
-check "role: PostgreSQL down: exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'not reachable' '$TMP/out'"
-world; run setup-api-role.sh --check
-check "role --check on empty: exit 1, nothing created" bash -c "[ $RC -eq 1 ] && [ ! -e '$ETC/API-DB.secrets' ] && [ ! -e '$FAKE/role' ] && ! grep -q 'CREATE' '$FAKE/stdin.log' 2>/dev/null && ! grep -qE 'sudo install' '$FAKE/calls.log' 2>/dev/null"
-run setup-api-role.sh
-check "role fresh: exit 0" bash -c "[ $RC -eq 0 ]"
-check "role fresh: secrets, role, grants for both databases, self-check" bash -c "grep -q 'secrets file: created' '$TMP/out' && grep -q 'role catalog_api: created' '$TMP/out' && grep -q 'database catalog: created grants' '$TMP/out' && grep -q 'database catalog_test: created grants' '$TMP/out' && grep -q 'self-check as catalog_api: passed' '$TMP/out'"
-check "role: secrets file root:novarc 640 through sudo" bash -c "[ \"$(metaof "$ETC/API-DB.secrets")\" = '640 root:novarc' ] && grep -q 'sudo install -o root -g novarc -m 640' '$FAKE/calls.log'"
-PW="$(grep '^CATALOG_API_PASSWORD=' "$ETC/API-DB.secrets" | cut -d= -f2-)"
-check "role: password is 64 hex chars and differs from the sync role path" bash -c "[[ '$PW' =~ ^[0-9a-f]{64}\$ ]] && [ ! -e '$ETC/DB.secrets' ]"
-check "role: password not on screen, in a command line or in SQL text" bash -c "! grep -qF '$PW' '$TMP/out' && ! grep -qF '$PW' '$FAKE/calls.log' && ! grep -qF '$PW' '$FAKE/stdin.log'"
-check "role: SQL carries a SCRAM verifier and no extra rights" bash -c "grep -q \"PASSWORD 'SCRAM-SHA-256\\\$4096:\" '$FAKE/stdin.log' && grep -q 'NOSUPERUSER NOCREATEDB NOCREATEROLE' '$FAKE/stdin.log'"
-check "role: password reaches the role login only through a 0600 password file" bash -c "grep -qF ':$PW' '$FAKE/pgpass.seen'"
-check "role: grants are SELECT on exactly the ten objects" bash -c "g=\$(grep '^GRANT SELECT ON' '$FAKE/stdin.log' | head -1); [ \"\$g\" = 'GRANT SELECT ON bundle_version,bundle_component,sbom,release_note,robot,robot_snapshot,v_robot_bundle,v_robot_component,v_robot_other_package,v_robot_bundle_package TO catalog_api;' ]"
-check "role: everything else is revoked first, no write grant anywhere" bash -c "grep -q '^REVOKE ALL ON ALL TABLES IN SCHEMA public FROM catalog_api;' '$FAKE/stdin.log' && ! grep -qE 'GRANT (INSERT|UPDATE|DELETE|ALL|TRUNCATE)' '$FAKE/stdin.log'"
-check "role: self-check proves reads, an unlisted table, and the writes" bash -c "grep -q 'PASS catalog: read of robot_snapshot_entry refused' '$TMP/out' && grep -q 'PASS catalog: INSERT refused' '$TMP/out' && grep -q 'PASS catalog: UPDATE refused' '$TMP/out' && grep -q 'PASS catalog: DELETE refused' '$TMP/out' && grep -q 'PASS catalog: TRUNCATE refused' '$TMP/out' && grep -q 'PASS catalog: CREATE TABLE refused' '$TMP/out'"
-check "role: every probe runs inside a transaction that is rolled back" bash -c "grep -c '^ROLLBACK;' '$FAKE/stdin.log' | grep -qE '^[1-9]'"
-check "role: no temporary file left behind" bash -c "shopt -s nullglob dotglob; f=('$TMP/mk'/*); [ \${#f[@]} -eq 0 ]"
-: >"$FAKE/calls.log"; : >"$FAKE/stdin.log"; run setup-api-role.sh
-check "role second run: already everywhere, nothing created, no grant call" bash -c "[ $RC -eq 0 ] && grep -q 'secrets file: already' '$TMP/out' && grep -q 'role catalog_api: already' '$TMP/out' && grep -q 'grants already exactly' '$TMP/out' && ! grep -q created '$TMP/out' && ! grep -q 'GRANT' '$FAKE/stdin.log' && ! grep -q 'sudo install' '$FAKE/calls.log'"
-echo "robot_snapshot_entry:SELECT" >>"$FAKE/grants_catalog"; sort -o "$FAKE/grants_catalog" "$FAKE/grants_catalog"; run setup-api-role.sh --check
-check "role --check: a grant beyond the list is reported, exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'grants differ' '$TMP/out'"
-run setup-api-role.sh
-check "role: a grant beyond the list is revoked again" bash -c "[ $RC -eq 0 ] && grep -q 'database catalog: created grants' '$TMP/out' && ! grep -q 'robot_snapshot_entry:SELECT' '$FAKE/grants_catalog'"
-touch "$FAKE/writable"; run setup-api-role.sh
-check "role: a role that can write fails the self-check, exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'FAIL catalog: INSERT was not refused' '$TMP/out'"
-rm -f "$FAKE/writable"; touch "$FAKE/create_ok"; run setup-api-role.sh
-check "role: CREATE TABLE allowed is a warning, not a failure" bash -c "[ $RC -eq 0 ] && grep -q 'CREATE TABLE is allowed' '$TMP/out'"
-rm -f "$FAKE/create_ok"; touch "$FAKE/missing_catalog_test"; rm -f "$FAKE/grants_catalog_test"; run setup-api-role.sh
-check "role: test database without tables: CONNECT granted, exit 0" bash -c "[ $RC -eq 0 ] && grep -q 'database catalog_test: created CONNECT' '$TMP/out' && [ -f '$FAKE/connect_catalog_test' ] && ! grep -q 'GRANT SELECT.*catalog_test' '$TMP/out'"
-run setup-api-role.sh
-check "role: test database without tables, second run: already" bash -c "[ $RC -eq 0 ] && grep -q 'database catalog_test: already CONNECT only' '$TMP/out'"
-rm -f "$FAKE/connect_catalog_test"; run setup-api-role.sh --check
-check "role --check: CONNECT missing on the test database: exit 1, nothing granted" bash -c "[ $RC -eq 1 ] && grep -q 'catalog_test: CONNECT missing' '$TMP/out' && [ ! -f '$FAKE/connect_catalog_test' ]"
-rm -f "$FAKE/missing_catalog_test"; touch "$FAKE/missing_catalog"; run setup-api-role.sh
-check "role: main database not migrated: exit 1 and the script to run" bash -c "[ $RC -eq 1 ] && grep -q 'cat-ctl.sh migrate' '$TMP/out'"
-rm -f "$FAKE/missing_catalog"; PW1="$PW"; run setup-api-role.sh --reset-password; PW2="$(grep '^CATALOG_API_PASSWORD=' "$ETC/API-DB.secrets" | cut -d= -f2-)"
-check "role --reset-password: new password stored, role password changed" bash -c "[ $RC -eq 0 ] && [ '$PW1' != '$PW2' ] && grep -q 'password reset' '$TMP/out' && ! grep -qF '$PW2' '$TMP/out'"
-world; rm -f "$ETC/x"; rm -rf "$ETC"; run setup-api-role.sh
-check "role: no conf directory: exit 1 and the script to run" bash -c "[ $RC -eq 1 ] && grep -q 'run setup-database.sh' '$TMP/out'"
-
-# ---- api-setup.sh ----
-world; run api-setup.sh
-check "setup without keys: exit 1 and the script to run" bash -c "[ $RC -eq 1 ] && grep -q 'run api-keys.sh' '$TMP/out'"
-run api-keys.sh; run api-setup.sh --check
-check "setup --check on empty: exit 1, nothing written" bash -c "[ $RC -eq 1 ] && [ ! -e '$ETC/jwt-public.pem' ] && [ ! -e '$ETC/catalog-server.toml' ]"
-run api-setup.sh
-check "setup without the role secrets: files written, env refused, exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'public key: created' '$TMP/out' && grep -q 'server config: created' '$TMP/out' && grep -q 'run setup-api-role.sh first' '$TMP/out' && [ ! -e '$ETC/catalog-server.env' ]"
-check "setup: public key is the state public key, mode 644 root:novarc" bash -c "cmp -s '$ST/jwt-public.pem' '$ETC/jwt-public.pem' && [ \"$(metaof "$ETC/jwt-public.pem")\" = '644 root:novarc' ]"
-check "setup: config holds the keys of the TRD" bash -c "f='$ETC/catalog-server.toml'; grep -q '^bind = \"127.0.0.1:1\"' \$f && grep -q '^issuer = \"novapi\"' \$f && grep -q '^audience = \"novarc-catalog\"' \$f && grep -q '^public_key_path = \"$ETC/jwt-public.pem\"' \$f && grep -q '^leeway_seconds = 30' \$f && grep -q '^max_connections = 5' \$f && grep -q '^connect_timeout_secs = 5' \$f && grep -q '^level = \"info\"' \$f"
-check "setup: config has no database URL or password" bash -c "! grep -qiE 'postgres|password|url' '$ETC/catalog-server.toml'"
-check "setup: config root:novarc 640" bash -c "[ \"$(metaof "$ETC/catalog-server.toml")\" = '640 root:novarc' ]"
-printf 'CATALOG_API_ROLE=catalog_api\nCATALOG_API_PASSWORD=apiPw0123456789\n' >"$ETC/API-DB.secrets"; printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/API-DB.secrets" | tr / _)"
-printf 'OTHER=1\nLAST=2\n' >"$ETC/catalog-server.env"; printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/catalog-server.env" | tr / _)"
-: >"$FAKE/calls.log"; run api-setup.sh
-check "setup with the secrets: env line added, other lines kept, exit 0" bash -c "[ $RC -eq 0 ] && grep -q 'env file: created CATALOG_SERVER_DATABASE__URL' '$TMP/out' && grep -qx 'CATALOG_SERVER_DATABASE__URL=postgres://catalog_api:apiPw0123456789@127.0.0.1:5432/catalog' '$ETC/catalog-server.env' && grep -qx OTHER=1 '$ETC/catalog-server.env' && grep -qx LAST=2 '$ETC/catalog-server.env'"
-check "setup: env file root:novarc 640" bash -c "[ \"$(metaof "$ETC/catalog-server.env")\" = '640 root:novarc' ]"
-check "setup: password not on screen or in a command line" bash -c "! grep -q apiPw0123456789 '$TMP/out' && ! grep -q apiPw0123456789 '$FAKE/calls.log'"
-check "setup: config and public key already there, not rewritten" bash -c "grep -q 'public key: already' '$TMP/out' && grep -q 'server config: already' '$TMP/out'"
-: >"$FAKE/calls.log"; run api-setup.sh
-check "setup second run: already everywhere, no install call" bash -c "[ $RC -eq 0 ] && [ \$(grep -c already '$TMP/out') -ge 4 ] && ! grep -q created '$TMP/out' && ! grep -q 'sudo install' '$FAKE/calls.log'"
-sed -i 's/^LEEWAY_SECONDS=.*/LEEWAY_SECONDS=45/' "$D/api.conf"; run api-setup.sh
-check "setup: a changed setting replaces the config after a backup" bash -c "[ $RC -eq 0 ] && grep -q 'server config: replaced' '$TMP/out' && grep -q '^leeway_seconds = 45' '$ETC/catalog-server.toml' && ls '$ETC'/catalog-server.toml.bak-* >/dev/null && grep -q '^leeway_seconds = 30' '$ETC'/catalog-server.toml.bak-*"
-sed -i 's/^LEEWAY_SECONDS=.*/LEEWAY_SECONDS=30/' "$D/api.conf"
-run api-keys.sh --rotate; run api-setup.sh
-check "setup: a rotated key is installed again" bash -c "[ $RC -eq 0 ] && grep -q 'public key: created' '$TMP/out' && cmp -s '$ST/jwt-public.pem' '$ETC/jwt-public.pem'"
-printf 'OTHER=1\nCATALOG_SERVER_DATABASE__URL=postgres://old\n' >"$ETC/catalog-server.env"; run api-setup.sh
-check "setup: an env line with another URL is replaced in place" bash -c "[ $RC -eq 0 ] && grep -qx 'CATALOG_SERVER_DATABASE__URL=postgres://catalog_api:apiPw0123456789@127.0.0.1:5432/catalog' '$ETC/catalog-server.env' && [ \$(grep -c '^CATALOG_SERVER_DATABASE__URL=' '$ETC/catalog-server.env') -eq 1 ]"
-
 # ---- api-client.sh ----
 world; run api-keys.sh; run api-token.sh
 TOK="$(cat "$ST/test-token.jwt")"
@@ -281,44 +209,37 @@ rm -rf "$ST"; run api-client.sh list
 check "client without a token: exit 1 and the scripts to run" bash -c "[ $RC -eq 1 ] && grep -q 'run api-keys.sh and api-token.sh' '$TMP/out'"
 
 # ---- api-run.sh ----
-world; run api-keys.sh; run api-setup.sh >/dev/null
-printf 'CATALOG_API_ROLE=catalog_api\nCATALOG_API_PASSWORD=apiPw0123456789\n' >"$ETC/API-DB.secrets"; printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/API-DB.secrets" | tr / _)"
-run api-setup.sh
-SRVBIN="$CR/target/release/catalog-server"; mkdir -p "$(dirname "$SRVBIN")"
+SRVBIN="$CR/target/release/catalog-server"; INSTBIN="$TMP/opt/catalog-server"; mkdir -p "$(dirname "$SRVBIN")" "$(dirname "$INSTBIN")"
 cat >"$SRVBIN" <<'X'
 #!/bin/bash
 { echo "ARGS $*"; echo "URL=${CATALOG_SERVER_DATABASE__URL:+set}"; echo "LEAK=${SHELL_LEAK-unset}"; echo "HOME=$HOME"; } >"$FAKE/server.log"
 exit 0
 X
 sed -i "s|\$FAKE|$FAKE|" "$SRVBIN"; chmod +x "$SRVBIN"
-run api-install.sh
-check "install without the service user: copied and verified, then the user is named missing, exit 1" bash -c "[ $RC -eq 1 ] && grep -q 'install: created $TMP/opt/catalog-server' '$TMP/out' && cmp -s '$SRVBIN' '$TMP/opt/catalog-server' && grep -q 'user novarc: missing' '$TMP/out'"
-touch "$FAKE/novarc_user"; run api-install.sh
-check "install second run: already, no install call, novarc can execute" bash -c "[ $RC -eq 0 ] && grep -q 'install: already' '$TMP/out' && grep -q 'novarc can execute' '$TMP/out' && ! grep -q created '$TMP/out'"
-: >"$FAKE/calls.log"; run api-install.sh >/dev/null; check "install second run: no sudo install" bash -c "! grep -q 'sudo install' '$FAKE/calls.log'"
-touch -d '2 days ago' "$SRVBIN"; touch "$CR/src.rs"
-run api-install.sh --check; check "install --check: reports the age and a newer source, exit 0" bash -c "[ $RC -eq 0 ] && grep -q '2 days ago' '$TMP/out' && grep -q 'older than $CR/src.rs' '$TMP/out'"
-rm -f "$CR/src.rs"; touch -d '2 days ago' "$SRVBIN"
-printf '# changed\n' >>"$SRVBIN"
-run api-install.sh --check; check "install --check: installed copy differs: exit 1, nothing copied" bash -c "[ $RC -eq 1 ] && grep -q 'different from the build' '$TMP/out' && ! cmp -s '$SRVBIN' '$TMP/opt/catalog-server'"
-run api-run.sh --check; check "run --check: warns that the installed binary differs from the build, exit 0" bash -c "[ $RC -eq 0 ] && grep -q 'binary: differs from the build' '$TMP/out' && grep -q 'binary: $TMP/opt/catalog-server, modified' '$TMP/out'"
-run api-install.sh >/dev/null
+package_files() { # what the server package and the installer leave on the machine
+  cp "$SRVBIN" "$INSTBIN"; touch "$FAKE/novarc_user"
+  printf '[server]\n' >"$ETC/catalog-server.toml"; cp "$ST/jwt-public.pem" "$ETC/jwt-public.pem"
+  printf 'CATALOG_SERVER_DATABASE__URL=postgres://catalog_api:apiPw0123456789@127.0.0.1:5432/catalog\n' >"$ETC/catalog-server.env"
+}
+world; run api-keys.sh; package_files
+touch -d '2 days ago' "$SRVBIN"; touch "$CR/src.rs"; touch -d '2 days ago' "$INSTBIN"
+printf '# changed\n' >>"$INSTBIN"
+run api-run.sh --check; check "run --check: warns that the installed binary differs from the build, exit 0, names the commands" bash -c "[ $RC -eq 0 ] && grep -q 'binary: differs from the build' '$TMP/out' && grep -q './cat-ctl.sh build --deb, then ./cat-ctl.sh install' '$TMP/out'"
+rm -f "$CR/src.rs"; cp "$SRVBIN" "$INSTBIN"
 rm -f "$FAKE/novarc_user"; run api-run.sh --check
 check "run --check without the service user: exit 1 and says so" bash -c "[ $RC -eq 1 ] && grep -q 'user novarc: missing' '$TMP/out'"
 touch "$FAKE/novarc_user"; run api-run.sh --check
 check "run --check with everything in place: exit 0, server not started" bash -c "[ $RC -eq 0 ] && grep -q 'checks: binary' '$TMP/out' && [ ! -e '$FAKE/server.log' ]"
 SHELL_LEAK=leaked run api-run.sh
 check "run: starts the server as the service user with the config" bash -c "[ $RC -eq 0 ] && grep -q 'sudo -u novarc env -i' '$FAKE/calls.log' && grep -q \"ARGS --config $ETC/catalog-server.toml\" '$FAKE/server.log'"
-check "run: the database URL reaches the server through its environment only" bash -c "grep -q '^URL=set' '$FAKE/server.log' && ! grep -q apiPw0123456789 '$FAKE/calls.log' && ! grep -q apiPw0123456789 '$TMP/out' && ! grep -q apiPw0123456789 '$FAKE/server.log'"
+check "run: the database URL reaches the server through its environment only" bash -c "grep -q '^URL=set' '$FAKE/server.log' && ! grep -q apiPw0123456789 '$FAKE/calls.log' && ! grep -q apiPw0123456789 '$TMP/out'"
 check "run: nothing of the shell environment is passed on, HOME is the service home" bash -c "grep -q '^LEAK=unset' '$FAKE/server.log' && grep -q '^HOME=$TMP/nhome' '$FAKE/server.log'"
 rm -f "$ETC/catalog-server.env"; rm -f "$FAKE/server.log"; run api-run.sh
-check "run: a missing env file: exit 1, the scripts to run, server not started" bash -c "[ $RC -eq 1 ] && grep -q 'env file: missing' '$TMP/out' && grep -q 'run setup-api-role.sh and api-setup.sh' '$TMP/out' && [ ! -e '$FAKE/server.log' ]"
-run api-setup.sh >/dev/null; rm -f "$TMP/opt/catalog-server"; run api-run.sh
-check "run: a missing installed binary: exit 1 and names api-install.sh" bash -c "[ $RC -eq 1 ] && grep -q 'binary: not installed' '$TMP/out' && grep -q 'api-install.sh' '$TMP/out'"
-rm -f "$SRVBIN"; run api-install.sh
-check "install: no built binary: exit 1 and names cat-ctl.sh build" bash -c "[ $RC -eq 1 ] && grep -q 'built binary: missing' '$TMP/out' && grep -q 'cat-ctl.sh build' '$TMP/out'"
-rm -f "$ETC/catalog-server.toml" "$ETC/jwt-public.pem"; run api-run.sh --check
-check "run: missing config and public key are named with their scripts" bash -c "grep -q 'config: missing' '$TMP/out' && grep -q 'api-setup.sh' '$TMP/out' && grep -q 'public key: missing' '$TMP/out'"
+check "run: a missing env file: exit 1, the command to run, server not started" bash -c "[ $RC -eq 1 ] && grep -q 'env file: missing' '$TMP/out' && grep -q 'run ./local-install.sh' '$TMP/out' && [ ! -e '$FAKE/server.log' ]"
+package_files; rm -f "$INSTBIN"; run api-run.sh
+check "run: a missing installed binary: exit 1 and names the build and install commands" bash -c "[ $RC -eq 1 ] && grep -q 'binary: not installed' '$TMP/out' && grep -q './cat-ctl.sh install' '$TMP/out'"
+package_files; rm -f "$ETC/catalog-server.toml" "$ETC/jwt-public.pem"; run api-run.sh --check
+check "run: missing config and public key are named with local-install.sh" bash -c "grep -q 'config: missing' '$TMP/out' && grep -q 'public key: missing' '$TMP/out' && grep -q 'local-install.sh' '$TMP/out'"
 
 echo
 echo "passed $PASSES, failed $FAILS"

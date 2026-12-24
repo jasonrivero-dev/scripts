@@ -112,7 +112,7 @@ cmd_test() {
   case "$stages" in *" integration "*) [ -z "$DB_TEST_NAME" ] || log "test: reading the database passwords from $CONF_DIR for the integration stage (sudo may ask for your password)" ;; esac
   if url="$(test_url)"; then
     note="postgres tests on (database $DB_TEST_NAME)"
-    if api_url="$(api_test_url)"; then note="$note, read-only role $API_ROLE on"; else api_url=""; note="$note, read-only role test skipped (setup-api-role.sh)"; fi
+    if api_url="$(api_test_url)"; then note="$note, read-only role $API_ROLE on"; else api_url=""; note="$note, read-only role test skipped (run ./local-install.sh)"; fi
   fi
   case "$stages" in *" fmt "*) run_stage fmt "-" clean_env cargo fmt --all -- --check ;; esac
   case "$stages" in *" lint "*) run_stage lint "-" clean_env cargo clippy --workspace --all-targets -- -D warnings ;; esac

@@ -35,7 +35,7 @@ step_novarc_access() {
   if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then log "access: user $SERVICE_USER: already exists"
   else log "access: user $SERVICE_USER: not yet (the package creates it)"; fi
   if getent group "$SERVICE_GROUP" >/dev/null 2>&1; then log "access: group $SERVICE_GROUP: already exists"
-  else error "access: group $SERVICE_GROUP is missing (setup-database.sh creates it)"; return 1; fi
+  else error "access: group $SERVICE_GROUP is missing (the package creates it)"; return 1; fi
   if [ "$(id -u)" -ne 0 ]; then
     members="$(getent group "$SERVICE_GROUP" | cut -d: -f4)"
     case ",$members," in

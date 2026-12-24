@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, tests, starts and inspects catalog-sync on this machine, one idempotent subcommand at a time.
+# Builds, installs, tests, starts, inspects and uninstalls the catalog on this machine, one idempotent subcommand at a time.
 
 set -uo pipefail
 
@@ -17,15 +17,16 @@ source "$LIB_DIR/access.sh"
 source "$LIB_DIR/db.sh"
 source "$LIB_DIR/sync-config.sh"
 source "$LIB_DIR/aws.sh"
+source "$LIB_DIR/dpkg-wait.sh"
 source "$LIB_DIR/package.sh"
 source "$LIB_DIR/quality.sh"
 source "$LIB_DIR/service.sh"
 source "$LIB_DIR/data.sh"
+source "$LIB_DIR/local-service.sh"
 
-cmd_init() {
+cmd_init() { # prerequisites, access, migrations and the AWS login; the database itself comes from local-install.sh
   need_repo || return 1
   "$SCRIPT_DIR/install-prerequisites.sh" || { error "install-prerequisites.sh failed"; return 1; }
-  "$SCRIPT_DIR/setup-database.sh" || { error "setup-database.sh failed"; return 1; }
   step_novarc_access || { error "novarc access check failed"; return 1; }
   step_migrations || return 1
   ensure_service_aws || { error "novarc AWS setup failed"; return 1; }
@@ -91,7 +92,7 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
   printf 'Usage: %s <command> [options]   (-h | --help for this text)\n' "$prog"
 
   section "Setup"
-  cmd "init" "install prerequisites, set up the database, check the novarc group and file access, apply the migrations, log in to AWS"
+  cmd "init" "install prerequisites, check the novarc group and file access, apply the migrations, log in to AWS (the database comes from local-install.sh)"
   cmd "access" "check the novarc group, the owner's membership and the modes and ACLs of the novarc files"
   cmd "migrate" "apply the pending migrations (sqlx migrate run) with the URL from the env file"
   cmd "aws" "create $NOVARC_HOME/$NOVARC_AWS_DIR with the profiles, then the device-code login as $SERVICE_USER"
@@ -104,6 +105,10 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
   cmd "stop" "stop the service, then the timer (timer is tried even when the service stop fails)"
   cmd "restart [--interval V]" "AWS login, reset-failed, restart the service (runs it once), then start the timer; exit 1 if timer is not active"
 
+  section "Server (the packaged catalog-ctl, with sudo)"
+  cmd "start | stop | restart | status server|all" "the REST server, or the server and the sync timer; prints started, stopped, restarted or already per unit; exit code of catalog-ctl. The word sync, or no word, means the sync commands of this help"
+  cmd "logs server|all [--lines N] [--follow]" "journal of the server, or of the server and the sync"
+
   section "Inspect"
   cmd "status" "check binary, database, migrations, systemd service and timer, and AWS login per profile"
   cmd "logs [--lines N] [--follow] [--files-only | --journal-only]" "show the latest daily log (${LOG_FILE_PREFIX}_YYYY-MM-DD.log) in each log directory and the service journal"
@@ -111,6 +116,8 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
   section "Build & Quality"
   cmd "build [--deb]" "cargo build --workspace --release; --deb also builds both .deb packages and verifies the server package contents"
   cmd "install" "install both packages built by build --deb (sudo apt-get install; reinstalls when a binary differs)"
+  cmd "purge [--database]" "uninstall both packages and keep the data; --database first removes the databases (test database too), both roles and the files the installer wrote; a second run prints already removed"
+  cmd "deploy [--env NAME]" "build --deb, then $HOST_SCRIPT install for the host of NAME (default of $HOST_SCRIPT); exit code of the install"
   cmd "format" "cargo fmt over the workspace (rewrites files; prints already formatted when nothing changes)"
   cmd "test [--stage S] [--only T [--nocapture]]" "run stages S (fmt, lint, unit, integration, audit; repeatable, defaults to all) and print a PASS/FAIL table. --only T (requires --stage integration) runs target T of $ONLY_CRATE; audit enforces cargo audit --deny $AUDIT_DENY using $AUDIT_ACCEPTED"
 
@@ -122,13 +129,18 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
 
   printf '\n'
   para "Every command prints one line per step (already ..., created, failed) and is idempotent. The database URL is read from $ENV_FILE and passed only via child environments (never printed). Shell AWS keys (${AWS_UNSET//,/, }) are unset for every aws, cargo and sqlx call."
-  printf 'Settings: %s (deploy command is currently on hold).\n' "$(basename "$CONF")"
+  printf 'Settings: %s (deploy runs $HOST_SCRIPT).\n' "$(basename "$CONF")"
 }
 
 main() {
   load_conf
   trap cleanup EXIT
   local cmd="${1:-}"; [ "$#" -gt 0 ] && shift
+  case "$cmd" in
+    start|stop|restart|status|logs)
+      if is_ctl_target "${1:-}"; then cmd_ctl "$cmd" "$@"; return $?; fi
+      if [ "${1:-}" = sync ]; then shift; fi ;;
+  esac
   case "$cmd" in
     init) cmd_init "$@" ;;
     access) cmd_access "$@" ;;
@@ -138,6 +150,7 @@ main() {
     deny) cmd_deny "$@" ;;
     allow) cmd_allow "$@" ;;
     install) cmd_install "$@" ;;
+    purge) cmd_purge "$@" ;;
     config) cmd_config "$@" ;;
     prune) cmd_prune "$@" ;;
     build) cmd_build "$@" ;;
@@ -150,7 +163,7 @@ main() {
     trigger) cmd_trigger "$@" ;;
     logs) cmd_logs "$@" ;;
     ingest) cmd_ingest "$@" ;;
-    deploy) log "deploy: on hold" ;;
+    deploy) cmd_deploy "$@" ;;
     -h|--help|help) usage ;;
     '') usage; exit 2 ;;
     *) error "unknown command: $cmd"; usage; exit 2 ;;

@@ -22,7 +22,7 @@ cp -R "$SRC/lib" "$R/catalog-server/"
 sed -i "s|^PROGRESS_POLL_SECONDS=.*|PROGRESS_POLL_SECONDS=0.05|; s|^PROGRESS_HEARTBEAT_SECONDS=.*|PROGRESS_HEARTBEAT_SECONDS=1|" "$R/catalog-server/cat-ctl.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|" "$R/catalog-server/api.conf"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
-for s in install-prerequisites setup-database; do
+for s in install-prerequisites; do
   printf '#!/bin/bash\necho "%s $*" >>"$FAKE/calls.log"\n[ -f "$FAKE/fail_%s" ] && exit 1\nexit 0\n' "$s" "$s" >"$R/catalog-server/$s.sh"; chmod +x "$R/catalog-server/$s.sh"
 done
 sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RUN_CONFIG=.*|RUN_CONFIG=$ETC/catalog-sync.toml|; s|^RUN_PATH=.*|RUN_PATH=$BIN|; s|^NOVARC_HOME=.*|NOVARC_HOME=$NH|; s|^OWNER_AWS_CONFIG=.*|OWNER_AWS_CONFIG=$OWNERCFG|" "$R/catalog-server/cat-ctl.conf"
@@ -125,7 +125,10 @@ case "$1" in
         echo "-rwxr-xr-x root/root 1234 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service"
-        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright"; fi ;;
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright"
+        for n in catalog-install catalog-ctl; do echo "-rwxr-xr-x root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/$n"; done
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/scram-verifier.py"
+        for n in constants common preconditions dependencies aws database api_role files services drop_data; do echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-install.d/$n.sh"; done; fi ;;
   -x) if [ -d "$FAKE/xtree" ]; then cp -r "$FAKE/xtree/." "$3"; else mk_x "$3"; fi ;;
   -e) if [ -d "$FAKE/ctl" ]; then cp -r "$FAKE/ctl/." "$3"; else mk_c "$3"; fi ;;
   *) exit 1 ;;
@@ -166,7 +169,7 @@ case "$1" in
                TimersMonotonic) echo "{ OnBootUSec=2min ; next_elapse=1min }{ OnUnitActiveUSec=$(cat "$FAKE/interval" 2>/dev/null || echo 1h) ; next_elapse=1h }" ;;
              esac ;;
         esac ;;
-  is-active) case "$*" in *.service*) [ -f "$FAKE/svc_active" ] && { echo active; exit 0; } ;; *) [ -f "$FAKE/active" ] && { echo active; exit 0; } ;; esac; echo inactive; exit 3 ;;
+  is-active) case "$*" in *.service*) [ -f "$FAKE/svc_activating" ] && { echo activating; exit 3; }; [ -f "$FAKE/svc_active" ] && { echo active; exit 0; } ;; *) [ -f "$FAKE/active" ] && { echo active; exit 0; } ;; esac; echo inactive; exit 3 ;;
   is-enabled) [ -f "$FAKE/disabled" ] && { echo disabled; exit 1; }; echo enabled; exit 0 ;;
   list-timers) echo "Mon 2026-12-07 23:00:00 UTC 5min left" ;;
   daemon-reload) rm -f "$FAKE/needreload"; [ -f "$FAKE/fail_reload" ] && exit 1 ;;
@@ -176,7 +179,7 @@ case "$1" in
            *.service) [ -f "$FAKE/limit_hit" ] && [ "$(cat "$FAKE/state" 2>/dev/null)" = failed ] && exit 1; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; echo exit-code >"$FAKE/result"; echo 3 >"$FAKE/exitcode"; exit 1; } ;;
          esac ;;
   restart) echo "restart $2" >>"$FAKE/order.log"; echo run >>"$FAKE/service.runs"; [ -f "$FAKE/fail_unit" ] && { echo failed >"$FAKE/state"; exit 1; } ;;
-  stop) case "$2" in *.timer) echo "stop timer" >>"$FAKE/order.log"; rm -f "$FAKE/active" ;; *.service) echo "stop service" >>"$FAKE/order.log"; [ -f "$FAKE/fail_stop_service" ] && exit 1; rm -f "$FAKE/svc_active" ;; esac ;;
+  stop) case "$2" in *.timer) echo "stop timer" >>"$FAKE/order.log"; rm -f "$FAKE/active" ;; *.service) echo "stop service" >>"$FAKE/order.log"; [ -f "$FAKE/fail_stop_service" ] && exit 1; rm -f "$FAKE/svc_active" "$FAKE/svc_activating" ;; esac ;;
 esac
 exit 0
 X
@@ -240,11 +243,24 @@ export AWS_ACCESS_KEY_ID=AMBIENTKEY AWS_SECRET_ACCESS_KEY=AMBIENTSECRET AWS_PROF
 check "help exits 0" bash -c "bash '$B' --help | grep -q 'init' && bash '$B' -h >/dev/null"
 run; check "no command: exit 2" test "$RC" -eq 2
 run bogus; check "unknown command: exit 2" test "$RC" -eq 2
-run deploy; check "deploy is on hold, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'on hold' '$TMP/out'"
+printf '#!/bin/bash\necho "catalog-host.sh $*" >>"$FAKE/calls.log"\nexit "$(cat "$FAKE/host.rc" 2>/dev/null || echo 0)"\n' >"$R/catalog-server/catalog-host.sh"; chmod +x "$R/catalog-server/catalog-host.sh"
+world; run deploy
+check "deploy: builds both packages, then runs the host script install" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q 'cargo deb -p catalog-server' '$CALLS' && [ \$(grep -n 'cargo deb -p catalog-server' '$CALLS' | cut -d: -f1) -lt \$(grep -n '^catalog-host.sh install' '$CALLS' | cut -d: -f1) ]"
+world; run deploy --env prod
+check "deploy --env prod passes the env to the host script" bash -c "grep -qx 'catalog-host.sh --env prod install' '$CALLS'"
+world; echo 11 >"$FAKE/host.rc"; run deploy
+check "deploy: the exit code of the install is returned" test "$RC" -eq 11
+rm -f "$FAKE/host.rc"
+world; printf '%s\n' "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" >"$FAKE/deb.list"; run deploy
+check "deploy: a failed content check stops before the host script" bash -c "[ '$RC' -eq 1 ] && ! grep -q '^catalog-host.sh' '$CALLS' && grep -q 'nothing was installed on the host' '$TMP/out'"
+world; run deploy --frobnicate
+check "deploy: an unknown option exits 2, nothing runs" bash -c "[ '$RC' -eq 2 ] && ! grep -q 'cargo' '$CALLS'"
+world; run deploy --env
+check "deploy --env without a name exits 2" test "$RC" -eq 2
 
 world; run init
 check "init: exit 0" test "$RC" -eq 0
-check "init: order is installer, database, migrations, aws" bash -c "grep -E '^(install-prerequisites|setup-database|sqlx migrate info|aws sts)' '$CALLS' | head -4 | awk '{print \$1}' | tr '\n' '|' | grep -qx 'install-prerequisites|setup-database|sqlx|aws|'"
+check "init: order is installer, migrations, aws" bash -c "grep -E '^(install-prerequisites|sqlx migrate info|aws sts)' '$CALLS' | head -3 | awk '{print \$1}' | tr '\n' '|' | grep -qx 'install-prerequisites|sqlx|aws|'"
 check "init: no pending: says already applied" has "migrations: already applied" "$TMP/out"
 check "init: logs in each profile once (duplicate in toml ignored)" bash -c "[ \$(grep -c '^aws sso login --use-device-code --no-browser --profile ota3-dev' '$CALLS') -eq 1 ] && [ \$(grep -c '^aws sso login --use-device-code --no-browser --profile ota3-prod' '$CALLS') -eq 1 ]"
 : >"$CALLS"; run init
@@ -254,8 +270,8 @@ check "pending migrations: run, then verified" bash -c "grep -q 'sqlx migrate ru
 check "migrations: URL given by environment, not argument" bash -c "grep -q 'DBURL=set' '$CALLS' && ! grep -q '$PWS' '$CALLS'"
 check "init: password never printed" hasnt "$PWS" "$TMP/out"
 check "init: ambient AWS keys unset for aws and sqlx" bash -c "! grep -q 'AMBIENT' '$CALLS' && grep '^aws sts' '$CALLS' | head -1 | grep -q 'KEY=unset PROFILE=unset'"
-world; touch "$FAKE/fail_setup-database"; run init
-check "setup-database failure stops init, exit 1" bash -c "[ '$RC' -eq 1 ] && ! grep -q sqlx '$CALLS'"
+world; touch "$FAKE/fail_install-prerequisites"; run init
+check "install-prerequisites failure stops init, exit 1" bash -c "[ '$RC' -eq 1 ] && ! grep -q sqlx '$CALLS'"
 world; touch "$FAKE/sqlx_fail"; run init
 check "migration failure: exit 1, no aws login attempted" bash -c "[ '$RC' -eq 1 ] && ! grep -q 'sso login' '$CALLS'"
 world; touch "$FAKE/login_fails"; run init
@@ -263,7 +279,7 @@ check "aws login failure: exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'login fai
 world; rm -rf "${C:?}/.git"; run init
 check "missing repository: exit 1" test "$RC" -eq 1
 world; : >"$ETC/catalog.env"; run init
-check "no URL in the env file: exit 1 with hint" bash -c "[ '$RC' -eq 1 ] && grep -q 'run setup-database.sh' '$TMP/out'"
+check "no URL in the env file: exit 1 with hint" bash -c "[ '$RC' -eq 1 ] && grep -q 'run ./local-install.sh' '$TMP/out'"
 
 world; run build
 check "build: builds, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'binary: built' '$TMP/out'"
@@ -391,7 +407,7 @@ world; echo 1 >"$FAKE/pending"; run migrate
 check "migrate alone: applies the pending migration" bash -c "[ '$RC' -eq 0 ] && grep -q 'sqlx migrate run' '$CALLS' && grep -q 'migrations: applied' '$TMP/out'"
 run migrate; check "migrate again: already applied" has "migrations: already applied" "$TMP/out"
 world; run access; check "access alone: checks, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'group novarc: already exists' '$TMP/out' && ! grep -q sqlx '$CALLS'"
-world; run aws; check "aws alone: creates .aws and logs in, no migration or database call" bash -c "[ '$RC' -eq 0 ] && test -d '$NH/.aws' && grep -q 'logged in as novarc' '$TMP/out' && ! grep -q 'sqlx\|setup-database' '$CALLS'"
+world; run aws; check "aws alone: creates .aws and logs in, no migration or database call" bash -c "[ '$RC' -eq 0 ] && test -d '$NH/.aws' && grep -q 'logged in as novarc' '$TMP/out' && ! grep -q 'sqlx\|local-install' '$CALLS'"
 RB="$TMP/opt/novarc/catalog/catalog-sync"; export RB
 mkdeb() { mkdir -p "$C/target/debian" "$C/target/release"; echo deb >"$C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb"; echo deb >"$C/target/debian/novarc-catalog-server_0.1.0_amd64.deb"; echo built-binary >"$C/$SYNC_REL"; echo server-binary >"$C/$SRV_REL"; echo 0.1.0 >"$FAKE/debver"; cp "$C/$SYNC_REL" "$FAKE/installed_bin"; cp "$C/$SRV_REL" "$FAKE/installed_srv"; }
 SYNC_REL=target/release/catalog-sync
@@ -400,26 +416,26 @@ SRVB="$TMP/opt/novarc/catalog/catalog-server"
 world; run install
 check "install without a package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'build --deb' '$TMP/out' && ! grep -q apt-get '$CALLS'"
 world; mkdeb; run install
-check "install: apt-get install of the built package through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo apt-get install -y $C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb' '$CALLS' && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out'"
+check "install: apt-get install of the built package through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo apt-get -o DPkg::Lock::Timeout=120 install -y $C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb' '$CALLS' && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out'"
 run install
-check "install again: both packages already installed, no new apt-get" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c 'package: already installed' '$TMP/out') -eq 2 ] && [ \$(grep -c '^apt-get install' '$CALLS') -eq 2 ]"
+check "install again: both packages already installed, no new apt-get" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c 'package: already installed' '$TMP/out') -eq 2 ] && [ \$(grep -c '^apt-get .*install' '$CALLS') -eq 2 ]"
 echo changed-binary >"$C/$SYNC_REL"; run install
-check "same version, different binary: reinstalled with --reinstall" bash -c "grep -q 'apt-get install -y --reinstall' '$CALLS'"
+check "same version, different binary: reinstalled with --reinstall" bash -c "grep -q 'apt-get -o DPkg::Lock::Timeout=120 install -y --reinstall' '$CALLS'"
 world; mkdeb; echo 0.0.9 >"$FAKE/pkgver"; run install
-check "older version installed: upgraded without --reinstall" bash -c "grep -q 'apt-get install -y $C' '$CALLS' && ! grep -q -- '--reinstall' '$CALLS'"
+check "older version installed: upgraded without --reinstall" bash -c "grep -q 'apt-get -o DPkg::Lock::Timeout=120 install -y $C' '$CALLS' && ! grep -q -- '--reinstall' '$CALLS'"
 
 # two packages: install and the content check of the server package
 world; mkdeb; run install
-check "install: both packages installed through apt-get" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out' && grep -q 'package: installed novarc-catalog-server 0.1.0' '$TMP/out' && grep -q 'apt-get install -y $C/target/debian/novarc-catalog-server_0.1.0_amd64.deb' '$CALLS'"
+check "install: both packages installed through apt-get" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out' && grep -q 'package: installed novarc-catalog-server 0.1.0' '$TMP/out' && grep -q 'apt-get -o DPkg::Lock::Timeout=120 install -y $C/target/debian/novarc-catalog-server_0.1.0_amd64.deb' '$CALLS'"
 echo changed-server >"$C/$SRV_REL"; run install
-check "install: a changed server binary reinstalls only the server package" bash -c "grep -q 'apt-get install -y --reinstall $C/target/debian/novarc-catalog-server' '$CALLS' && grep -q 'package: already installed (novarc-catalog-sync' '$TMP/out'"
+check "install: a changed server binary reinstalls only the server package" bash -c "grep -q 'apt-get -o DPkg::Lock::Timeout=120 install -y --reinstall $C/target/debian/novarc-catalog-server' '$CALLS' && grep -q 'package: already installed (novarc-catalog-sync' '$TMP/out'"
 world; mkdeb; rm -f "$C/target/debian/novarc-catalog-server_0.1.0_amd64.deb"; run install
 check "install without the server package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'no novarc-catalog-server package' '$TMP/out' && grep -q 'build --deb' '$TMP/out'"
 
 world; run build --deb
 check "build --deb: cargo deb for both packages" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q 'cargo deb -p catalog-server' '$CALLS'"
 check "build --deb: prints both package paths" bash -c "grep -q 'package: .*novarc-catalog-sync_0.1.0_amd64.deb' '$TMP/out' && grep -q 'package: .*novarc-catalog-server_0.1.0_amd64.deb' '$TMP/out'"
-check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (4 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
+check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (17 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
 
 world; echo "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" >"$FAKE/deb.list"; run build --deb
 check "content check: a missing file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ from SERVER_DEB_FILE' '$TMP/out'"
@@ -441,6 +457,12 @@ world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/usr/lib/systemd/sy
 check "content check: a database URL in a shipped file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q \"catalog-server.toml holds the denied text 'postgres://'\" '$TMP/out'"
 world; mkdir -p "$FAKE/xtree/opt/novarc/catalog" "$FAKE/xtree/usr/lib/systemd/system"; echo "binary has password and PRIVATE KEY" >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; run build --deb
 check "content check: denied text inside the binary alone does not fail" bash -c "[ '$RC' -eq 0 ]"
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog/catalog-install.d" "$FAKE/xtree/usr/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; echo 'url=postgres://$USER@$HOST/db; password from stdin' >"$FAKE/xtree/opt/novarc/catalog/catalog-install.d/database.sh"; echo 'password' >"$FAKE/xtree/opt/novarc/catalog/scram-verifier.py"; run build --deb
+check "content check: installer files may name postgres:// and password" bash -c "[ '$RC' -eq 0 ]"
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog/catalog-install.d" "$FAKE/xtree/usr/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; echo 'PRIVATE KEY' >"$FAKE/xtree/opt/novarc/catalog/catalog-install.d/database.sh"; run build --deb
+check "content check: the installer exemption keeps PRIVATE KEY denied" bash -c "[ '$RC' -eq 1 ] && grep -q \"database.sh holds the denied text 'PRIVATE KEY'\" '$TMP/out'"
+world; mkdir -p "$FAKE/xtree/opt/novarc/catalog/catalog-install.d" "$FAKE/xtree/usr/lib/systemd/system"; echo b >"$FAKE/xtree/opt/novarc/catalog/catalog-server"; echo c >"$FAKE/xtree/opt/novarc/catalog/catalog-server.toml"; echo u >"$FAKE/xtree/usr/lib/systemd/system/novarc-catalog-server.service"; echo 'postgres://x' >"$FAKE/xtree/opt/novarc/catalog/scram-verifier.py"; run build --deb
+check "content check: scram-verifier.py stays denied for postgres://" bash -c "[ '$RC' -eq 1 ] && grep -q \"scram-verifier.py holds the denied text 'postgres://'\" '$TMP/out'"
 
 # novarc AWS credentials: only .aws is created in the home, nothing else is touched
 AWSD="$NH/.aws"
@@ -484,7 +506,7 @@ check "access: group and user reported" bash -c "grep -q 'group novarc: already 
 check "access: member of the group, active in the session" bash -c "grep -q 'owner: already a member of novarc' '$TMP/out' && grep -q 'novarc is active in this session' '$TMP/out'"
 check "access: directory, secrets and env checked, no ACL" bash -c "grep -c 'no extended ACL' '$TMP/out' | grep -qx 5 && grep -q 'directory: already root:novarc mode 750' '$TMP/out'"
 check "access: nothing changed when all is right" bash -c "! test -e '$FAKE/usermod.log'"
-check "access: runs before the migrations" bash -c "grep -n 'sqlx migrate info\|access' '$TMP/out' '$CALLS' >/dev/null; grep -n 'setup-database\|getfacl\|sqlx' '$CALLS' | head -3 | cut -d: -f2 | head -3 | grep -q setup-database"
+check "access: runs before the migrations" bash -c "grep -n 'install-prerequisites\|getfacl\|sqlx' '$CALLS' | head -3 | cut -d: -f2 | head -3 | tr '\n' '|' | grep -q '^install-prerequisites'"
 world; : >"$FAKE/members"; run init
 check "owner not in the group: added with sudo usermod -aG" bash -c "grep -qx 'novarc.*' /dev/null || { grep -q 'sudo usermod -aG novarc owner' '$CALLS' && grep -q 'owner: added to novarc' '$TMP/out'; }"
 run init
@@ -728,6 +750,68 @@ done
 world; run test
 check "test without --stage includes the audit row" bash -c "grep -qE '^PASS +audit' '$TMP/out'"
 run test --stage bogus; check "test: bad stage exit 2" test "$RC" -eq 2
+
+world; touch "$FAKE/installed" "$FAKE/svc_activating"; run stop
+check "stop: a sync run in progress (activating) is stopped" bash -c "[ '$RC' -eq 0 ] && grep -q 'service: stopped' '$TMP/out' && ! test -e '$FAKE/svc_activating'"
+
+# server control and package removal
+HC="$R/catalog-server/catalog-host.conf"; CTLF="$TMP/pk/catalog-ctl"; INSF="$TMP/pk/catalog-install"
+mkdir -p "$TMP/pk"; sed "s|^CTL=.*|CTL=$CTLF|; s|^INSTALLER=.*|INSTALLER=$INSF|" "$SRC/catalog-host.conf" >"$HC"
+printf '#!/bin/bash\necho "catalog-ctl $*" >>"$FAKE/calls.log"\necho "ctl $1 $2"\nexit "$(cat "$FAKE/ctl.rc" 2>/dev/null || echo 0)"\n' >"$CTLF"
+printf '#!/bin/bash\necho "catalog-install $*" >>"$FAKE/calls.log"\nexit "$(cat "$FAKE/drop.rc" 2>/dev/null || echo 0)"\n' >"$INSF"
+printf '#!/bin/bash\necho "local-test-db.sh $*" >>"$FAKE/calls.log"\nexit "$(cat "$FAKE/testdb.rc" 2>/dev/null || echo 0)"\n' >"$R/catalog-server/local-test-db.sh"
+chmod +x "$CTLF" "$INSF" "$R/catalog-server/local-test-db.sh"
+fake dpkg <<'X'
+#!/bin/bash
+echo "dpkg $*" >>"$FAKE/calls.log"
+if [ -s "$FAKE/lock.count" ]; then n="$(cat "$FAKE/lock.count")"; if [ "$n" -gt 0 ]; then echo $((n - 1)) >"$FAKE/lock.count"; echo "dpkg: error: dpkg frontend lock was locked by another process with pid 1" >&2; exit 2; fi; fi
+[ -f "$FAKE/fail_dpkg" ] && exit 1
+[ -f "$FAKE/dpkg_noop" ] && exit 0
+case "$2" in novarc-catalog-server) rm -f "$FAKE/pkgver.server" ;; *) rm -f "$FAKE/pkgver" ;; esac
+X
+pkgs() { world; echo 0.1.0 >"$FAKE/pkgver"; echo 0.1.0 >"$FAKE/pkgver.server"; }
+order() { grep -E '^(local-test-db|catalog-install|dpkg|catalog-ctl)' "$CALLS" | tr '\n' '|'; }
+is() { [ "$1" = "$2" ]; }
+
+for a in start stop restart status logs; do for tg in server all; do
+  world; run "$a" "$tg"
+  check "$a $tg: catalog-ctl through sudo, no AWS call, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -qx 'sudo $CTLF $a $tg' '$CALLS' && grep -qx 'catalog-ctl $a $tg' '$CALLS' && ! grep -q '^aws ' '$CALLS'"
+done; done
+world; echo 1 >"$FAKE/ctl.rc"; run status server; check "status server: exit code of catalog-ctl returned" test "$RC" -eq 1
+world; run logs server --lines 5 --follow; check "logs server passes --lines and --follow" has "catalog-ctl logs server --lines 5 --follow" "$CALLS"
+world; echo 130 >"$FAKE/ctl.rc"; run logs all --follow; check "logs all --follow ended by Ctrl-C: exit 0" test "$RC" -eq 0
+run logs all; check "logs all: exit 130 without --follow is kept" test "$RC" -eq 130
+for bad in "logs server --lines 0" "logs server --lines" "logs server --files-only" "start server --interval 30s" "stop all --x"; do
+  world; run $bad; check "'$bad': exit 2, catalog-ctl not run" bash -c "[ '$RC' -eq 2 ] && ! grep -q '^catalog-ctl' '$CALLS'"
+done
+world; chmod -x "$CTLF"; run start server; chmod +x "$CTLF"
+check "start server without the package: exit 1, says to install" bash -c "[ '$RC' -eq 1 ] && grep -q 'cat-ctl.sh install' '$TMP/out'"
+world; run stop sync; check "stop sync is the sync command, not catalog-ctl" bash -c "[ '$RC' -eq 0 ] && grep -q 'nothing to stop' '$TMP/out' && ! grep -q '^catalog-ctl' '$CALLS'"
+world; run logs sync --files-only; check "logs sync keeps the options of logs" test "$RC" -eq 0
+
+pkgs; run purge
+check "purge: both packages removed, server first, data not touched" is "$RC $(order)" "0 dpkg --purge novarc-catalog-server|dpkg --purge novarc-catalog-sync|"
+check "purge prints one removed line per package" bash -c "[ \$(grep -c 'package novarc-catalog-.*: removed' '$TMP/out') -eq 2 ]"
+: >"$CALLS"; run purge
+check "purge again: already removed twice, dpkg not run" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c 'already removed' '$TMP/out') -eq 2 ] && ! grep -q '^dpkg' '$CALLS'"
+pkgs; run purge --database
+check "purge --database: test database, drop-data, then the packages" is "$RC $(order)" "0 local-test-db.sh --drop|catalog-install --drop-data --yes|dpkg --purge novarc-catalog-server|dpkg --purge novarc-catalog-sync|"
+pkgs; echo 1 >"$FAKE/testdb.rc"; run purge --database
+check "purge --database: test database not dropped: stops, packages kept" is "$RC $(order)" "1 local-test-db.sh --drop|"
+pkgs; echo 3 >"$FAKE/drop.rc"; run purge --database
+check "purge --database: drop-data fails: its exit code, packages kept" is "$RC $(order)" "3 local-test-db.sh --drop|catalog-install --drop-data --yes|"
+world; mv "$INSF" "$INSF.off"; run purge --database
+check "purge --database without the installer while the data exists: exit 1, says to install" bash -c "[ '$RC' -eq 1 ] && grep -q 'cat-ctl.sh install' '$TMP/out'"
+world; rm -f "$ETC/DB.secrets"; run purge --database; mv "$INSF.off" "$INSF"
+check "purge --database when all is gone: already removed three times, exit 0" bash -c "[ '$RC' -eq 0 ] && [ \$(grep -c 'already removed' '$TMP/out') -eq 3 ]"
+sed -i "s|^DPKG_LOCK_WAIT_SECONDS=.*|DPKG_LOCK_WAIT_SECONDS=2|; s|^DPKG_LOCK_POLL_SECONDS=.*|DPKG_LOCK_POLL_SECONDS=1|" "$R/catalog-server/cat-ctl.conf"
+pkgs; echo 1 >"$FAKE/lock.count"; run purge
+check "purge: package lock held once: waits, then removes both" bash -c "[ '$RC' -eq 0 ] && grep -q 'another package program is running' '$TMP/out' && [ \$(grep -c 'novarc-catalog-.*: removed' '$TMP/out') -eq 2 ]"
+pkgs; echo 99 >"$FAKE/lock.count"; run purge
+check "purge: package lock never released: exit 1 with dpkg's message" bash -c "[ '$RC' -eq 1 ] && grep -q 'lock was locked' '$TMP/out'"
+pkgs; touch "$FAKE/fail_dpkg"; run purge; check "purge: dpkg fails: exit 1" test "$RC" -eq 1
+pkgs; touch "$FAKE/dpkg_noop"; run purge; check "purge: package still there after dpkg: exit 1" test "$RC" -eq 1
+pkgs; run purge --all; check "purge: unknown option exits 2, nothing removed" is "$RC $(order)" "2 "
 
 check "no script or config reads PREREQUISITES.md" bash -c "! grep -q 'PREREQUISITES.md' '$SRC/cat-ctl.sh' '$SRC/cat-ctl.conf' '$SRC/install-prerequisites.sh' '$SRC/prerequisites.conf'"
 

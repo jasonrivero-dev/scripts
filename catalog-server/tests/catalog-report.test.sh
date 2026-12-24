@@ -146,13 +146,13 @@ world; run
 check "session in the group: no sudo call" bash -c "! test -e '$FAKE/sudo.log'"
 world; rm -f "$SECRETS"; run
 check "no secrets file: exit 1" test "$RC" -eq 1
-check "no secrets file: says to run setup-database.sh" has "setup-database.sh" "$TMP/out"
+check "no secrets file: says to run local-install.sh" has "local-install.sh" "$TMP/out"
 check "no secrets file: psql never called" bash -c "! test -e '$FAKE/args.log'"
 world; printf 'OTHER=1\n' >"$SECRETS"; run
 check "no password key: exit 1, psql never called" bash -c "[ '$RC' -eq 1 ] && ! test -e '$FAKE/args.log'"
 world; touch "$FAKE/psql_fail"; run
 check "psql failure: exit 1" test "$RC" -eq 1
-check "psql failure: message names the next step" has "setup-database.sh --check" "$TMP/out"
+check "psql failure: message names the next step" has "local-install.sh --check" "$TMP/out"
 check "psql failure: password still not printed" hasnt "$PW" "$TMP/out"
 check "psql failure: pgpass file removed" bash -c "! test -e \"\$(cat '$FAKE/pgpass.path')\""
 world; rm -f "$BIN/psql.keep"; mv "$BIN/psql" "$BIN/psql.keep"; run; mv "$BIN/psql.keep" "$BIN/psql"

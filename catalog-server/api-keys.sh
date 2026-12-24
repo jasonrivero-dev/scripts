@@ -16,14 +16,14 @@ Usage: $(basename "$0") [--check | --rotate]
        $(basename "$0") -h | --help
 
 Creates the signing key pair in the state directory from $(basename "$API_CONF"): the private key (mode STATE_FILE_MODE) signs the
-test tokens of api-token.sh, the public key is what api-setup.sh installs for the server. The private key never leaves the state
+test tokens of api-token.sh, the public key is what local-install.sh hands to the installer for the server. The private key never leaves the state
 directory, is never printed and is never a command-line argument. Each step prints "already ..." or "created".
 
   1 state directory (STATE_DIR, mode STATE_DIR_MODE)
   2 private key (RSA, KEY_BITS bits) and its public key; the public key is rewritten when it does not match the private key
 
   --check    change nothing; report what exists; exit 1 when something is missing
-  --rotate   replace the pair; tokens signed with the old key stop working, so run api-token.sh --new and api-setup.sh afterwards
+  --rotate   replace the pair; tokens signed with the old key stop working, so run api-token.sh --new and local-install.sh afterwards
 USAGE
 }
 
@@ -59,7 +59,7 @@ step_pair() {
   install -m "$STATE_FILE_MODE" "$tmp" "$priv" || { error "[2/2] cannot write $priv"; return 1; }
   make_public || return 1
   log "[2/2] key pair: created ($priv, $pub; $KEY_BITS-bit RSA)"
-  [ "$ROTATE" -eq 0 ] || warn "key rotated: run api-token.sh --new and api-setup.sh, then restart the server"
+  [ "$ROTATE" -eq 0 ] || warn "key rotated: run api-token.sh --new and local-install.sh, then restart the server"
 }
 
 main() {

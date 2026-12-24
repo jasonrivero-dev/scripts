@@ -6,24 +6,34 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
+source "$SCRIPT_DIR/lib/dpkg-wait.sh"
+source "$SCRIPT_DIR/lib/host-aws.sh"
+source "$SCRIPT_DIR/lib/host-install.sh"
+source "$SCRIPT_DIR/lib/host-sync-config.sh"
+source "$SCRIPT_DIR/lib/host-status.sh"
+source "$SCRIPT_DIR/lib/host-service.sh"
 
 HOST_CONF="$SCRIPT_DIR/catalog-host.conf"
 BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
+API_CONF="$SCRIPT_DIR/api.conf"
 DB_CONF="$SCRIPT_DIR/database.conf"
 CONF_NAME="$(basename "$HOST_CONF")"
 DEFAULT_ENV=""; REMOTE_TMP_PREFIX=""; PROFILE_FILE=""; PROFILE_DIR_MODE=""; PROFILE_FILE_MODE=""; SERVICE_USER=""; SERVICE_GROUP=""
-INSTALLED_CONFIG=""; INSTALLED_CONFIG_MODE=""; SSH_OPTIONS=""; SSH_CONNECT_TIMEOUT_SECONDS=""; SYNC_WAIT_SECONDS=""; PREREQ_COMMANDS=""
-CATALOG_REPO=""; PACKAGE_NAME=""; DEB_DIR=""; UNIT=""; TIMER=""; ENV_FILE=""; DB_NAME=""
+INSTALLED_CONFIG=""; INSTALLED_CONFIG_MODE=""; SSH_OPTIONS=""; SSH_CONNECT_TIMEOUT_SECONDS=""; SYNC_WAIT_SECONDS=""; SYNC_FAIL_LOG_LINES=""; PREREQ_COMMANDS=""
+INSTALLER=""; CTL=""; DATABASE=0; CMD_ARG=""; LINES_ARG=""; FOLLOW=0; SERVER_PACKAGE_NAME=""; STATE_DIR=""; PUBLIC_KEY_STATE=""
+AWS_CLI_URL=""; AWS_CLI_MIN_VERSION=""; AWS_CLI_KEY_FINGERPRINT=""; AWS_CLI_KEY_FILE=""; AWS_CLI_TOOLS=""; AWS_CLI_TOOL_PACKAGES=""; AWS_CLI_DOWNLOAD_SECONDS=""
+CATALOG_REPO=""; PACKAGE_NAME=""; DEB_DIR=""; UNIT=""; TIMER=""; SYNC_CONFIG=""
 MISSING=0; FAILED=0
 HOST_ROWS=(); PROFILE_ROWS=()
 ENV_NAME=""; H_ALIAS=""; H_TRANSPORT=""; H_USER=""; H_REGION=""
 PROFILE_NAMES=(); PROFILE_ARNS=()
 
 SETTING_KEYS=(DEFAULT_ENV REMOTE_TMP_PREFIX PROFILE_FILE PROFILE_DIR_MODE PROFILE_FILE_MODE SERVICE_USER SERVICE_GROUP
-  INSTALLED_CONFIG INSTALLED_CONFIG_MODE SSH_OPTIONS SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS PREREQ_COMMANDS)
-NUMBER_KEYS=(PROFILE_DIR_MODE PROFILE_FILE_MODE INSTALLED_CONFIG_MODE SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS)
+  INSTALLED_CONFIG INSTALLED_CONFIG_MODE SSH_OPTIONS SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS SYNC_FAIL_LOG_LINES PREREQ_COMMANDS
+  INSTALLER CTL AWS_CLI_URL AWS_CLI_MIN_VERSION AWS_CLI_KEY_FINGERPRINT AWS_CLI_KEY_FILE AWS_CLI_TOOLS AWS_CLI_TOOL_PACKAGES AWS_CLI_DOWNLOAD_SECONDS)
+NUMBER_KEYS=(PROFILE_DIR_MODE PROFILE_FILE_MODE INSTALLED_CONFIG_MODE SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS SYNC_FAIL_LOG_LINES AWS_CLI_DOWNLOAD_SECONDS)
 KNOWN_TRANSPORT=ssh
-COMMANDS="check install config status"
+COMMANDS="check aws-cli install config start stop restart purge logs status"
 EXIT_FAIL=1
 EXIT_USAGE=2
 EXIT_SSH=255
@@ -36,7 +46,10 @@ AWK_ROBOT_TABLES='/^\[robot_data\./ { gsub(/^\[robot_data\.|\]$/, ""); k = $0; n
 
 usage() {
   cat <<USAGE
-Usage: $(basename "$0") [--env NAME] check | install | config | status
+Usage: $(basename "$0") [--env NAME] check | aws-cli | install | config | status
+       $(basename "$0") [--env NAME] start | stop | restart [server|sync|all]
+       $(basename "$0") [--env NAME] purge [--database]
+       $(basename "$0") [--env NAME] logs [server|sync|all] [--lines N] [--follow]
        $(basename "$0") -h | --help
 
 Installs the catalog sync on one host and checks it, over $KNOWN_TRANSPORT. Settings, host rows and role ARNs are in $CONF_NAME.
@@ -44,9 +57,14 @@ Every step prints "already ..." when nothing changed and "created ..." when it d
 or a missing item, 2 on a wrong command or option.
 
   check     lists what the host is missing; changes nothing
-  install   uploads the built package, installs it, sets up the database, enables the timer
-  config    writes the AWS profile file from the PROFILE rows
-  status    shows version, config mode, timer, bucket access and the result of one sync run
+  aws-cli   step 0: installs the AWS CLI v2 on the host after a signature check against a pinned key
+  install   uploads both built packages and the token public key, installs them, writes the AWS profile file and the aws_profile lines of the host config, runs catalog-install;
+            exit code is the installer's (11: AWS credentials missing)
+  config    writes the AWS profile file from the PROFILE rows, then checks that every profile gives credentials
+  start, stop, restart   run catalog-ctl on the host for server, sync or all (default all); its exit code is returned
+  purge     removes both packages and keeps the data; --database runs catalog-install --drop-data --yes first
+  logs      prints the last N journal lines (default 100) of the services through catalog-ctl; --follow keeps printing until Ctrl-C
+  status    shows catalog-ctl status, version, config mode, timer, bucket access and the result of one sync run
 
   --env NAME   host to use (default $DEFAULT_ENV, the DEFAULT_ENV of $CONF_NAME)
 
@@ -71,8 +89,9 @@ load_conf() {
   for k in "${SETTING_KEYS[@]}"; do [ -n "${!k}" ] || { error "$CONF_NAME: $k is missing"; exit "$EXIT_FAIL"; }; done
   for k in "${NUMBER_KEYS[@]}"; do [[ "${!k}" =~ ^[0-9]+$ ]] || { error "$CONF_NAME: $k must be a whole number"; exit "$EXIT_FAIL"; }; done
   check_rows
-  read_keys "$BUILD_CONF" CATALOG_REPO PACKAGE_NAME DEB_DIR UNIT TIMER
-  read_keys "$DB_CONF" ENV_FILE DB_NAME
+  read_keys "$BUILD_CONF" CATALOG_REPO PACKAGE_NAME SERVER_PACKAGE_NAME DEB_DIR DPKG_LOCK_WAIT_SECONDS DPKG_LOCK_POLL_SECONDS UNIT TIMER SYNC_CONFIG
+  read_keys "$API_CONF" STATE_DIR PUBLIC_KEY_STATE
+  read_keys "$DB_CONF" SECRETS_FILE
 }
 
 read_keys() { # $1 = file, rest = keys wanted; sets those variables, a leading $HOME is expanded
@@ -159,9 +178,11 @@ reachable() { # $1 = command; stops the command when ssh itself fails
 
 host_version() { rq dpkg-query -W -f='${Version}' "$PACKAGE_NAME" 2>/dev/null; }
 
-local_deb_version() { # version of the newest built package on the laptop, empty when there is none
+local_deb() { ls -t "$CATALOG_REPO/$DEB_DIR/$1"_*.deb 2>/dev/null | head -1; } # newest built file of package $1, empty when there is none
+
+local_deb_version() { # version of the newest built sync package on the laptop, empty when there is none
   local deb
-  deb="$(ls -t "$CATALOG_REPO/$DEB_DIR"/*.deb 2>/dev/null | head -1)"
+  deb="$(local_deb "$PACKAGE_NAME")"
   [ -n "$deb" ] || return 0
   dpkg-deb -f "$deb" Version 2>/dev/null
 }
@@ -169,87 +190,34 @@ local_deb_version() { # version of the newest built package on the laptop, empty
 robot_tables() { rq sudo -n awk "$AWK_ROBOT_TABLES" "$INSTALLED_CONFIG" 2>/dev/null | sort; }
 
 cmd_check() {
-  local c have
+  local c p
   reachable check || return "$EXIT_FAIL"
   if rq_ok sudo -n true; then item_ok "passwordless sudo for $H_USER"; else item_missing "passwordless sudo for $H_USER"; fi
   for c in $PREREQ_COMMANDS; do
     if rq_ok command -v "$c"; then item_ok "prerequisite $c"; else item_missing "prerequisite $c"; fi
   done
-  have="$(host_version)"
-  if [ -n "$have" ]; then item_ok "package $PACKAGE_NAME $have"; else item_missing "package $PACKAGE_NAME"; fi
-  if [ "$(rq sudo -n -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='$DB_NAME'" 2>/dev/null)" = 1 ]; then
-    item_ok "database $DB_NAME"; else item_missing "database $DB_NAME"; fi
-  if rq_ok sudo -n test -f "$ENV_FILE"; then item_ok "env file $ENV_FILE"; else item_missing "env file $ENV_FILE"; fi
+  for p in "$PACKAGE_NAME" "$SERVER_PACKAGE_NAME"; do
+    if [ -n "$(local_deb "$p")" ]; then item_ok "local package file $p"
+    else item_missing "local package file $p (build it with: ./cat-ctl.sh build --deb)"; fi
+  done
   if rq_ok sudo -n test -f "$PROFILE_FILE"; then item_ok "profile file $PROFILE_FILE"; else item_missing "profile file $PROFILE_FILE"; fi
-  if rq_ok systemctl is-enabled "$TIMER" && rq_ok systemctl is-active "$TIMER"; then item_ok "timer $TIMER enabled and active"
-  else item_missing "timer $TIMER enabled and active"; fi
+  if rq_ok sudo -n test -x "$INSTALLER"; then rq sudo -n "$INSTALLER" --check || MISSING=1
+  else item_missing "installer $INSTALLER (run install first)"; fi
   [ "$MISSING" -eq 0 ]
-}
-
-status_package() {
-  local have want
-  have="$(host_version)"; want="$(local_deb_version)"
-  if [ -z "$have" ]; then item_fail "package $PACKAGE_NAME is not installed"; return; fi
-  if [ -z "$want" ]; then warn "no local .deb to compare"; item_ok "package $PACKAGE_NAME $have"; return; fi
-  if [ "$have" = "$want" ]; then item_ok "package $PACKAGE_NAME $have equals the local .deb"
-  else item_fail "package $PACKAGE_NAME $have, local .deb $want"; fi
-}
-
-status_config() {
-  local got want="$INSTALLED_CONFIG_MODE root:$SERVICE_GROUP"
-  got="$(rq sudo -n stat -c '%a %U:%G' "$INSTALLED_CONFIG" 2>/dev/null)"
-  if [ "$got" = "$want" ]; then item_ok "config $INSTALLED_CONFIG is $got"; else item_fail "config $INSTALLED_CONFIG is '${got:-missing}', expected $want"; fi
-}
-
-status_buckets() { # one line per robot_data bucket: can the service user list it with its profile
-  local key bucket profile
-  while read -r key bucket profile; do
-    [ -n "$key" ] || continue
-    if rq_ok sudo -n -u "$SERVICE_USER" env "AWS_CONFIG_FILE=$PROFILE_FILE" aws s3api list-objects-v2 --bucket "$bucket" --max-items 1 \
-         --profile "$profile" --region "$H_REGION"; then item_ok "bucket $key ($bucket) readable with profile $profile"
-    else item_fail "bucket $key ($bucket) not readable with profile $profile"; fi
-  done <<<"$TABLES"
-}
-
-status_timer() {
-  if rq_ok systemctl is-enabled "$TIMER" && rq_ok systemctl is-active "$TIMER"; then item_ok "timer $TIMER enabled and active"
-  else item_fail "timer $TIMER is not enabled and active"; fi
-}
-
-status_sync() { # one sync run; the journal of the run holds one robot data line per bucket
-  local out exit_line key bucket profile line failed
-  out="$(printf '%s\n' "start=\$(date '+%Y-%m-%d %H:%M:%S')" \
-    "timeout $SYNC_WAIT_SECONDS sudo -n systemctl start --wait $UNIT; rc=\$?" \
-    "sudo -n journalctl -u $UNIT --since \"\$start\" -o cat --no-pager" 'echo "SYNC_EXIT=$rc"' | host_transport run bash -s 2>/dev/null)"
-  exit_line="$(grep '^SYNC_EXIT=' <<<"$out" | tail -1)"
-  if [ "$exit_line" = "SYNC_EXIT=0" ]; then item_ok "sync run exited 0"; else item_fail "sync run exited ${exit_line#SYNC_EXIT=}"; fi
-  while read -r key bucket profile; do
-    [ -n "$key" ] || continue
-    line="$(grep -F "robot data '$key':" <<<"$out" | tail -1)"
-    if [ -z "$line" ]; then item_fail "sync run has no robot data line for $key"; continue; fi
-    failed="$(sed -n -E 's/.*[^0-9]([0-9]+) failed.*/\1/p' <<<"$line")"
-    if [ "$failed" = 0 ]; then item_ok "robot data '$key' reported, 0 failed"; else item_fail "robot data '$key': ${failed:-unreadable} failed"; fi
-  done <<<"$TABLES"
-}
-
-cmd_status() {
-  reachable status || return "$EXIT_FAIL"
-  TABLES="$(robot_tables)"
-  status_package
-  status_config
-  [ -n "$TABLES" ] || item_fail "no [robot_data.*] tables in $INSTALLED_CONFIG"
-  status_buckets
-  status_timer
-  status_sync
-  [ "$FAILED" -eq 0 ]
 }
 
 run_command() { # $1 = command; validates the conf for it, then runs it
   local cmd="$1"
   validate_host "$cmd" || return "$EXIT_FAIL"
-  [ "$cmd" != config ] || validate_profiles "$cmd" || return "$EXIT_FAIL"
+  case "$cmd" in config|install) validate_profiles "$cmd" || return "$EXIT_FAIL" ;; esac
   case "$cmd" in
     check) cmd_check ;;
+    aws-cli) cmd_aws_cli ;;
+    install) cmd_install ;;
+    config) cmd_config ;;
+    start|stop|restart) cmd_service "$cmd" ;;
+    purge) cmd_purge ;;
+    logs) cmd_logs ;;
     status) cmd_status ;;
     *) error "$cmd: not built yet"; return "$EXIT_FAIL" ;;
   esac
@@ -262,10 +230,18 @@ main() {
     case "$1" in
       -h|--help) usage; exit 0 ;;
       --env) [ "$#" -ge 2 ] || { error "--env needs a name"; exit "$EXIT_USAGE"; }; env_given="$2"; shift 2 ;;
+      --database) DATABASE=1; shift ;;
+      --follow) FOLLOW=1; shift ;;
+      --lines) [ "$#" -ge 2 ] || { error "--lines needs a number"; exit "$EXIT_USAGE"; }; LINES_ARG="$2"; shift 2 ;;
       -*) error "unknown option: $1"; exit "$EXIT_USAGE" ;;
-      *) [ -z "$cmd" ] || { error "one command only: $cmd and $1 were given"; exit "$EXIT_USAGE"; }; cmd="$1"; shift ;;
+      *) if [ -z "$cmd" ]; then cmd="$1"
+         elif [ -z "$CMD_ARG" ] && is_service_command "$cmd"; then CMD_ARG="$1"
+         else error "one command only: $cmd and $1 were given"; exit "$EXIT_USAGE"; fi
+         shift ;;
     esac
   done
+  [ "$DATABASE" -eq 0 ] || [ "$cmd" = purge ] || { error "--database is only for purge"; exit "$EXIT_USAGE"; }
+  [ -z "$LINES_ARG$([ "$FOLLOW" -eq 1 ] && echo f)" ] || [ "$cmd" = logs ] || { error "--lines and --follow are only for logs"; exit "$EXIT_USAGE"; }
   [ -n "$cmd" ] || { error "a command is needed: $COMMANDS (--help)"; exit "$EXIT_USAGE"; }
   case " $COMMANDS " in *" $cmd "*) ;; *) error "unknown command: $cmd"; exit "$EXIT_USAGE" ;; esac
   ENV_NAME="${env_given:-$DEFAULT_ENV}"

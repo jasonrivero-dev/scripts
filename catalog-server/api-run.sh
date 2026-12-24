@@ -23,7 +23,7 @@ with an empty environment plus HOME, PATH and the lines of CONF_DIR/SERVER_ENV, 
 its environment only: it is never on a command line or on the screen. Nothing of the shell's environment is passed on.
 
 Before it starts, it reports when the binary was built and warns when it is older than the checkout's sources or differs from the
-build (api-install.sh installs the build). It checks the binary, the service user, the config file, the public key and the env file, and says which script
+build (./cat-ctl.sh install installs the build). It checks the binary, the service user, the config file, the public key and the env file, and says which command
 makes what is missing. A server already answering on API_BIND is reported and not started a second time.
 
   --check          run the checks only; exit 1 when something is missing
@@ -35,23 +35,23 @@ binary_report() { # age of the binary; warnings when the build or its sources ar
   local built="$CATALOG_REPO/$SERVER_BINARY" newer
   log "binary: $1, $(binary_age "$1")"
   [ "$1" = "$API_INSTALL_BINARY" ] && [ -x "$built" ] || return 0
-  [ "$(binary_sha "$1")" = "$(binary_sha "$built")" ] || warn "binary: differs from the build ($built, $(binary_age "$built")): run api-install.sh"
+  [ "$(binary_sha "$1")" = "$(binary_sha "$built")" ] || warn "binary: differs from the build ($built, $(binary_age "$built")): run ./cat-ctl.sh build --deb, then ./cat-ctl.sh install"
   newer="$(source_newer "$built")"
-  [ -z "$newer" ] || warn "binary: the build is older than $newer: run ./cat-ctl.sh build, then api-install.sh"
+  [ -z "$newer" ] || warn "binary: the build is older than $newer: run ./cat-ctl.sh build --deb, then ./cat-ctl.sh install"
 }
 
 checks() { # prints one line per missing piece; returns 1 when any is missing
   local bin="$1" rc=0
-  [ -x "$bin" ] || { error "binary: not installed ($bin): run ./cat-ctl.sh build, then api-install.sh"; rc=1; }
+  [ -x "$bin" ] || { error "binary: not installed ($bin): run ./cat-ctl.sh build --deb, then ./cat-ctl.sh install"; rc=1; }
   if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
-    [ ! -x "$bin" ] || as_service test -x "$bin" || { error "binary: $SERVICE_USER cannot execute $bin (a directory on its path is not readable by $SERVICE_USER): run api-install.sh"; rc=1; }
-  else error "user $SERVICE_USER: missing (the package or setup-database.sh creates it)"; rc=1; fi
+    [ ! -x "$bin" ] || as_service test -x "$bin" || { error "binary: $SERVICE_USER cannot execute $bin (a directory on its path is not readable by $SERVICE_USER): run ./cat-ctl.sh install"; rc=1; }
+  else error "user $SERVICE_USER: missing (the package creates it)"; rc=1; fi
   [ ! -x "$bin" ] || binary_report "$bin"
-  prv_test -f "$CONF_DIR/$SERVER_CONF" || { error "config: missing ($CONF_DIR/$SERVER_CONF): run api-setup.sh"; rc=1; }
-  prv_test -f "$CONF_DIR/$PUBLIC_KEY_INSTALLED" || { error "public key: missing ($CONF_DIR/$PUBLIC_KEY_INSTALLED): run api-keys.sh and api-setup.sh"; rc=1; }
+  prv_test -f "$CONF_DIR/$SERVER_CONF" || { error "config: missing ($CONF_DIR/$SERVER_CONF): run ./local-install.sh"; rc=1; }
+  prv_test -f "$CONF_DIR/$PUBLIC_KEY_INSTALLED" || { error "public key: missing ($CONF_DIR/$PUBLIC_KEY_INSTALLED): run ./api-keys.sh and ./local-install.sh"; rc=1; }
   if prv_test -f "$CONF_DIR/$SERVER_ENV"; then
-    prv_read "$CONF_DIR/$SERVER_ENV" | grep -q "^$SERVER_ENV_KEY=." || { error "env file: $SERVER_ENV_KEY not set ($CONF_DIR/$SERVER_ENV): run setup-api-role.sh and api-setup.sh"; rc=1; }
-  else error "env file: missing ($CONF_DIR/$SERVER_ENV): run setup-api-role.sh and api-setup.sh"; rc=1; fi
+    prv_read "$CONF_DIR/$SERVER_ENV" | grep -q "^$SERVER_ENV_KEY=." || { error "env file: $SERVER_ENV_KEY not set ($CONF_DIR/$SERVER_ENV): run ./local-install.sh"; rc=1; }
+  else error "env file: missing ($CONF_DIR/$SERVER_ENV): run ./local-install.sh"; rc=1; fi
   return $rc
 }
 

@@ -51,7 +51,7 @@ Every run prints this plan first. A tool that was already installed is not in th
                         typed confirmation
   --scratch-home DIR    remove a directory created by install-prerequisites.sh --scratch-home (needs its marker file); nothing else
 
-Never touched: API-DB.secrets and ~/.config/novarc-catalog-api (setup-api-role.sh reuses them), the group and the directory CONF_DIR (the package and the service use them), catalog-sync.toml and other files
+Never touched: API-DB.secrets and ~/.config/novarc-catalog-api (the installer reuses them), the group and the directory CONF_DIR (the package and the service use them), catalog-sync.toml and other files
 there, other databases and roles (swrdb_aggr, postgres, templates), the PostgreSQL cluster and its data, the
 rustup toolchain and ~/.cargo of the real home, ~/.aws, .state/s3-discovery, any file
 outside the paths computed from the configuration, and any tool the manifest does not list.
