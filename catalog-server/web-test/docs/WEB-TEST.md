@@ -66,7 +66,7 @@ The web test server reads the page files from disk on every request and sends `c
 | 2 | You | To do | page | read the `browser` time of a lookup of up to 200 items on the local endpoint | under 2000 ms | send the numbers |
 | 3 | You | To do | browser developer tools, Network tab | open a lookup request and its Headers | no `Authorization` header and no token text anywhere in the request or the reply | stop and tell me: this is a defect |
 | 4 | You | To do | terminal 1 | Ctrl-C the API, then make a lookup | `Endpoint local: the API server cannot be reached; start it with api-run.sh.` | send what you see |
-| 5 | You | To do | `catalog-server` | `./api-token.sh --new --ttl 1`, wait 35 seconds (the API allows 30 seconds of clock leeway, `LEEWAY_SECONDS` in `api.conf`), then make a lookup | `Endpoint local: the token was refused; run api-token.sh.` | send what you see |
+| 5 | You | To do | `catalog-server` | `./api-token.sh --new --ttl 1`, wait 35 seconds (the API allows 30 seconds of clock leeway), then make a lookup | `Endpoint local: the token was refused; run api-token.sh.` | send what you see |
 | 6 | You | To do | `catalog-server` | `./api-token.sh --new`, then make a lookup | the result again, with no restart of the server | send what you see |
 | 7 | You | To do | page | type a note in the notes field of a tab and save | `Note saved.`; a new line `- <time> [<screen>] <text>` at the end of `projects/web-test-server/API-GAPS.md` | send what you see |
 

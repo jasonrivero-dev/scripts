@@ -1,6 +1,6 @@
 # The catalog read API: keys, token, role, server and client
 
-This document owns every procedure around the catalog read API of the `catalog-server` repository (TRD: `projects/catalog-read-api/TRD.md` there): the signing key pair, the test token, the read-only database role, the installed config, running the server and calling its three routes. Building the server is in that repository; the database set-up is in [DATABASE.md](DATABASE.md).
+This document owns every procedure around the catalog read API of the `catalog-server` repository (TRD: `projects/catalog-read-api/TRD.md` there): the signing key pair, the test token, running the installed server and calling its three routes. Building the server is in that repository; the database set-up is in [DATABASE.md](DATABASE.md).
 
 Run all commands from `~/dev/scripts/catalog-server`.
 
@@ -12,14 +12,11 @@ Run all commands from `~/dev/scripts/catalog-server`.
 |--------|--------------|---------|
 | `./api-keys.sh` | Creates the RSA key pair the test tokens are signed with. | `~/.config/novarc-catalog-api/` (mode 700) |
 | `./api-token.sh` | Signs the test token (RS256) and keeps it in a 0600 file. | the token file |
-| `./setup-api-role.sh` | Creates the role `catalog_api` with SELECT on ten tables and views, then proves it cannot write. | PostgreSQL role and grants, `/etc/novarc/catalog/API-DB.secrets` |
-| `./api-setup.sh` | Installs the public key, the server config and the env file in `/etc/novarc/catalog`. | those three files |
-| `./api-install.sh` | Copies the built server binary to `/opt/novarc/catalog/catalog-server`, where `novarc` can execute it; reports when it was built. | that one file (root:root, mode 755) |
-| `./api-e2e.sh` | Runs the steps above in order with a synthetic robot and checks `POST /robots/batch`; the e2e phase `api`. | the same files, and the synthetic robot while it runs |
+| `./api-e2e.sh` | Creates the key pair and token, restarts the packaged service with a synthetic robot and checks `POST /robots/batch`; the e2e phase `api`. | the key and token files, and the synthetic robot while it runs |
 | `./api-run.sh` | Runs the installed server binary in the foreground as the user `novarc`. | nothing (the server only reads) |
 | `./api-client.sh` | Calls `POST /bundle-versions/batch`, `GET /bundle-versions` and `POST /robots/batch` with the token. | nothing |
 
-Settings: `api.conf` (paths, token issuer, audience and lifetime, the server config values, the role name and its ten objects). The group, directory, database host and port come from `database.conf`. Every script prints its usage with `--help`, checks before it changes and prints `already ...` or `created`.
+Settings: `api.conf` (paths, token issuer, audience and lifetime, the role name, the secrets file). The read-only role, the installed config and the env file come from the packaged installer (`./local-install.sh`, [DATABASE.md](DATABASE.md), section 2). The group, directory, database host and port come from `database.conf`. Every script prints its usage with `--help`, checks before it changes and prints `already ...` or `created`.
 
 What goes where:
 
@@ -40,17 +37,9 @@ The server accepts only RS256, checks the signature, `iss`, `aud` and `exp` (30 
 
 ## 2. First time: from nothing to a reply
 
-Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-database.sh`, `./cat-ctl.sh migrate` (the ten objects must exist) and a built server binary at `SERVER_BINARY` of `api.conf` (`target/release/catalog-server` in the catalog-server checkout; `./cat-ctl.sh build`).
+Prerequisites: `./install-prerequisites.sh` (includes `openssl`), `./cat-ctl.sh build --deb` and `./cat-ctl.sh install` (both packages installed). Steps 1 to 3 create what the server needs; the role, config and env file come from the installer.
 
-1. Install the missing tool:
-
-   ```bash
-   ./install-prerequisites.sh
-   ```
-
-   - **Expected:** `openssl` `already ok` or `created`.
-
-2. Create the signing key pair:
+1. Create the signing key pair:
 
    ```bash
    ./api-keys.sh
@@ -58,26 +47,16 @@ Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-d
 
    - **Expected:** `state directory: created`, `key pair: created`, `done: signing key pair ready`. A second run prints `already present`.
 
-3. Create the read-only role:
+2. Install the catalog with the packaged installer (role `catalog_api`, config, public key, env file), then apply the migrations:
 
    ```bash
-   ./setup-api-role.sh
+   ./local-install.sh
+   ./cat-ctl.sh migrate
    ```
 
-   - **Expected:** `secrets file: created`, `role catalog_api: created`, `database catalog: created grants`, and for `catalog_test` `created CONNECT (no public tables)` (or `created grants` when its public tables exist). Then `PASS catalog: read of robot_snapshot_entry refused`, `PASS catalog: INSERT refused` (also UPDATE, DELETE, TRUNCATE, CREATE TABLE) and `self-check as catalog_api: passed`.
-   - If `missing ...; run ./cat-ctl.sh migrate first` appears: run `./cat-ctl.sh migrate`, then this step again.
-   - `CREATE TABLE is allowed in schema public` is a warning on PostgreSQL before 15; the server never creates tables.
+   - **Expected:** the installer's phases end with exit `0` (a second run: every phase `already:`); `migrations: applied` or `already applied`. The ten objects of the read API exist after the migrations. Details and failures: [DATABASE.md](DATABASE.md), section 2.
 
-4. Install the public key, the config and the env file:
-
-   ```bash
-   ./api-setup.sh
-   ```
-
-   - **Expected:** `public key: created`, `server config: created`, `env file: created CATALOG_SERVER_DATABASE__URL`, `done: the server reads ...`.
-   - If `run setup-api-role.sh first` appears: do step 3.
-
-5. Sign the test token:
+3. Sign the test token:
 
    ```bash
    ./api-token.sh
@@ -85,18 +64,17 @@ Prerequisites: `./install-prerequisites.sh` (now includes `openssl`), `./setup-d
 
    - **Expected:** `token: created (... valid 3600 seconds, iss novapi, aud novarc-catalog)`. A second run prints `token: already valid`.
 
-6. Install the built binary where `novarc` can execute it (the checkout is not readable by `novarc`), then check the server can start and start it (this terminal stays busy; Ctrl-C stops it). Run `./api-install.sh` again after every build of the server:
+4. Check the installed server can start and start it (this terminal stays busy; Ctrl-C stops it). After every build of the server run `./cat-ctl.sh build --deb` and `./cat-ctl.sh install` again:
 
    ```bash
-   ./api-install.sh
    ./api-run.sh --check
    ./api-run.sh
    ```
 
-   - **Expected:** `[2/3] install: created /opt/novarc/catalog/catalog-server` (a second run: `already`) and `[3/3] novarc can execute ...`; `[1/3] built binary: ..., modified <date> (N days ago)` says when it was built, and a warning `older than <file>` means a source file changed after the build: run `./cat-ctl.sh build` and `./api-install.sh` again. Then `./api-run.sh --check` prints `binary: <path>, modified <date> (N days ago)` and `checks: binary, user, config, public key and env file are in place`, then `run: as novarc: ... (listening on 127.0.0.1:8480; Ctrl-C stops it)`.
-   - A line `binary: not installed` names `./api-install.sh`; `config: missing` names the script to run. `binary: differs from the build` or `the build is older than <file>` is a warning, not a stop: run `./cat-ctl.sh build` and `./api-install.sh`. `./api-run.sh --binary PATH` runs another binary.
+   - **Expected:** `binary: <path>, modified <date> (N days ago)` and `checks: binary, user, config, public key and env file are in place`, then `run: as novarc: ... (listening on 127.0.0.1:8480; Ctrl-C stops it)`.
+   - `binary: not installed` names `./cat-ctl.sh install`; `config: missing`, `public key: missing` or `env file: missing` name `./local-install.sh`. `binary: differs from the build` is a warning, not a stop: run `./cat-ctl.sh build --deb` and `./cat-ctl.sh install`. `./api-run.sh --binary PATH` runs another binary.
 
-7. In a second terminal, call the three routes:
+5. In a second terminal, call the three routes:
 
    ```bash
    ./api-client.sh batch luna-7:7.0.2
@@ -125,30 +103,27 @@ Rotate the key (the old token and the installed public key stop matching):
 ```bash
 ./api-keys.sh --rotate
 ./api-token.sh
-./api-setup.sh
+./local-install.sh
 ```
 
-- **Expected:** `key pair: created` and a warning `key rotated`; `token: created`; `public key: created`. Then stop the server with Ctrl-C and start it again with `./api-run.sh`: the key file is read at start.
+- **Expected:** `key pair: created` and a warning `key rotated`; `token: created`; the installer replaces the installed public key (see its output). Then stop the server with Ctrl-C and start it again with `./api-run.sh`: the key file is read at start.
 
-Changing `TOKEN_ISSUER`, `TOKEN_AUDIENCE` or a server value in `api.conf`: run `./api-token.sh` and `./api-setup.sh`; a changed config is replaced after a copy named `catalog-server.toml.bak-<UTC time>`; restart the server.
+Changing `TOKEN_ISSUER` or `TOKEN_AUDIENCE` in `api.conf`: run `./api-token.sh`; the server's own values are set by the installer; restart the server.
 
 ---
 
-## 4. `setup-api-role.sh`: the read-only role
+## 4. The read-only role
 
-The role `catalog_api` is separate from the role `catalog` that `catalog-sync` uses. It has LOGIN only and, in the database `catalog`: CONNECT, USAGE on schema `public` and SELECT on exactly `API_GRANTS` of `api.conf`: `bundle_version`, `bundle_component`, `sbom`, `release_note`, `robot`, `robot_snapshot`, `v_robot_bundle`, `v_robot_component`, `v_robot_other_package`. Anything else it held on a table or view is revoked. In `catalog_test` it holds CONNECT only (the integration tests build a schema per test and grant the rest themselves); the full grants apply there only if its public tables exist.
+The packaged installer creates the role `catalog_api` (LOGIN only; SELECT on the ten tables and views of the read API) and keeps its password in `/etc/novarc/catalog/API-DB.secrets`. It is separate from the role `catalog` that `catalog-sync` uses.
 
 ```bash
-./setup-api-role.sh --check
-./setup-api-role.sh --reset-password
+./local-install.sh --check
 ```
 
-- `--check` changes nothing; exit 1 when something is missing or the grants differ.
-- `--reset-password` stores a new password; run `./api-setup.sh` afterwards to refresh the env file, then restart the server.
-- The self-check connects as the role with a 0600 password file and proves: the ten objects can be read, `robot_snapshot_entry` cannot, INSERT, UPDATE, DELETE and TRUNCATE are refused. Every probe is wrapped in a transaction that is rolled back.
-- `./cat-ctl.sh test` passes `CATALOG_API_TEST_DATABASE_URL` (the test database URL with this role's login) to the integration stage once this script has stored the role's password; the table row for `integration` then says `read-only role catalog_api on`. Without the secrets file the row says `read-only role test skipped (setup-api-role.sh)`. The URL is never printed.
-- The integration tests create a temporary schema per test, so `catalog_test` has no public tables. The read-only role test grants the ten objects itself inside its temporary schema; it needs the role, its password and CONNECT on `catalog_test`, which `./setup-api-role.sh` grants.
-- `./purge-catalog.sh` removes the role `catalog_api` with the databases; it does not remove `API-DB.secrets` or `~/.config/novarc-catalog-api/`, and `./setup-api-role.sh` creates the role again with the stored password.
+- `--check` changes nothing; the installer reports each phase as `already:` or `missing:`.
+- `./local-test-db.sh` grants `catalog_api` CONNECT on `catalog_test`; `./cat-ctl.sh test` then passes `CATALOG_API_TEST_DATABASE_URL` to the integration stage (the row for `integration` says `read-only role catalog_api on`). Without the secrets file the row says it is skipped. The URL is never printed.
+- The integration tests create a temporary schema per test and grant the ten objects themselves inside it.
+- `./purge-catalog.sh` removes the role `catalog_api` with the databases; it does not remove `API-DB.secrets` or `~/.config/novarc-catalog-api/`.
 
 ---
 
@@ -160,5 +135,5 @@ bash tests/cat-ctl.test.sh
 ```
 
 - **Expected:** the last line of each reads `passed N, failed 0`.
-- `api.test.sh` uses the real `openssl` (a key pair, a signed token and its verification) and fake `sudo`, `psql`, `curl` and a fake server binary on a private `PATH` and `HOME`; it touches no database, no `/etc` and no server.
-- It cannot show that the SQL runs on PostgreSQL or that the server accepts the token: `./setup-api-role.sh` (its self-check) and section 2, step 7, do.
+- `api.test.sh` uses the real `openssl` (a key pair, a signed token and its verification) and fake `sudo`, `curl` and a fake server binary on a private `PATH` and `HOME`; it touches no database, no `/etc` and no server.
+- It cannot show that the SQL runs on PostgreSQL or that the server accepts the token: `./local-install.sh` and section 2, step 5, do.

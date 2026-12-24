@@ -17,9 +17,9 @@ Tick `[ ]` only when the step matches **Expected**. When a step differs, follow 
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./setup-database.sh --check` | lines `[1/7]` to `[7/7]` without `[6/7]`, each `already ...` or `missing`; `done: role catalog and databases catalog, catalog_test are ready` and exit `0` when nothing is missing | `missing` lines: continue with step 2. [DATABASE.md](DATABASE.md), section 2, step 1 |
-| 2 | Owner | [ ] | `./setup-database.sh` | `[6/7] login as catalog to catalog over 127.0.0.1:5432: verified`; last line `done: role catalog and databases catalog, catalog_test are ready`; exit `0` | [DATABASE.md](DATABASE.md), section 2, step 2 |
-| 3 | Owner | [ ] | `./setup-database.sh` | the same lines with `already ...` on every one except `[6/7] ... verified`; nothing `created`; exit `0` | A `created` line: send the output. [DATABASE.md](DATABASE.md), section 2, step 3 |
+| 1 | Owner | [ ] | `./local-install.sh --check` | the installer lists each phase as `already:` or `missing:`; exit `0` when nothing is missing | `missing:` lines: continue with step 2. [DATABASE.md](DATABASE.md), section 2, step 1 |
+| 2 | Owner | [ ] | `./local-install.sh` | the installer ends with exit `0` | [DATABASE.md](DATABASE.md), section 2, step 2 |
+| 3 | Owner | [ ] | `./local-install.sh` | every phase `already:`; exit `0` | A phase that is not `already:`: send the output. [DATABASE.md](DATABASE.md), section 2, step 3 |
 | 4 | Owner | [ ] | `./cat-ctl.sh migrate` | `migrations: applied (created)`; again: `migrations: already applied` | [DATABASE.md](DATABASE.md), section 2, step 4 |
 
 ## 2. Fill the catalog (DATABASE.md, section 3)

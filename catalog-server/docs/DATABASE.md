@@ -14,37 +14,41 @@ Every script command starts with `./name.sh`. `report section N` means section N
 
 | Script | What it does | Reads only or changes data |
 |--------|--------------|----------------------------|
-| `./setup-database.sh` | Creates the role and the databases `catalog` and `catalog_test`, the secrets file and the env file. | Changes data (set-up) |
+| `./local-install.sh` | Runs the packaged installer on this machine: role and database `catalog`, the read-only role `catalog_api`, the secrets and env files. | Changes data (set-up) |
+| `./local-test-db.sh` | Creates the test database `catalog_test` (the installer does not). | Changes data (set-up) |
 | `./cat-ctl.sh migrate` | Applies the pending migrations (`sqlx migrate run`). See [CAT-CTL.md](CAT-CTL.md), command `migrate`. | Changes data (schema) |
 | `./catalog-report.sh` | Prints what the database holds; `--robot` prints one robot or the robots of a bucket. | Reads only |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the robot views on it, removes it. | Changes only its own synthetic robot |
 | `./robot-mock.sh` | Generates mock robot reports and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | Changes only the robots of `synthetic-mock` with its marker |
-| `./setup-api-role.sh` | Creates the read-only role `catalog_api` for the read API. See [API.md](API.md), section 4. | Changes data (set-up) |
 | `./purge-catalog.sh` | Drops the databases and the role and removes the tools the installer recorded. | Changes data (removes) |
 
 Settings: `database.conf` (database, role, host, port, secrets and env file), `report.conf` (`REPORT_LIMIT`, `REPORT_ERROR_CHARS`), `robot-seed.conf` (the synthetic robot), `robot-mock.conf` (the mock robots).
 
-## 2. Set up: role and databases, then migrations
+## 2. Set up: install, test database, then migrations
 
-Create the PostgreSQL role, databases, secrets and environment files before migrating the schema.
+Install the packaged catalog (role, database, secrets, env files) and create the test database before migrating the schema.
 
 **Needs**
 
 - The PostgreSQL cluster must be running.
-- `./install-prerequisites.sh` must have been run first.
+- `./cat-ctl.sh install` must have installed both built packages (it supplies the installer `/opt/novarc/catalog/catalog-install`).
+- `./api-keys.sh` must have created the signing key pair (the installer takes the public key).
 
 **Changes data?**
 
-Yes. This section creates or updates the role, databases, secrets file and environment file, then changes the database schema.
+Yes. This section creates or updates the roles, databases, secrets file and environment files, then changes the database schema.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./setup-database.sh --check` | one line per step, `already ...` or `missing`, numbered `[1/7]` to `[7/7]` without `[6/7]` (the login check runs only without `--check`); exit `1` if anything is missing, with the last line `not ready; see the lines above` (on a purged database: `missing` on lines `[3/7]`, `[4/7]` and `[5/7]`); otherwise `done: role catalog and databases catalog, catalog_test are ready` and exit `0`. sudo asks for your password only when no sudo session is open | A line with `missing`: run step 2. `[1/7] PostgreSQL is not reachable`: run `./install-prerequisites.sh`, or start the `postgresql` service. |
-| 2 | Owner | [ ] | `./setup-database.sh` | one line per action, numbered `[1/7]` to `[7/7]`: `created` for what was missing, `already ...` for what exists; `[6/7] login as catalog to catalog over 127.0.0.1:5432: verified`; last line `done: role catalog and databases catalog, catalog_test are ready`; exit `0`. sudo asks for your password only when no sudo session is open | `[1/7] PostgreSQL is not reachable`: run `./install-prerequisites.sh`, or start the `postgresql` service. `role catalog exists but ... has no password for it`: run `./setup-database.sh --reset-password`. `login as catalog failed: the stored password does not match the role`: run `./setup-database.sh --reset-password`. `is not ignored by git`: add the env file to that repository's `.gitignore`. |
-| 3 | Owner | [ ] | `./setup-database.sh` | the same lines with `already ...` on every one except `[6/7] ... verified`, which is checked on every run; nothing is `created`; exit `0` | A `created` line: something was missing after step 2; send the output. |
-| 4 | Owner | [ ] | `./cat-ctl.sh migrate` | `migrations: applied (created)`; again: `migrations: already applied` | `cannot read the migration state` means PostgreSQL is not running or the login is wrong; run `./setup-database.sh --check` |
+| 1 | Owner | [ ] | `./local-install.sh --check` | the installer lists each phase as `already:` or `missing:`; exit `0` when nothing is missing | `missing:` lines on a fresh machine are expected before step 2; exit `11` names the AWS check (run `./cat-ctl.sh aws` first) |
+| 2 | Owner | [ ] | `./local-install.sh` | the installer prints one line per phase and ends with exit `0`; sudo asks for your password | exit `1`/`2`/`3`: the installer's own message names the cause; `refusing`/`missing` from the script means the installer or the public key is absent: run `./cat-ctl.sh install` and `./api-keys.sh` |
+| 3 | Owner | [ ] | `./local-install.sh` | the same phases, each `already:`; nothing is created; exit `0` | a phase that is not `already:` was missing after step 2; send the output |
+| 3a | Owner | [ ] | `./local-test-db.sh` | `database catalog_test: created`, then `catalog_api created CONNECT`; again: `already exists` and `already has CONNECT` | `cannot ...` names the failing statement; PostgreSQL must be running and the installer must have run |
+| 4 | Owner | [ ] | `./cat-ctl.sh migrate` | `migrations: applied (created)`; again: `migrations: already applied` | `cannot read the migration state` means PostgreSQL is not running or the login is wrong; run `./local-install.sh --check` |
 
-`./setup-database.sh` creates the PostgreSQL role and database `catalog` on the host cluster (settings in `database.conf`), keeps the password in `/etc/novarc/catalog/DB.secrets` and writes `CATALOG_SYNC_DATABASE__URL` into `/etc/novarc/catalog/catalog.env`. It also creates a second database `catalog_test` (same role, `DB_TEST_NAME`) for the PostgreSQL tests. The group `novarc` and the directory `/etc/novarc/catalog` (root:novarc, mode 750) are created first, with the same names and `--system` as the package postinst; both files are root:novarc mode 640. Files in `/etc/novarc/catalog` are written through sudo and read directly when the login is in the group `novarc`, through sudo otherwise. The password is never on a command line, in SQL text, in the server log or on the screen.
+`./local-install.sh` runs the installer that the server package carries (`catalog-install`, path `INSTALLER` in `catalog-host.conf`) with the public key made by `./api-keys.sh`. The installer creates the PostgreSQL role and database `catalog` and the read-only role `catalog_api`, keeps their passwords in `/etc/novarc/catalog/DB.secrets` and `API-DB.secrets`, and writes `catalog.env`, `catalog-server.env` and `jwt-public.pem` there (root:novarc, directory mode 750). Passwords are never on a command line, in the log or on the screen. The installer checks the AWS login of the service user last, so run `./cat-ctl.sh aws` and `./cat-ctl.sh config` first (the order is in [E2E-RUN.md](E2E-RUN.md)).
+
+`./local-test-db.sh` creates the database `catalog_test` (owner `catalog`, name `DB_TEST_NAME` in `database.conf`) for the PostgreSQL tests and grants CONNECT on it to `catalog_api`; the installer does not create it.
 
 `./cat-ctl.sh migrate` applies the pending migrations of the `catalog-server` repository with `sqlx migrate run`, using the URL of `catalog.env`. `./cat-ctl.sh init` runs it too. Migration `0004` creates the robot tables, views and trigger described in section 4.
 
@@ -84,7 +88,7 @@ No. `./catalog-report.sh` uses `SELECT` inside a `READ ONLY` transaction on a re
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./catalog-report.sh` | ten sections and exit `0`: `1` row counts per table (including the four robot tables), `2` versions per source key and stage, `3` bundles with their newest version, `4` pairs seen in several sources, `5` artifact state, `6` components, `7` last sync runs, `8` robots per bucket (robots, with snapshot, malformed, snapshots, changes, last check), `9` bundle versions with no components (the count, then every bundle name and version), `10` bundle versions per `build_status` (`-` is a version whose status file was never read). `--limit N` sets the rows of sections 3, 4 and 7 (default `REPORT_LIMIT`) | the report failed: check that PostgreSQL is running ...: run `./setup-database.sh --check`, then `./cat-ctl.sh migrate`. `relation "robot" does not exist`: run `./cat-ctl.sh migrate`. `--robot must be BUCKET or BUCKET:ROBOT_ID`: fix the value; exit `2`, nothing runs |
+| 1 | Owner | [ ] | `./catalog-report.sh` | ten sections and exit `0`: `1` row counts per table (including the four robot tables), `2` versions per source key and stage, `3` bundles with their newest version, `4` pairs seen in several sources, `5` artifact state, `6` components, `7` last sync runs, `8` robots per bucket (robots, with snapshot, malformed, snapshots, changes, last check), `9` bundle versions with no components (the count, then every bundle name and version), `10` bundle versions per `build_status` (`-` is a version whose status file was never read). `--limit N` sets the rows of sections 3, 4 and 7 (default `REPORT_LIMIT`) | the report failed: check that PostgreSQL is running ...: run `./local-install.sh --check`, then `./cat-ctl.sh migrate`. `relation "robot" does not exist`: run `./cat-ctl.sh migrate`. `--robot must be BUCKET or BUCKET:ROBOT_ID`: fix the value; exit `2`, nothing runs |
 | 2 | Owner | [ ] | `./catalog-report.sh --robot novai-test` | one row per robot: `robot_id`, `report`, `snapshot_at`, `entries`, `bundles`, `novarc_other`. `--limit N` shows more rows | (0 rows): the bucket value matched no robot. Use a key from the config or copy the full bucket name from report section 8 |
 | 3 | Owner | [ ] | `./catalog-report.sh --robot novai-test:ROBOT_ID` | the robot, its bundles (`in_catalog`), the components of each matched bundle (`installed`), the other software (Novarc first, then by name) and the last change records | (0 rows) under Robot means the catalog has no such robot |
 
@@ -200,7 +204,8 @@ No. The tests use fake system commands and none touches a real database.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `bash ./tests/setup-database.test.sh` | The last line reads `passed N, failed 0` (or `N passed, 0 failed`) | A `FAIL` line above the last line: send the output |
+| 1 | Owner | [ ] | `bash ./tests/local-install.test.sh` | The last line reads `passed N, failed 0` | A `FAIL` line above the last line: send the output |
+| 1a | Owner | [ ] | `bash ./tests/local-test-db.test.sh` | The last line reads `passed N, failed 0` | A `FAIL` line above the last line: send the output |
 | 2 | Owner | [ ] | `bash ./tests/catalog-report.test.sh` | The last line reads `passed N, failed 0` (or `N passed, 0 failed`) | A `FAIL` line above the last line: send the output |
 | 3 | Owner | [ ] | `bash ./tests/robot-seed.test.sh` | The last line reads `passed N, failed 0` (or `N passed, 0 failed`) | A `FAIL` line above the last line: send the output |
 | 4 | Owner | [ ] | `bash ./tests/robot-mock.test.sh` | The last line reads `passed N, failed 0` (or `N passed, 0 failed`) | A `FAIL` line above the last line: send the output |
