@@ -46,6 +46,10 @@ The hook must be present. Do not remove or bypass it.
 - **Guardrail files ask too:** any change to `.claude/hooks/`, `.claude/scripts/`, `.claude/settings*.json`,
   or `.ai-template/`, and git aliases resolve to what they run. This guards against accidental
   self-escalation. It is not a boundary against deliberate obfuscation, so never try to work around it.
+- **Owner grant, standing:** the agent runs every git command except `commit` and `push` (including `fetch`, `pull`,
+  `merge`, `reset`, `restore`, `rebase`, `branch`, `tag`, `stash`) on its own judgment, without asking the owner in chat.
+  Look at the target first when a command discards work. The git-guard hook may still show its own prompt; that is the hook,
+  not a question the agent asks.
 - **Before any approval-gated git command**, show the exact command and the full commit message
   or PR text in chat first.
 - **Feature-scoped grants:** if the user asks to stop being prompted for an action (e.g. commits)
@@ -121,6 +125,12 @@ that mistake again. This file compounds over time.
   `connect_server`, `exec_server` and `cp_server` from `bashrc/.functions` (targets are listed in their usage),
   never `ssh`, `scp` or `ssh -i ...` typed by hand; the same for every other helper in this repo. Check `bashrc/.functions`
   and the project scripts first; if none covers the need, add a target or a script, then document that.
+- **Deployment installs nothing by hand and copies no laptop script to a host.** Everything a service needs (dependent
+  packages, accounts, database setup, migrations and the tool that runs them) arrives in its package or in the package's own
+  installer script (as PHIL's `package/install.sh` runs `apt` and then `dpkg -i`). `catalog-host.sh` uploads the package, runs that
+  installer and checks the result. Never propose installing a tool on a host, or copying a repository script to it, as a step.
+- **No garbage left behind.** Code, options, tests, docs, conf keys and files that nothing uses are deleted in the same
+  change that makes them unused (for example an option added for a plan that was dropped), and named in the report.
 
 ---
 
