@@ -16,14 +16,17 @@ usage() {
   echo "Usage: $(basename "$0") [-p] [-c comments_count] <ISSUE-KEY> [ISSUE-KEY...]"
   echo "  -p         Output plain text to stdout"
   echo "  -c NUM     Number of comments to fetch (default: 3)"
-  exit 1
+  echo "  -h, --help This text"
+  exit "${1:-1}"
 }
+
+[[ "${1:-}" == "--help" ]] && usage 0
 
 while getopts "pc:h" opt; do
   case $opt in
     p) PLAIN="--plain" ;;
     c) COMMENTS="$OPTARG" ;;
-    h) usage ;;
+    h) usage 0 ;;
     \?) usage ;;
   esac
 done

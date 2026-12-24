@@ -52,7 +52,7 @@ Several scripts change system state, require `sudo`, contact external services, 
 - `celeste/dev-build.sh -d` is destructive. It removes host build directories, `deps/`, and the Celeste repository's root `build/` before running the Docker test workflow. Use `-pd` afterward to restore both host build trees.
 - `telemetry/install_metrics_deps.sh`, `celeste/create_dirs.sh`, `telemetry/telemetry.sh`, the mock scripts, and `celeste/celeste-setup.sh` write under `/var`, `/opt`, or system service locations.
 - `telemetry/vector-test.sh` exports AWS credentials into the current shell and must be sourced, not executed.
-- `tools/jiracli/get-ticket.sh` and `tools/jiracli/get-my-tickets.sh` read `tools/jiracli/token` and pass the token to the Jira CLI. That file is gitignored, not tracked; treat it as a secret and never commit it. If it has ever contained a real token, rotate it.
+- `tools/jiracli/get-ticket.sh` and `tools/jiracli/get-my-tickets.sh` read `tools/jiracli/token` and use the token to sign in to Jira. That file is gitignored, not tracked; treat it as a secret and never commit it. If it has ever contained a real token, rotate it.
 - `licensing/keygen/test_keygen.sh` reads local Keygen credentials from files under `~/dev` and sends a request to Keygen.
 - `licensing/licadmin` generates signing material and can install licenses into a running system daemon.
 - `licensing/licadmin-ec2-deploy --uninstall` purges the `novarc-licensing` package and deletes the deploy directory on the configured EC2 box after a confirmation prompt.
@@ -355,13 +355,28 @@ Diverse one-off utilities that don't belong to a specific product.
 ./tools/jiracli/get-ticket.sh SW-1234
 ./tools/jiracli/get-ticket.sh -p -c 5 SW-1234 SW-5678
 
-# List the current user's issues
+# List your tickets on the HUB board, subtasks indented below their ticket
 ./tools/jiracli/get-my-tickets.sh
-./tools/jiracli/get-my-tickets.sh -s 'In Progress' -l 25 -p
-./tools/jiracli/get-my-tickets.sh -e SW-3373 -t SWR-LIC
+
+# The backlog, or the whole project; without subtasks; another project
+./tools/jiracli/get-my-tickets.sh BACKLOG
+./tools/jiracli/get-my-tickets.sh ALL NOSUBTASKS
+./tools/jiracli/get-my-tickets.sh SWR ALL
+
+# Filters: status, epic or parent, text, most tickets to print
+./tools/jiracli/get-my-tickets.sh -s 'In Progress' -l 25
+./tools/jiracli/get-my-tickets.sh -e HUB-105 -t SBOM
+
+# Tab-separated columns for other scripts; the Jira CLI's interactive list
+./tools/jiracli/get-my-tickets.sh -p
+./tools/jiracli/get-my-tickets.sh -i
 ```
 
-Both scripts expect a token at `tools/jiracli/token` (resolved relative to the script's own location) and the Jira CLI to be installed. `get-my-tickets.sh` defaults to excluding Done issues unless an explicit status, epic, or title query is supplied.
+`tools/jiracli/jiracli.conf` lists the projects (`HUB` and `SWR`, whose Jira key is `SW`) with their board numbers, and sets the default project, view, subtasks and limit. To add a project, add a line there.
+
+The words `BOARD`, `BACKLOG`, `ALL`, `SUBTASKS`, `NOSUBTASKS` and the project name go in any order. Closed tickets are left out unless `-s`, `-e` or `-t` is given; these three search the whole project unless `BOARD` or `BACKLOG` is also given. A subtask whose parent is not in the list is printed below its parent, marked `(listed for its subtasks)`.
+
+Both scripts expect a token at `tools/jiracli/token` (resolved relative to the script's own location) and an installed, configured Jira CLI (`jira init`); `get-my-tickets.sh` also needs `curl` and `jq`. Its tests use a fake Jira: `./tools/jiracli/test-get-my-tickets.sh`.
 
 ### Markdown to HTML
 
