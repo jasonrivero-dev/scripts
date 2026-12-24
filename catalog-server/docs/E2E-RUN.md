@@ -87,7 +87,7 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
 | 5 | laptop-packages (`./cat-ctl.sh install`: both built packages, with the installer `catalog-install`) | sudo |
 | 6 | aws (device-code login as `novarc`) | browser |
 | 7 | config (appends the missing `[robot_data.<key>]` tables and adds the `aws_profile` lines to `/etc/novarc/catalog/catalog-sync.toml`, backup first) | sudo |
-| 8 | laptop-install (`./local-install.sh`: the packaged installer creates the roles, the database, the secrets and env files; [DATABASE.md](DATABASE.md), section 2) | sudo |
+| 8 | laptop-install (`./local-install.sh`: the packaged installer creates the roles, the database, the secrets and env files, and sets up `https://localhost`; [DATABASE.md](DATABASE.md), section 2) | sudo |
 | 9 | test-database (`./local-test-db.sh`: `catalog_test` with CONNECT for `catalog_api`) | sudo |
 | 10 | access | sudo |
 | 11 | migrate | |

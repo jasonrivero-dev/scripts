@@ -24,8 +24,8 @@ Run commands from `~/dev/scripts/catalog-server`:
 | | `start [--interval V]` | Start `novarc-catalog-sync.timer` (optional `30s`, `1min`, or `default` drop-in). |
 | | `stop` | Stop the service, then stop the timer. |
 | | `restart [--interval V]` | Reset failed state, restart the service (blocking), and ensure the timer is active. |
-| **Server** | `start`, `stop`, `restart`, `status` + `server` or `all` | Control the REST server, or the server and the sync timer, through the packaged `catalog-ctl`. |
-| | `logs server\|all [--lines N] [--follow]` | Journal of the server, or of the server and the sync. |
+| **Server** | `start`, `stop`, `restart`, `status` + `server`, `https` or `all` | Control the REST server, its HTTPS front, or both and the sync timer, through the packaged `catalog-ctl`. |
+| | `logs server\|https\|all [--lines N] [--follow]` | Journal of the server, of its HTTPS front, or of both and the sync. |
 | **Inspect** | `status` | Report binary, database/migration state, service/timer state, and AWS login status. |
 | | `logs [options]` | Show or follow the latest daily log file and `systemd` journal. |
 | **Build & Quality** | `build [--deb]` | Build workspace release binary; `--deb` also builds `.deb` packages and checks server package contents. |
@@ -65,7 +65,7 @@ Run commands from `~/dev/scripts/catalog-server`:
    ./local-test-db.sh
    ```
 
-   - Expected: the device-code login in your browser; the installer ends with exit `0`; `database catalog_test: created`. Details: [DATABASE.md](DATABASE.md), section 2.
+   - Expected: the device-code login in your browser; the installer ends with `already: https check: https://localhost answers 401 without a token` and exit `0`; `database catalog_test: created`. Details: [DATABASE.md](DATABASE.md), section 2.
 
 3. Check access, apply the migrations, run the quality suite and check the state:
 
@@ -171,8 +171,8 @@ To remove the software use `./cat-ctl.sh purge`; with the data, `./cat-ctl.sh pu
 - **`logout`**: Runs `aws sso logout` as `novarc` (clears all profiles sharing the SSO session).
 
 ### Server and uninstall
-- **`start|stop|restart|status|logs server|all`**: Runs `CTL` of `catalog-host.conf` with sudo and returns its exit code; prints `started`, `stopped`, `restarted` or `already` per unit. The same words work on the host through `./catalog-host.sh`. Without a target, or with `sync`, these commands are the sync commands below.
-- **`purge [--database]`**: Removes the server package, then the sync package. The packages take `catalog-sync.toml` and the log files with them; the database, the secret files, the signing key pair and the AWS logins stay, so run `config` and `./local-install.sh` after the next `install`. `--database` first drops `catalog_test` (`./local-test-db.sh --drop`), then runs the packaged installer with `--drop-data --yes`; a failure there keeps the packages. A second run prints `already removed`. `install` and `purge` wait up to `DPKG_LOCK_WAIT_SECONDS` while another package program (Ubuntu's updater, for example) is busy.
+- **`start|stop|restart|status|logs server|https|all`**: Runs `CTL` of `catalog-host.conf` with sudo and returns its exit code; prints `started`, `stopped`, `restarted` or `already` per unit. `server` and `all` also work on the host through `./catalog-host.sh`; `https` is for the laptop only. Without a target, or with `sync`, these commands are the sync commands below. `https` is the HTTPS front `https://localhost`, which `./local-install.sh` sets up on the laptop only; `all` includes it when it is set up. `status https` returns `0` when the front runs, even if the server behind it does not answer, so read its second line. When the package is not installed it says whether anything still answers at `https://localhost` and returns `1`.
+- **`purge [--database]`**: Removes the server package, then the sync package. The HTTPS front, its certificate and the trust in it go with the server package; Caddy stays installed. If a browser keeps the certificate, `purge` stops and says to close the browser. The packages take `catalog-sync.toml` and the log files with them; the database, the secret files, the signing key pair and the AWS logins stay, so run `config` and `./local-install.sh` after the next `install`. `--database` first drops `catalog_test` (`./local-test-db.sh --drop`), then runs the packaged installer with `--drop-data --yes`; a failure there keeps the packages. A second run prints `already removed`. `install` and `purge` wait up to `DPKG_LOCK_WAIT_SECONDS` while another package program (Ubuntu's updater, for example) is busy.
 
 ### Data & Service (`systemd`)
 - **`ingest [--force] [--source KEY]`**: Executes `RUN_BINARY --config RUN_CONFIG` as `novarc` with a sanitized environment (`HOME=/var/opt/novarc`, `RUN_PATH`, and `catalog.env` variables). Passing `--source` skips the robot data pass.

@@ -117,7 +117,7 @@ fake dpkg-deb <<'X'
 #!/bin/bash
 mk_x() { mkdir -p "$1/opt/novarc/catalog" "$1/usr/lib/systemd/system"; echo "ELF password" >"$1/opt/novarc/catalog/catalog-server"
   echo "bind = 127.0.0.1" >"$1/opt/novarc/catalog/catalog-server.toml"; echo "[Service]" >"$1/usr/lib/systemd/system/novarc-catalog-server.service"; }
-mk_c() { printf '#!/bin/sh\necho "created: x"\n' >"$1/postinst"; printf '#!/bin/sh\necho "already: x"\n' >"$1/postrm"; echo "Package: x" >"$1/control"; }
+mk_c() { printf '#!/bin/sh\necho "created: x"\n' >"$1/postinst"; printf '#!/bin/sh\necho "already: x"\n' >"$1/postrm"; cp "$1/postrm" "$1/prerm"; echo "Package: x" >"$1/control"; }
 case "$1" in
   -f) cat "$FAKE/debver" 2>/dev/null || echo 0.1.0 ;;
   -c) if [ -f "$FAKE/deb.list" ]; then cat "$FAKE/deb.list"; else
@@ -125,10 +125,12 @@ case "$1" in
         echo "-rwxr-xr-x root/root 1234 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server.toml"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-server.service"
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/lib/systemd/system/novarc-catalog-https.service"
+        echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/https/Caddyfile"
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./usr/share/doc/novarc-catalog-server/copyright"
         for n in catalog-install catalog-ctl; do echo "-rwxr-xr-x root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/$n"; done
         echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/scram-verifier.py"
-        for n in constants common preconditions dependencies aws database api_role files services drop_data; do echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-install.d/$n.sh"; done; fi ;;
+        for n in constants common preconditions dependencies aws database api_role files services https drop_data; do echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-install.d/$n.sh"; done; fi ;;
   -x) if [ -d "$FAKE/xtree" ]; then cp -r "$FAKE/xtree/." "$3"; else mk_x "$3"; fi ;;
   -e) if [ -d "$FAKE/ctl" ]; then cp -r "$FAKE/ctl/." "$3"; else mk_c "$3"; fi ;;
   *) exit 1 ;;
@@ -435,7 +437,7 @@ check "install without the server package: exit 1, names the build command" bash
 world; run build --deb
 check "build --deb: cargo deb for both packages" bash -c "[ '$RC' -eq 0 ] && grep -q 'cargo deb -p catalog-sync' '$CALLS' && grep -q 'cargo deb -p catalog-server' '$CALLS'"
 check "build --deb: prints both package paths" bash -c "grep -q 'package: .*novarc-catalog-sync_0.1.0_amd64.deb' '$TMP/out' && grep -q 'package: .*novarc-catalog-server_0.1.0_amd64.deb' '$TMP/out'"
-check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (17 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
+check "build --deb: the content check passes" bash -c "grep -q 'package content: files and modes match (20 files)' '$TMP/out' && grep -q 'package content: postinst present, sh -n passes' '$TMP/out' && grep -q 'package content: postrm present, sh -n passes' '$TMP/out' && grep -q 'package content: prerm present, sh -n passes' '$TMP/out' && grep -q 'package content: no denied file name or text' '$TMP/out'"
 
 world; echo "-rwxr-xr-x root/root 1 2026-12-17 10:00 ./opt/novarc/catalog/catalog-server" >"$FAKE/deb.list"; run build --deb
 check "content check: a missing file fails the build" bash -c "[ '$RC' -eq 1 ] && grep -q 'files differ from SERVER_DEB_FILE' '$TMP/out'"
@@ -773,7 +775,7 @@ pkgs() { world; echo 0.1.0 >"$FAKE/pkgver"; echo 0.1.0 >"$FAKE/pkgver.server"; }
 order() { grep -E '^(local-test-db|catalog-install|dpkg|catalog-ctl)' "$CALLS" | tr '\n' '|'; }
 is() { [ "$1" = "$2" ]; }
 
-for a in start stop restart status logs; do for tg in server all; do
+for a in start stop restart status logs; do for tg in server https all; do
   world; run "$a" "$tg"
   check "$a $tg: catalog-ctl through sudo, no AWS call, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -qx 'sudo $CTLF $a $tg' '$CALLS' && grep -qx 'catalog-ctl $a $tg' '$CALLS' && ! grep -q '^aws ' '$CALLS'"
 done; done
@@ -786,6 +788,21 @@ for bad in "logs server --lines 0" "logs server --lines" "logs server --files-on
 done
 world; chmod -x "$CTLF"; run start server; chmod +x "$CTLF"
 check "start server without the package: exit 1, says to install" bash -c "[ '$RC' -eq 1 ] && grep -q 'cat-ctl.sh install' '$TMP/out'"
+fake curl <<'X'
+#!/bin/bash
+echo "curl $*" >>"$FAKE/calls.log"
+exit "$(cat "$FAKE/curl.rc" 2>/dev/null || echo 0)"
+X
+chmod -x "$CTLF"
+world; echo 7 >"$FAKE/curl.rc"; run status https
+check "status https without the package, connection refused: says nothing answers, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'https: not installed, nothing answers at https://localhost' '$TMP/out' && ! grep -q '^sudo' '$CALLS'"
+for c in 0 28 60; do
+  world; echo "$c" >"$FAKE/curl.rc"; run status https
+  check "status https without the package, curl exit $c: says a program still answers, exit 1" bash -c "[ '$RC' -eq 1 ] && grep -q 'another program still answers at https://localhost' '$TMP/out'"
+done
+world; run start https
+check "start https without the package: exit 1, says to install" bash -c "[ '$RC' -eq 1 ] && grep -q 'cat-ctl.sh install' '$TMP/out'"
+chmod +x "$CTLF"
 world; run stop sync; check "stop sync is the sync command, not catalog-ctl" bash -c "[ '$RC' -eq 0 ] && grep -q 'nothing to stop' '$TMP/out' && ! grep -q '^catalog-ctl' '$CALLS'"
 world; run logs sync --files-only; check "logs sync keeps the options of logs" test "$RC" -eq 0
 

@@ -4,10 +4,19 @@
 [ -n "${SCRIPT_DIR:-}" ] || { echo "lib/local-service.sh must be sourced from cat-ctl.sh" >&2; return 1 2>/dev/null || exit 1; }
 
 EXIT_INTERRUPTED=130
+CURL_REFUSED=7
 
-is_ctl_target() { [ "$1" = server ] || [ "$1" = all ]; }
+is_ctl_target() { case "$1" in server|https|all) return 0 ;; *) return 1 ;; esac; }
 
-cmd_ctl() { # $1 = start|stop|restart|status|logs, $2 = server|all; returns the exit code of catalog-ctl
+removed_front_status() { # without the package: only a refused connection proves that nothing answers at HTTPS_URL; always returns 1, as nothing runs
+  local rc=0
+  curl -s -o /dev/null -m "$HTTPS_TIMEOUT_SECONDS" "$HTTPS_URL" 2>/dev/null || rc=$?
+  if [ "$rc" -eq "$CURL_REFUSED" ]; then log "https: not installed, nothing answers at $HTTPS_URL"
+  else error "https: not installed, but another program still answers at $HTTPS_URL"; fi
+  return 1
+}
+
+cmd_ctl() { # $1 = start|stop|restart|status|logs, $2 = server|https|all; returns the exit code of catalog-ctl
   local action="$1" target="$2" ctl follow=0 rc=0
   local -a args=()
   shift 2
@@ -19,6 +28,7 @@ cmd_ctl() { # $1 = start|stop|restart|status|logs, $2 = server|all; returns the 
     esac
   done
   ctl="$(host_conf_value CTL)" || return 1
+  if [ ! -x "$ctl" ] && [ "$action $target" = "status https" ]; then removed_front_status; return $?; fi
   [ -x "$ctl" ] || { error "$action: $ctl is missing: install the packages first (./$PROG_NAME install)"; return 1; }
   need_sudo || return 1
   "${SUDO[@]}" "$ctl" "$action" "$target" ${args[@]+"${args[@]}"} || rc=$?

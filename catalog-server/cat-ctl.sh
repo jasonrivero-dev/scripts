@@ -106,8 +106,8 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
   cmd "restart [--interval V]" "AWS login, reset-failed, restart the service (runs it once), then start the timer; exit 1 if timer is not active"
 
   section "Server (the packaged catalog-ctl, with sudo)"
-  cmd "start | stop | restart | status server|all" "the REST server, or the server and the sync timer; prints started, stopped, restarted or already per unit; exit code of catalog-ctl. The word sync, or no word, means the sync commands of this help"
-  cmd "logs server|all [--lines N] [--follow]" "journal of the server, or of the server and the sync"
+  cmd "start | stop | restart | status server|https|all" "the REST server, its HTTPS front (https://localhost), or all: both and the sync timer; status https after an uninstall says whether anything still answers; prints started, stopped, restarted or already per unit; exit code of catalog-ctl. The word sync, or no word, means the sync commands of this help"
+  cmd "logs server|https|all [--lines N] [--follow]" "journal of the server, of its HTTPS front, or of both and the sync"
 
   section "Inspect"
   cmd "status" "check binary, database, migrations, systemd service and timer, and AWS login per profile"

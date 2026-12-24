@@ -47,11 +47,11 @@ run --frob
 check "unknown option exits 2" rc_is 2
 
 reset; run
-check "runs the installer once with the key, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && [ \"\$(grep -c '^installer' '$FAKE/calls.log')\" = 1 ] && grep -qF 'installer --token-public-key $TMP/state/jwt-public.pem' '$FAKE/calls.log'"
+check "runs the installer once with the key, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && [ \"\$(grep -c '^installer' '$FAKE/calls.log')\" = 1 ] && grep -qF 'installer --token-public-key $TMP/state/jwt-public.pem --https-localhost' '$FAKE/calls.log'"
 check "shows the installer's lines" has "created: fake phase" "$TMP/out"
 check "runs the installer through sudo" has "sudo $TMP/installer" "$FAKE/calls.log"
 reset; run --check
-check "--check is passed to the installer" has "--check" "$FAKE/calls.log"
+check "--check is passed to the installer, with the HTTPS option" has "--https-localhost --check" "$FAKE/calls.log"
 for c in 1 2 3 11; do reset; echo "$c" >"$FAKE/installer.rc"; run; check "the installer's exit code $c is returned" rc_is "$c"; done
 
 reset; rm -f "$TMP/installer.keep"; mv "$TMP/installer" "$TMP/installer.keep"; run

@@ -15,7 +15,8 @@ Usage: $(basename "$0") [--check]
 
 Runs the installer that the server package carries (catalog-install, path INSTALLER of catalog-host.conf) on this machine as root, with
 the public key made by api-keys.sh (STATE_DIR and PUBLIC_KEY_STATE of api.conf). It creates the database and the roles, applies the
-migrations, installs the key and starts the server; each phase prints "already: ..." or "created: ...". Needs both packages installed
+migrations, installs the key, starts the server and puts it behind https://localhost (--https-localhost: installs Caddy when missing and
+makes this machine and your browsers trust its certificate); each phase prints "already: ..." or "created: ...". Needs both packages installed
 (./cat-ctl.sh install) and, until the installer checks AWS last, a service-user AWS login (./cat-ctl.sh aws, ./cat-ctl.sh config).
   --check   change nothing; the installer lists each phase as "already:" or "missing:"
 Exit codes are the installer's: 0 done, 1 failed or missing, 2 refused input, 3 precondition, 11 AWS credentials missing.
@@ -38,7 +39,7 @@ main() {
   [ -s "$key" ] || { error "token public key $key is missing or empty: run ./api-keys.sh"; exit 1; }
   ! grep -q 'PRIVATE KEY' "$key" || { error "$key holds a private key; only the public key goes to the installer"; exit 1; }
   need_sudo || exit 1
-  "${SUDO[@]}" "$installer" --token-public-key "$key" ${check[@]+"${check[@]}"}
+  "${SUDO[@]}" "$installer" --token-public-key "$key" --https-localhost ${check[@]+"${check[@]}"}
 }
 
 main "$@"
