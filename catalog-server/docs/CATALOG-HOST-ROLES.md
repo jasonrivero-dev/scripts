@@ -2,7 +2,7 @@
 
 One-time setup of the seven roles that let the host `catalog-dev` read the S3 buckets: one for the host itself, one per AWS profile. No bucket is changed.
 
-- Do the steps in order. Run the commands on the laptop, in `~/dev/scripts/catalog-server`.
+- Do the steps in order. "Step 5" always means the section with that title; the numbered lines inside a section are called items. Run the commands on the laptop, in `~/dev/scripts/catalog-server`.
 - Every text to paste is complete: nothing to save, fill in or replace.
 - Before each step in the browser, compare the account number at the top right of the AWS page with the number in the step. Several accounts have similar names.
 
@@ -573,6 +573,11 @@ Final check:
 10. In **ota-dev**, search once more under **Roles** for `catalog-dev-ota3-dev`, and under **Policies** for `catalog-dev-ota3-dev-read`.
     - **Expected:** both lists are empty.
     - **If it differs:** go back to item 2 for the role, to item 7 for the policy.
-11. On the laptop, do step 11 of this document.
-    - **Expected:** six lines, the first one `arn:aws:iam::778068857739:role/catalog-dev-ota3-dev`: the right role is still there.
-    - **If it differs:** `NoSuchEntity` for `catalog-dev-ota3-dev`: the right role was deleted too; do step 5 again in **ota3-dev-test**. `SSO session ... has expired`: do step 1, then this item again.
+11. On the laptop, run this command:
+
+    ```bash
+    for p in ota3-dev ota3-prod swr-test novai-test novai-prod cat-prod; do aws --no-cli-pager iam get-role --role-name "catalog-dev-$p" --profile "$p" --query Role.Arn --output text; done
+    ```
+
+    - **Expected:** six lines, the first one `arn:aws:iam::778068857739:role/catalog-dev-ota3-dev`: the right role is still there. The removal is done.
+    - **If it differs:** `NoSuchEntity` for `catalog-dev-ota3-dev`: the right role was deleted too; do the section "Step 5" above again, in **ota3-dev-test**. `SSO session ... has expired`: run the command of the section "Step 1: log in", then this command again.
