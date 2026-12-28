@@ -378,7 +378,22 @@ The words `BOARD`, `BACKLOG`, `ALL`, `SUBTASKS`, `NOSUBTASKS` and the project na
 
 Both scripts expect a token at `tools/jiracli/token` (resolved relative to the script's own location) and an installed, configured Jira CLI (`jira init`); `get-my-tickets.sh` also needs `curl` and `jq`. Its tests use a fake Jira: `./tools/jiracli/test-get-my-tickets.sh`.
 
-### Markdown to HTML
+### Markdown to a page for reading
+
+Make a local web page from one Markdown file and open it in Chrome. Works for any repository:
+
+```bash
+./tools/md2html/md2page.py path/to/FILE.md --open
+```
+
+- The Markdown stays the source. The page goes to `local/html/` at the top of the repository that holds the file, in the same folders; the tool adds `/local/html/` to that repository's `.gitignore` when it is not ignored yet.
+- Every Markdown file the page links to gets its page too, in its own repository, so no link opens a `.md`. A link to a file that does not exist is reported and crossed out.
+- A document gets a menu of its headings; a table with an `Expected` column and a `Command`, `Run`, `Action` or `What to do` column becomes cards with a copy button and ticks that are remembered.
+- A guide whose step tables have the header `Step | Run | What it proves | Expected | If it differs` becomes a page with one step at a time. [`catalog-server/docs/TEST-GUIDE.md`](catalog-server/docs/TEST-GUIDE.md) shows the row format.
+
+It needs `pandoc`, and `mermaid-filter` for documents with diagrams. Tests: `./tools/md2html/test-md2page.sh`.
+
+### Markdown to HTML, branded copies to share
 
 Convert all Markdown files in a directory into standalone HTML with a table of contents, embedded resources, Novarc styling, and Mermaid support:
 

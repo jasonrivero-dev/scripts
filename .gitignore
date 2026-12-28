@@ -24,3 +24,4 @@ catalog-server/reword-commits.sh
 catalog-server/commit-*.sh
 catalog-server/.robot-mock/
 novhub-local-stack/commit-perf2.sh
+/local/html/
