@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and runs the web test server and page for the catalog read API; settings come from web-test.conf and ../api.conf.
+# Builds and runs the web test server and page for the catalog read API; settings come from web-test.conf, ../api.conf and ../cat-ctl.conf.
 
 set -uo pipefail
 
@@ -15,11 +15,14 @@ SERVER_MAIN="bin/server.dart"
 BUILD_INDEX="build/web/index.html"
 TOKEN_MODE=600
 ENDPOINT_NAME=""; CHECK_ONLY=0; COMMAND=""
-WEB_BIND=""; NOTES_FILE=""; WEB_ROOT=""; NOTE_MAX_CHARS=""; NOTE_BODY_MAX_BYTES=""; PROXY_BODY_MAX_BYTES=""; API_TIMEOUT_SECONDS=""
+WEB_BIND=""; NOTES_FILE=""; WEB_ROOT=""; NOTE_MAX_CHARS=""; NOTE_BODY_MAX_BYTES=""; PROXY_BODY_MAX_BYTES=""; PROXY_SEARCH_BODY_MAX_BYTES=""; API_TIMEOUT_SECONDS=""
 ENDPOINT_NAMES=""; DEFAULT_ENDPOINT=""
+HTTPS_URL=""; HTTPS_TIMEOUT_SECONDS=""
+PROBE_PATH="/bundle-versions"
+PROBE_STATUS=401
 declare -A ENDPOINT_URL ENDPOINT_TOKEN
 MSG_NO_HOST="endpoint address has no host"
-MSG_SCHEME="endpoint address must be https (http is allowed only for 127.0.0.1 and localhost)"
+MSG_SCHEME="endpoint address must be https"
 MSG_USER="endpoint address must not hold a user name or password"
 MSG_PATH="endpoint address must have no path other than /"
 MSG_QUERY="endpoint address must have no query or fragment"
@@ -40,7 +43,7 @@ Usage: $(basename "$0") build
   --endpoint NAME   endpoint from ENDPOINT_NAMES in web-test.conf (default DEFAULT_ENDPOINT). It is fixed for the whole run.
 
 The token is never on a command line: the server gets the path of the token file and reads it on every request. The token file must be
-yours with mode $TOKEN_MODE. The local endpoint needs the API from api-run.sh and a valid token from api-token.sh.
+yours with mode $TOKEN_MODE. The local endpoint needs the installed catalog (cat-ctl.sh status all) and a valid token from api-token.sh.
 USAGE
 }
 
@@ -51,17 +54,29 @@ load_wt_conf() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"; val="${val/#\$HOME/$HOME}"
     case "$key" in
-      WEB_BIND|NOTES_FILE|WEB_ROOT|NOTE_MAX_CHARS|NOTE_BODY_MAX_BYTES|PROXY_BODY_MAX_BYTES|API_TIMEOUT_SECONDS|ENDPOINT_NAMES|DEFAULT_ENDPOINT) printf -v "$key" '%s' "$val" ;;
+      WEB_BIND|NOTES_FILE|WEB_ROOT|NOTE_MAX_CHARS|NOTE_BODY_MAX_BYTES|PROXY_BODY_MAX_BYTES|PROXY_SEARCH_BODY_MAX_BYTES|API_TIMEOUT_SECONDS|ENDPOINT_NAMES|DEFAULT_ENDPOINT) printf -v "$key" '%s' "$val" ;;
       ENDPOINT_*_URL) k="${key#ENDPOINT_}"; ENDPOINT_URL["${k%_URL}"]="$val" ;;
       ENDPOINT_*_TOKEN_FILE) k="${key#ENDPOINT_}"; ENDPOINT_TOKEN["${k%_TOKEN_FILE}"]="$val" ;;
       *) error "unknown key in $WT_CONF: $key"; exit 1 ;;
     esac
   done <"$WT_CONF"
-  for k in WEB_BIND NOTES_FILE WEB_ROOT NOTE_MAX_CHARS NOTE_BODY_MAX_BYTES PROXY_BODY_MAX_BYTES API_TIMEOUT_SECONDS ENDPOINT_NAMES DEFAULT_ENDPOINT; do
+  for k in WEB_BIND NOTES_FILE WEB_ROOT NOTE_MAX_CHARS NOTE_BODY_MAX_BYTES PROXY_BODY_MAX_BYTES PROXY_SEARCH_BODY_MAX_BYTES API_TIMEOUT_SECONDS ENDPOINT_NAMES DEFAULT_ENDPOINT; do
     [ -n "${!k}" ] || { error "$k is missing from $WT_CONF"; exit 1; }
   done
   case "$NOTES_FILE" in /*) ;; *) NOTES_FILE="$SCRIPT_DIR/$NOTES_FILE" ;; esac
   case "$WEB_ROOT" in /*) ;; *) WEB_ROOT="$SCRIPT_DIR/$WEB_ROOT" ;; esac
+}
+
+load_https_conf() { # the address of the installed catalog and its time limit
+  local k
+  for k in HTTPS_URL HTTPS_TIMEOUT_SECONDS; do
+    printf -v "$k" '%s' "$(sed -n "s/^$k=//p" "$BUILD_CONF" 2>/dev/null)"
+    [ -n "${!k}" ] || { error "$k is missing from $BUILD_CONF"; exit 1; }
+  done
+}
+
+catalog_answers() { # without a token the catalog answers 401; that also proves the certificate and the HTTPS front
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --proto '=https' --max-time "$HTTPS_TIMEOUT_SECONDS" "${1%/}$PROBE_PATH" 2>/dev/null)" = "$PROBE_STATUS" ]
 }
 
 port_open() { (exec 3<>"/dev/tcp/${1%:*}/${1##*:}") 2>/dev/null; }
@@ -75,7 +90,6 @@ address_problem() { # address -> prints the first rule it breaks, in the order o
   [ -n "$host" ] || { echo "$MSG_NO_HOST"; return; }
   case "$scheme" in
     https) ;;
-    http) case "$host" in 127.0.0.1|localhost) ;; *) echo "$MSG_SCHEME"; return ;; esac ;;
     *) echo "$MSG_SCHEME"; return ;;
   esac
   case "$hostport" in *@*) echo "$MSG_USER"; return ;; esac
@@ -91,7 +105,7 @@ resolve_endpoint() {
   ENDPOINT_NAME="$name"
   EP_URL="${ENDPOINT_URL[$name]:-}"; EP_TOKEN="${ENDPOINT_TOKEN[$name]:-}"
   if [ "$name" = local ]; then
-    [ -n "$EP_URL" ] || EP_URL="http://$API_BIND"
+    [ -n "$EP_URL" ] || EP_URL="$HTTPS_URL"
     [ -n "$EP_TOKEN" ] || EP_TOKEN="$STATE_DIR/$TOKEN_FILE"
   fi
   [ -n "$EP_URL" ] || { error "endpoint $name: no address set in web-test.conf"; exit 1; }
@@ -109,7 +123,9 @@ checks() {
   else log "endpoint $ENDPOINT_NAME: token file $EP_TOKEN (mode $TOKEN_MODE)"; fi
   if [ "$ENDPOINT_NAME" = local ]; then
     "$CATALOG_DIR/api-token.sh" --check >/dev/null 2>&1 && log "local: the token is valid" || fail "local: the token is not valid: run api-token.sh"
-    port_open "${EP_URL#*://}" && log "local: the API answers on ${EP_URL#*://}" || fail "local: nothing answers on ${EP_URL#*://}: run api-run.sh"
+    if [ -n "$problem" ]; then :
+    elif catalog_answers "$EP_URL"; then log "local: the catalog answers at $EP_URL over trusted HTTPS"
+    else fail "local: the catalog does not answer at $EP_URL over trusted HTTPS: run cat-ctl.sh status all"; fi
   fi
   if port_open "$WEB_BIND"; then fail "web port: something already listens on $WEB_BIND"; else log "web port: $WEB_BIND is free"; fi
   command -v dart >/dev/null 2>&1 || fail "dart: not found"
@@ -149,7 +165,8 @@ run() {
   log "run: endpoint $ENDPOINT_NAME ($EP_URL); open http://$WEB_BIND/ ; Ctrl-C stops it"
   cd "$SERVER_DIR" && exec dart run "$SERVER_MAIN" --bind "$WEB_BIND" --endpoint-name "$ENDPOINT_NAME" --api-url "$EP_URL" \
     --token-file "$EP_TOKEN" --notes-file "$NOTES_FILE" --web-root "$WEB_ROOT" --note-max-chars "$NOTE_MAX_CHARS" \
-    --note-body-max-bytes "$NOTE_BODY_MAX_BYTES" --proxy-body-max-bytes "$PROXY_BODY_MAX_BYTES" --api-timeout-seconds "$API_TIMEOUT_SECONDS"
+    --note-body-max-bytes "$NOTE_BODY_MAX_BYTES" --proxy-body-max-bytes "$PROXY_BODY_MAX_BYTES" --proxy-search-body-max-bytes "$PROXY_SEARCH_BODY_MAX_BYTES" \
+    --api-timeout-seconds "$API_TIMEOUT_SECONDS"
 }
 
 main() {
@@ -165,6 +182,7 @@ main() {
   [ "$CHECK_ONLY" -eq 0 ] || [ -z "$COMMAND" ] || { error "--check is used alone, with --endpoint only"; exit 2; }
   [ -n "$COMMAND" ] || [ "$CHECK_ONLY" -eq 1 ] || { usage; exit 2; }
   load_api_conf
+  load_https_conf
   load_wt_conf
   if [ "$CHECK_ONLY" -eq 1 ]; then
     resolve_endpoint

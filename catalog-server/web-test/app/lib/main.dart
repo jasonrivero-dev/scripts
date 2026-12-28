@@ -7,12 +7,14 @@ import 'diagnostics/panel.dart';
 import 'models.dart';
 import 'screens/bundle_batch.dart';
 import 'screens/bundle_list.dart';
+import 'screens/robot_search.dart';
 import 'screens/robots.dart';
 
 const screens = [
   ('bundle-batch', 'Bundle batch'),
   ('bundle-list', 'Bundle list'),
   ('robots', 'Robots'),
+  ('robot-search', 'Robot search'),
 ];
 
 const diagnosticsMaxHeight = 240.0;
@@ -68,6 +70,7 @@ class _ShellState extends State<Shell> {
                     BundleBatchScreen(client: widget.client, endpoint: info),
                     BundleListScreen(client: widget.client, endpoint: info),
                     RobotsScreen(client: widget.client, endpoint: info),
+                    RobotSearchScreen(client: widget.client, endpoint: info),
                   ],
                 ),
               ),

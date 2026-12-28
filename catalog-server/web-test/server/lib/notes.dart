@@ -8,13 +8,13 @@ import 'log.dart';
 import 'proxy.dart';
 import 'token.dart';
 
-const noteScreens = ['bundle-batch', 'bundle-list', 'robots'];
+const noteScreens = ['bundle-batch', 'bundle-list', 'robots', 'robot-search'];
 const noteHeading = '# API gaps found with the web test server';
 
 const messageNoteNotJson =
     'The request must be JSON with a string screen and a string text.';
 const messageNoteScreen =
-    'The screen must be one of bundle-batch, bundle-list or robots.';
+    'The screen must be one of bundle-batch, bundle-list, robots or robot-search.';
 const messageNoteEmpty = 'The text is empty.';
 const messageNoteToken = 'The text must not contain the token.';
 

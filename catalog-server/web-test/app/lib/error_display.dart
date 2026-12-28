@@ -15,7 +15,7 @@ String describeFailure(ApiFailure failure, EndpointInfo? endpoint) {
     case ApiFailureKind.apiUnreachable:
       return remote
           ? 'Endpoint $name: the API server cannot be reached; check the address in web-test.conf and the network.'
-          : 'Endpoint $name: the API server cannot be reached; start it with api-run.sh.';
+          : 'Endpoint $name: the API server cannot be reached; check it with cat-ctl.sh status all.';
     case ApiFailureKind.serverUnreachable:
       return 'The web test server cannot be reached; check that it is still running.';
     case ApiFailureKind.unexpectedReply:

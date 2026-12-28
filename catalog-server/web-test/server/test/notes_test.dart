@@ -287,7 +287,7 @@ void main() {
         '--endpoint-name',
         'local',
         '--api-url',
-        'http://127.0.0.1:1',
+        'https://127.0.0.1:1',
         '--token-file',
         tokenFile,
         '--notes-file',
@@ -300,6 +300,8 @@ void main() {
         '$maxBody',
         '--proxy-body-max-bytes',
         '65536',
+        '--proxy-search-body-max-bytes',
+        '262144',
         '--api-timeout-seconds',
         '1',
       ]);
@@ -318,6 +320,15 @@ void main() {
       expect(
         File(notesFile).readAsStringSync(),
         contains('[robots] through the route'),
+      );
+    });
+
+    test('POST /notes saves a note of the robot search screen', () async {
+      final response = await handler(post(note('robot-search', 'no filter')));
+      expect(response.statusCode, 200);
+      expect(
+        File(notesFile).readAsStringSync(),
+        contains('[robot-search] no filter'),
       );
     });
 

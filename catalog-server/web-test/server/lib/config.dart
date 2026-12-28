@@ -2,8 +2,7 @@ const loopbackHosts = {'127.0.0.1', 'localhost'};
 
 const msgAddressEmpty = 'endpoint address is empty';
 const msgAddressNoHost = 'endpoint address has no host';
-const msgAddressScheme =
-    'endpoint address must be https (http is allowed only for 127.0.0.1 and localhost)';
+const msgAddressScheme = 'endpoint address must be https';
 const msgAddressUserInfo =
     'endpoint address must not hold a user name or password';
 const msgAddressPath = 'endpoint address must have no path other than /';
@@ -36,9 +35,7 @@ Uri validateEndpointAddress(String raw) {
     throw ConfigError(msgAddressScheme);
   }
   if (uri.host.isEmpty) throw ConfigError(msgAddressNoHost);
-  final loopback = loopbackHosts.contains(uri.host);
-  final schemeOk = uri.scheme == 'https' || (uri.scheme == 'http' && loopback);
-  if (!schemeOk) throw ConfigError(msgAddressScheme);
+  if (uri.scheme != 'https') throw ConfigError(msgAddressScheme);
   if (uri.userInfo.isNotEmpty) throw ConfigError(msgAddressUserInfo);
   if (uri.path.isNotEmpty && uri.path != '/') throw ConfigError(msgAddressPath);
   if (uri.hasQuery || uri.hasFragment) throw ConfigError(msgAddressQuery);
@@ -67,6 +64,7 @@ class Config {
     required this.noteMaxChars,
     required this.noteBodyMaxBytes,
     required this.proxyBodyMaxBytes,
+    required this.proxySearchBodyMaxBytes,
     required this.apiTimeoutSeconds,
   });
 
@@ -79,6 +77,7 @@ class Config {
   final int noteMaxChars;
   final int noteBodyMaxBytes;
   final int proxyBodyMaxBytes;
+  final int proxySearchBodyMaxBytes;
   final int apiTimeoutSeconds;
 
   static const _options = [
@@ -91,6 +90,7 @@ class Config {
     'note-max-chars',
     'note-body-max-bytes',
     'proxy-body-max-bytes',
+    'proxy-search-body-max-bytes',
     'api-timeout-seconds',
   ];
 
@@ -122,6 +122,7 @@ class Config {
       noteMaxChars: _positive(values, 'note-max-chars'),
       noteBodyMaxBytes: _positive(values, 'note-body-max-bytes'),
       proxyBodyMaxBytes: _positive(values, 'proxy-body-max-bytes'),
+      proxySearchBodyMaxBytes: _positive(values, 'proxy-search-body-max-bytes'),
       apiTimeoutSeconds: _positive(values, 'api-timeout-seconds'),
     );
   }

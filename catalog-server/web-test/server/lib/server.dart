@@ -53,6 +53,7 @@ Handler buildHandler(
     token: token,
     client: client,
     maxBodyBytes: config.proxyBodyMaxBytes,
+    maxSearchBodyBytes: config.proxySearchBodyMaxBytes,
     timeout: Duration(seconds: config.apiTimeoutSeconds),
   );
   final files = staticHandler(config.webRoot);

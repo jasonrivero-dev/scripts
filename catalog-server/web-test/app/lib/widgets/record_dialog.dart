@@ -15,7 +15,9 @@ Future<void> showRecordDialog(
 ) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
-    title: Text('${record['bundle']}:${record['version']}'),
+    title: Text(
+      '${record['bundle'] ?? record['package']}:${record['version']}',
+    ),
     content: SizedBox(
       width: 600,
       child: SingleChildScrollView(

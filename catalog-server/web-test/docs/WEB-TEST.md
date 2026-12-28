@@ -1,6 +1,6 @@
 # The web test server for the catalog read API
 
-A local page for looking at what the catalog read API returns: the three lookups (bundle batch, bundle list, robots), mock SBOM and release notes, a Diagnostics panel, and a notes field that records what the API lacks. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
+A local page for looking at what the catalog read API returns: the four lookups (bundle batch, bundle list, robots, robot search), mock SBOM and release notes, a Diagnostics panel, and a notes field that records what the API lacks. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
 
 Run all commands from `~/dev/scripts/catalog-server`.
 
@@ -12,7 +12,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 |------|-------|--------------|
 | `./web-test/web-test.sh` | this folder's parent | `build`, `run [--endpoint NAME]`, `--check`, `--help` |
 | `web-test/web-test.conf` | same | port, files, limits, the endpoints `local` and `cloud` and their token files |
-| web test server | `web-test/server/` (Dart) | serves the page, relays the three lookups to the chosen API and adds the token, appends notes to `API-GAPS.md` |
+| web test server | `web-test/server/` (Dart) | serves the page, relays the four lookups to the chosen API over HTTPS and adds the token, appends notes to `API-GAPS.md` |
 | page | `web-test/app/` (Flutter web) | the screens; it never sees the token |
 
 The endpoint (`local` or `cloud`) is chosen once when the server starts and cannot be changed from the page. Each endpoint has its own token file (owner only, mode 600). The token is read from that file on every request, goes only into the `Authorization` header of the request to the API, and is never on a command line, in a log line, in a reply, in a served file or in the notes file.
@@ -23,19 +23,19 @@ Notes go to `projects/web-test-server/API-GAPS.md` (created by the first note).
 
 ## 2. First time on the local endpoint: from nothing to a result on screen
 
-The local endpoint needs the read API running (`docs/API.md`, section 2, steps up to `./api-run.sh`).
+The local endpoint is the installed catalog at `https://localhost` ([TEST-GUIDE.md](../../docs/TEST-GUIDE.md)). Its address is `HTTPS_URL` in `cat-ctl.conf`. Every endpoint address is `https://`, and its certificate must be trusted by this machine.
 
 | Step | Who | Status | Directory | Command | Expected | If it differs |
 |------|-----|--------|-----------|---------|----------|---------------|
-| 1 | You | Once | `catalog-server` | `bash tests/web-test.test.sh` | last line `passed 44, failed 0` | send the lines that start with `FAIL` |
+| 1 | You | Once | `catalog-server` | `bash tests/web-test.test.sh` | last line `passed 52, failed 0` | send the lines that start with `FAIL` |
 | 2 | You | Once | `catalog-server` | `./web-test/web-test.sh build` | `dart pub get`, `flutter pub get` and `flutter build web` each end in `created` or `already`; the first run downloads packages and compiles, and takes minutes | the failing tool prints its own error; run it in its folder (`web-test/server` or `web-test/app`) |
 | 3 | You | Each session | `catalog-server` | `./api-token.sh` | `token: already valid` or `token: created` | `no signing key pair`: run `./api-keys.sh` |
-| 4 | You | Each session | `catalog-server` | `./api-run.sh` (terminal 1, asks for sudo, stays busy) | the API listens on `127.0.0.1:8480` | see `docs/API.md`, section 2 |
-| 5 | You | Each session | `catalog-server` | `./web-test/web-test.sh --check` (terminal 2) | every line is `log`, last line `check: everything is in place` | each failing line names the script to run: `run api-token.sh`, `run api-run.sh`, `run web-test.sh build` |
-| 6 | You | Each session | `catalog-server` | `./web-test/web-test.sh run` (terminal 2, stays busy) | `listening on http://127.0.0.1:8490 endpoint local http://127.0.0.1:8480` | a check line names what is wrong (section 5) |
-| 7 | You | Each session | browser | open `http://127.0.0.1:8490/` | a green banner `Endpoint: local (http://127.0.0.1:8480)` and three tabs | no page: look at terminal 2 |
+| 4 | You | Each session | `catalog-server` | `./cat-ctl.sh status all` (asks for sudo) | `https://localhost: answers 401 without a token`; exit `0` | `./cat-ctl.sh start all` |
+| 5 | You | Each session | `catalog-server` | `./web-test/web-test.sh --check` | every line is `log`, last line `check: everything is in place` | each failing line names the script to run: `run api-token.sh`, `run cat-ctl.sh status all`, `run web-test.sh build` |
+| 6 | You | Each session | `catalog-server` | `./web-test/web-test.sh run` (stays busy) | `listening on http://127.0.0.1:8490 endpoint local https://localhost` | a check line names what is wrong (section 5) |
+| 7 | You | Each session | browser | open `http://127.0.0.1:8490/` | a green banner `Endpoint: local (https://localhost)` and four tabs | no page: look at the terminal of step 6 |
 | 8 | You | Each session | browser | on a tab, enter values and press the button | the result lists, or a defined error message (section 5) | see section 5 |
-| 9 | You | End | terminals | Ctrl-C in terminal 2, then in terminal 1 | both programs stop | |
+| 9 | You | End | terminal of step 6 | Ctrl-C | the web test server stops; the catalog keeps running | |
 
 What to enter:
 
@@ -44,8 +44,11 @@ What to enter:
 | Bundle batch | one `bundle:version` per line; `novarc-bundle-` is added when missing | found records and a not-found list |
 | Bundle list | free-text `bundle`, `stage`, `per_page`; `released` as a choice any, true or false; then Search | items, `Total: N, page P`, Next and Previous |
 | Robots | one `robot_id` or `bucket:robot_id` per line; `bucket` is the full bucket name, for example `novarc-data-us-west-2-novai-test` | each robot with bundles, components and other packages, and a not-found list |
+| Robot search | `bundle` with its `novarc-bundle-` prefix; optional `version`, `stage`, `per_page`, `buckets` (one full bucket name per line) and `robots` (one `bucket:robot_id` per line) | the robots that have the bundle, `Total: N, page P`, Next and Previous; `No robot matches.` for a total of 0 |
 
-Every `bundle:version` line opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a collapsed panel titled `MOCK SBOM and release notes`; the content is made up by the page, whatever `has_sbom` and `has_release_notes` say.
+The robot search sends every filter as typed and leaves out the empty ones. A real robot appears in it only when it runs ghost 6.1.6 build 207 or later; until then use the mock robots ([DATABASE.md](../../docs/DATABASE.md), section 6).
+
+Every `bundle:version` line, and every item of the robot search, opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a collapsed panel titled `MOCK SBOM and release notes`; the content is made up by the page, whatever `has_sbom` and `has_release_notes` say.
 
 ### After a change to the page
 
@@ -65,7 +68,7 @@ The web test server reads the page files from disk on every request and sends `c
 | 1 | You | To do | page | tick Timing, Request details and Statistics in the Diagnostics panel, then make a lookup | for the lookup: `browser <ms> ms; token ..., api ..., total ... ms`, and `sent: <METHOD> <path> query=<keys> body=<bytes> auth=present; reply: <status> <content type> <bytes> bytes`; a row per route with count, errors, min, avg, p95, max | send what you see |
 | 2 | You | To do | page | read the `browser` time of a lookup of up to 200 items on the local endpoint | under 2000 ms | send the numbers |
 | 3 | You | To do | browser developer tools, Network tab | open a lookup request and its Headers | no `Authorization` header and no token text anywhere in the request or the reply | stop and tell me: this is a defect |
-| 4 | You | To do | terminal 1 | Ctrl-C the API, then make a lookup | `Endpoint local: the API server cannot be reached; start it with api-run.sh.` | send what you see |
+| 4 | You | To do | `catalog-server` | `./cat-ctl.sh stop server`, then make a lookup; afterwards `./cat-ctl.sh start server` | `Endpoint local: the API server cannot be reached; check it with cat-ctl.sh status all.` | send what you see |
 | 5 | You | To do | `catalog-server` | `./api-token.sh --new --ttl 1`, wait 35 seconds (the API allows 30 seconds of clock leeway), then make a lookup | `Endpoint local: the token was refused; run api-token.sh.` | send what you see |
 | 6 | You | To do | `catalog-server` | `./api-token.sh --new`, then make a lookup | the result again, with no restart of the server | send what you see |
 | 7 | You | To do | page | type a note in the notes field of a tab and save | `Note saved.`; a new line `- <time> [<screen>] <text>` at the end of `projects/web-test-server/API-GAPS.md` | send what you see |
@@ -83,7 +86,7 @@ Use it when the cloud API exists.
 | 3 | You | Each session | `catalog-server` | `./web-test/web-test.sh run --endpoint cloud` | `listening on http://127.0.0.1:8490 endpoint cloud https://...` | a check line names what is wrong |
 | 4 | You | Each session | browser | open `http://127.0.0.1:8490/` | an orange banner `Endpoint: cloud (https://...)` | |
 
-The cloud endpoint needs no local API and no `./api-token.sh`. The 2-second limit applies to the local endpoint only; for the cloud the Diagnostics panel shows the times.
+The cloud endpoint needs no local catalog and no `./api-token.sh`. The 2-second limit applies to the local endpoint only; for the cloud the Diagnostics panel shows the times.
 
 ---
 
@@ -93,12 +96,12 @@ The cloud endpoint needs no local API and no `./api-token.sh`. The 2-second limi
 |---------|-------|------------|
 | `unknown endpoint: NAME (choose from local,cloud)` | the name is not in `ENDPOINT_NAMES` | use a listed name |
 | `endpoint cloud: no address set in web-test.conf` | `ENDPOINT_cloud_URL` is empty | set it (section 4, step 1) |
-| `endpoint address must be https (http is allowed only for 127.0.0.1 and localhost)` | a plain `http://` address that is not local | use `https://` |
+| `endpoint address must be https` | an `http://` address, on this machine too | use `https://` |
 | `endpoint address must not hold a user name or password`, `... must have no path other than /`, `... must have no query or fragment` | the address has more than a host and port | give the base address only |
 | `token file is missing: PATH` | the endpoint's token file does not exist | local: `./api-token.sh`; cloud: section 4, step 2 |
 | `token file must have mode 600 and be yours: PATH` | wrong mode or owner | `chmod 600` the file (it must be yours) |
 | `local: the token is not valid: run api-token.sh` | expired or missing token | `./api-token.sh` |
-| `local: nothing answers on 127.0.0.1:8480: run api-run.sh` | the API is not running | `./api-run.sh` |
+| `local: the catalog does not answer at https://localhost over trusted HTTPS: run cat-ctl.sh status all` | the catalog or its HTTPS front is stopped, or its certificate is not trusted | `./cat-ctl.sh status all`, then `./cat-ctl.sh start all` |
 | `web port: something already listens on 127.0.0.1:8490` | the server runs already, or another program has the port | stop it, or change `WEB_BIND` |
 | `web root is missing: PATH: run web-test.sh build` | the page is not built | `./web-test/web-test.sh build` |
 | `flutter build web: web support is off` | Flutter's web support is switched off | `flutter config --enable-web` |
@@ -110,7 +113,7 @@ Messages on the page:
 | `HTTP <status> <code>: <message>` | the API refused the request (for example 400 for an empty list, more than 200 pairs, a bad `stage`); the form stays usable |
 | `Endpoint local: the token was refused; run api-token.sh.` | the API answered 401 on the local endpoint |
 | `Endpoint <name>: the token was refused; renew the file named for <name> in web-test.conf.` | 401 on another endpoint |
-| `Endpoint local: the API server cannot be reached; start it with api-run.sh.` | the web test server cannot reach the local API |
+| `Endpoint local: the API server cannot be reached; check it with cat-ctl.sh status all.` | the web test server cannot reach the local API |
 | `Endpoint <name>: the API server cannot be reached; check the address in web-test.conf and the network.` | the same for another endpoint |
 | `The web test server cannot be reached; check that it is still running.` | the page cannot reach its own server |
 | `HTTP <status>: The reply was not the expected JSON.` | the reply was not what the page expects |
@@ -119,7 +122,7 @@ Messages on the page:
 
 ## 6. Limits of this prototype
 
-- It reads the catalog through the three API routes only and changes nothing in the catalog. The one file it writes is `API-GAPS.md`.
+- It reads the catalog through the four API routes only and changes nothing in the catalog. The one file it writes is `API-GAPS.md`.
 - The SBOM and release-note content is mock; the API returns only the two flags.
 - `--check` reports whether `flutter build web` can run from Flutter's own settings; only a real `build` proves it.
 - The Diagnostics panel keeps the last 100 lookups of the open page; nothing is saved.

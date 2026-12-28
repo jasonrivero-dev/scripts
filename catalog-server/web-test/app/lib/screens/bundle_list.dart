@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../api_client.dart';
@@ -8,12 +6,12 @@ import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
 import '../widgets/mock_panel.dart';
+import '../widgets/pager.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
 
 const listPath = '/proxy/bundle-versions';
 const listScreen = 'bundle-list';
-const firstPage = 1;
 const anyReleased = 'any';
 
 class BundleListScreen extends StatefulWidget {
@@ -130,10 +128,8 @@ class _BundleListScreenState extends State<BundleListScreen> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    final Map<dynamic, dynamic>? data = _decode(result);
+    final data = decodePage(result);
     final items = (data?['items'] as List?) ?? const [];
-    final total = data?['total'] as int? ?? 0;
-    final perPage = data?['per_page'] as int? ?? 0;
     final header = <Widget>[
       _form(),
       const SizedBox(height: 16),
@@ -141,7 +137,13 @@ class _BundleListScreenState extends State<BundleListScreen> {
         ErrorDisplay(failure: result, endpoint: widget.endpoint),
       if (result is ApiOk && data == null)
         const ErrorDisplay(failure: ApiFailure(ApiFailureKind.unexpectedReply)),
-      if (data != null) _pager(total, perPage),
+      if (data != null)
+        Pager(
+          data: data,
+          page: _page,
+          busy: _busy,
+          onPage: (page) => _load(_filters, page),
+        ),
       if (result is ApiOk) RawJson(body: result.body),
     ];
     return ListView.builder(
@@ -160,38 +162,6 @@ class _BundleListScreenState extends State<BundleListScreen> {
       },
     );
   }
-
-  Map<dynamic, dynamic>? _decode(ApiResult? result) {
-    if (result is! ApiOk) return null;
-    try {
-      final json = jsonDecode(result.body);
-      return json is Map ? json : null;
-    } on FormatException {
-      return null;
-    }
-  }
-
-  Widget _pager(int total, int perPage) => Row(
-    children: [
-      Text('Total: $total, page $_page', key: const Key('list-summary')),
-      const SizedBox(width: 16),
-      OutlinedButton(
-        key: const Key('list-previous'),
-        onPressed: _busy || _page <= firstPage
-            ? null
-            : () => _load(_filters, _page - 1),
-        child: const Text('Previous'),
-      ),
-      const SizedBox(width: 8),
-      OutlinedButton(
-        key: const Key('list-next'),
-        onPressed: _busy || _page * perPage >= total
-            ? null
-            : () => _load(_filters, _page + 1),
-        child: const Text('Next'),
-      ),
-    ],
-  );
 
   Widget _item(BuildContext context, Object? item) {
     if (item is! Map) return const SizedBox.shrink();

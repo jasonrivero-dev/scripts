@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 import 'package:web_test_server/config.dart';
@@ -22,9 +23,8 @@ class Seen {
 }
 
 class Stub {
-  Stub._(this.server, this.secure);
+  Stub._(this.server);
   final HttpServer server;
-  final bool secure;
   final seen = <Seen>[];
   int status = 200;
   String body = '{"ok":true}';
@@ -32,16 +32,13 @@ class Stub {
   Duration delay = Duration.zero;
   String? redirectTo;
 
-  static Future<Stub> start({SecurityContext? context}) async {
-    final server =
-        context == null
-            ? await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-            : await HttpServer.bindSecure(
-              InternetAddress.loopbackIPv4,
-              0,
-              context,
-            );
-    final stub = Stub._(server, context != null);
+  static Future<Stub> start(SecurityContext context) async {
+    final server = await HttpServer.bindSecure(
+      InternetAddress.loopbackIPv4,
+      0,
+      context,
+    );
+    final stub = Stub._(server);
     server.listen(stub._handle);
     return stub;
   }
@@ -72,19 +69,26 @@ class Stub {
     }
   }
 
-  Uri get url => Uri(
-    scheme: secure ? 'https' : 'http',
-    host: '127.0.0.1',
-    port: server.port,
-  );
+  Uri get url => Uri(scheme: 'https', host: '127.0.0.1', port: server.port);
 
   Future<void> stop() => server.close(force: true);
+}
+
+void makeCertificate(Directory dir) {
+  final made = Process.runSync('openssl', [
+    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1'],
+    ...['-keyout', '${dir.path}/key.pem', '-out', '${dir.path}/cert.pem'],
+    ...['-subj', '/CN=127.0.0.1'],
+    ...['-addext', 'subjectAltName=IP:127.0.0.1'],
+  ]);
+  if (made.exitCode != 0) throw StateError('openssl failed: ${made.stderr}');
 }
 
 Config configFor(
   Uri api,
   String tokenFile, {
   int maxBody = 65536,
+  int maxSearchBody = 262144,
   int timeout = 10,
   String name = 'local',
 }) => Config.fromArgs([
@@ -106,6 +110,8 @@ Config configFor(
   '4096',
   '--proxy-body-max-bytes',
   '$maxBody',
+  '--proxy-search-body-max-bytes',
+  '$maxSearchBody',
   '--api-timeout-seconds',
   '$timeout',
 ]);
@@ -123,18 +129,33 @@ Request front(
 );
 
 void main() {
+  late Directory certDir;
+  late SecurityContext serverTls;
+  late SecurityContext clientTls;
   late Directory dir;
   late String tokenFile;
   late Stub stub;
   late http.Client client;
   late List<String> logs;
 
+  setUpAll(() {
+    certDir = Directory.systemTemp.createTempSync('web-test-cert');
+    makeCertificate(certDir);
+    serverTls =
+        SecurityContext()
+          ..useCertificateChain('${certDir.path}/cert.pem')
+          ..usePrivateKey('${certDir.path}/key.pem');
+    clientTls =
+        SecurityContext()..setTrustedCertificates('${certDir.path}/cert.pem');
+  });
+  tearDownAll(() => certDir.deleteSync(recursive: true));
+
   setUp(() async {
     dir = Directory.systemTemp.createTempSync('web-test-proxy');
     tokenFile = '${dir.path}/token';
     File(tokenFile).writeAsStringSync('$token\n');
-    stub = await Stub.start();
-    client = http.Client();
+    stub = await Stub.start(serverTls);
+    client = IOClient(HttpClient(context: clientTls));
     logs = [];
   });
   tearDown(() async {
@@ -146,17 +167,33 @@ void main() {
   Handler handlerFor(
     Uri api, {
     int maxBody = 65536,
+    int maxSearchBody = 262144,
     int timeout = 10,
     String name = 'local',
   }) => buildHandler(
-    configFor(api, tokenFile, maxBody: maxBody, timeout: timeout, name: name),
+    configFor(
+      api,
+      tokenFile,
+      maxBody: maxBody,
+      maxSearchBody: maxSearchBody,
+      timeout: timeout,
+      name: name,
+    ),
     token: TokenSource(tokenFile),
     client: client,
     log: logs.add,
   );
 
-  Handler handler({int maxBody = 65536, int timeout = 10}) =>
-      handlerFor(stub.url, maxBody: maxBody, timeout: timeout);
+  Handler handler({
+    int maxBody = 65536,
+    int maxSearchBody = 262144,
+    int timeout = 10,
+  }) => handlerFor(
+    stub.url,
+    maxBody: maxBody,
+    maxSearchBody: maxSearchBody,
+    timeout: timeout,
+  );
 
   void expectNoToken(Response response, String body) {
     expect(body, isNot(contains(token)));
@@ -327,7 +364,7 @@ void main() {
     test(
       'a redirect from the API is not followed and is relayed as received',
       () async {
-        final other = await Stub.start();
+        final other = await Stub.start(serverTls);
         addTearDown(other.stop);
         stub.redirectTo = '${other.url}/elsewhere';
         final response = await handler()(
@@ -372,6 +409,7 @@ void main() {
         final cases = {
           ('GET', '/proxy/bundle-versions/batch'): 'POST',
           ('GET', '/proxy/robots/batch'): 'POST',
+          ('GET', '/proxy/robots/search'): 'POST',
           ('POST', '/proxy/bundle-versions'): 'GET',
           ('DELETE', '/proxy/bundle-versions'): 'GET',
           ('PUT', '/proxy/robots/batch'): 'POST',
@@ -446,41 +484,80 @@ void main() {
       expect(response.statusCode, 502);
     });
 
-    test('a self-signed certificate over https gives 502', () async {
-      final certDir = Directory.systemTemp.createTempSync('web-test-cert');
-      addTearDown(() => certDir.deleteSync(recursive: true));
-      final made = Process.runSync('openssl', [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-keyout',
-        '${certDir.path}/key.pem',
-        '-out',
-        '${certDir.path}/cert.pem',
-        '-days',
-        '1',
-        '-subj',
-        '/CN=127.0.0.1',
-        '-addext',
-        'subjectAltName=IP:127.0.0.1',
-      ]);
-      if (made.exitCode != 0) {
-        markTestSkipped('openssl is not available');
-        return;
-      }
-      final context =
-          SecurityContext()
-            ..useCertificateChain('${certDir.path}/cert.pem')
-            ..usePrivateKey('${certDir.path}/key.pem');
-      final secure = await Stub.start(context: context);
-      addTearDown(secure.stop);
-      final response = await handlerFor(secure.url)(
-        front('GET', '/proxy/bundle-versions'),
+    test(
+      'an untrusted certificate gives 502 and the API sees nothing',
+      () async {
+        final strict = http.Client();
+        addTearDown(strict.close);
+        final response = await buildHandler(
+          configFor(stub.url, tokenFile),
+          token: TokenSource(tokenFile),
+          client: strict,
+          log: logs.add,
+        )(front('GET', '/proxy/bundle-versions'));
+        expect(response.statusCode, 502);
+        expect(await response.readAsString(), contains('api_unreachable'));
+        expect(stub.seen, isEmpty);
+      },
+    );
+
+    for (final status in [502, 504]) {
+      test('a bare $status from the HTTPS front is api_unreachable', () async {
+        stub.status = status;
+        stub.contentType = null;
+        stub.body = '';
+        final response = await handler()(
+          front('POST', '/proxy/robots/search', body: '{}'),
+        );
+        expect(response.statusCode, 502);
+        expect(
+          await response.readAsString(),
+          '{"error":"api_unreachable","message":"$messageApiUnreachable"}',
+        );
+        expectDiagnostics(response, api: true);
+      });
+    }
+  });
+
+  group('robot search', () {
+    test(
+      'is relayed to /robots/search with the token and the same body',
+      () async {
+        const request = '{"bundle":"novarc-bundle-mig-8","page":1,"robots":[]}';
+        final response = await handler()(
+          front('POST', '/proxy/robots/search', body: request),
+        );
+        expect(response.statusCode, 200);
+        expect(stub.seen.single.method, 'POST');
+        expect(stub.seen.single.uri.path, '/robots/search');
+        expect(stub.seen.single.body, request);
+        expect(stub.seen.single.headers['authorization'], 'Bearer $token');
+        expectDiagnostics(
+          response,
+          api: true,
+          upstream:
+              'POST /robots/search query= body=${request.length} auth=present',
+        );
+        expectNoToken(response, await response.readAsString());
+      },
+    );
+
+    test('has its own body limit', () async {
+      final body = '{"robots":"${'a' * 40}"}';
+      final search = handler(maxBody: 20, maxSearchBody: 60);
+      final passed = await search(
+        front('POST', '/proxy/robots/search', body: body),
       );
-      expect(response.statusCode, 502);
-      expect(secure.seen, isEmpty);
+      expect(passed.statusCode, 200);
+      final batch = await search(
+        front('POST', '/proxy/robots/batch', body: body),
+      );
+      expect(batch.statusCode, 413);
+      final over = await search(
+        front('POST', '/proxy/robots/search', body: '$body${'b' * 20}'),
+      );
+      expect(over.statusCode, 413);
+      expect(stub.seen, hasLength(1));
     });
   });
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests web-test/web-test.sh with fake dart, flutter and api-token.sh on a private PATH and a private HOME. Never builds, never starts a real server.
+# Tests web-test/web-test.sh with fake dart, flutter, curl and api-token.sh on a private PATH and a private HOME. Never builds, never starts a real server.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -36,7 +36,13 @@ case "$1 $2" in
 esac
 exit 0
 X
-chmod +x "$BIN/dart" "$BIN/flutter"
+cat >"$BIN/curl" <<'X'
+#!/bin/bash
+echo "$*" >>"$FAKE/curl.log"
+[ -f "$FAKE/http_code" ] || { printf 000; exit 60; }
+cat "$FAKE/http_code"
+X
+chmod +x "$BIN/dart" "$BIN/flutter" "$BIN/curl"
 export PATH="$BIN"
 
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
@@ -53,12 +59,11 @@ setup() {
 [ -f "$FAKE/token_ok" ]
 X
   chmod +x "$CAT/api-token.sh"
-  API_PORT="$(free_port)"; WEB_PORT="$(free_port)"
-  sed -i "s|^API_BIND=.*|API_BIND=127.0.0.1:$API_PORT|" "$CAT/api.conf"
+  WEB_PORT="$(free_port)"
   sed -i "s|^WEB_BIND=.*|WEB_BIND=127.0.0.1:$WEB_PORT|" "$WT/web-test.conf"
   printf '%s' "$SECRET" >"$ST/test-token.jwt"; chmod 600 "$ST/test-token.jwt"; chmod 700 "$ST"
   printf '%s' "$SECRET" >"$ST/cloud-token.jwt"; chmod 600 "$ST/cloud-token.jwt"
-  touch "$FAKE/token_ok"
+  touch "$FAKE/token_ok"; printf 401 >"$FAKE/http_code"
   mkdir -p "$WT/app/build/web"; echo '<html>' >"$WT/app/build/web/index.html"
 }
 wt() { "$WT/web-test.sh" "$@" >"$TMP/out" 2>&1; echo $? >"$TMP/rc"; }
@@ -75,8 +80,12 @@ wt --check --endpoint bogus;     check "--endpoint bogus exits 2" rc_is 2; check
 wt --check --endpoint cloud;     check "an empty cloud address exits 1" rc_is 1; check "empty cloud address message" out_has "endpoint cloud: no address set in web-test.conf"
 
 cloud_url http://example.com
-wt --check --endpoint cloud;     check "an http non-local address is refused" rc_is 1
-check "http non-local message matches the server" out_has "endpoint address must be https (http is allowed only for 127.0.0.1 and localhost)"
+wt --check --endpoint cloud;     check "an http address is refused" rc_is 1
+check "http message matches the server" out_has "endpoint address must be https"
+sed -i "s|^ENDPOINT_local_URL=.*|ENDPOINT_local_URL=http://127.0.0.1:8480|" "$WT/web-test.conf"
+wt --check;                      check "http on this machine is refused too" rc_is 1; check "http on this machine: message" out_has "endpoint address must be https"
+check "nothing is sent to an http address" test ! -e "$FAKE/curl.log"
+sed -i "s|^ENDPOINT_local_URL=.*|ENDPOINT_local_URL=|" "$WT/web-test.conf"
 cloud_url https://user:pw@catalog.example.com
 wt --check --endpoint cloud;     check "an address with a user name is refused" out_has "endpoint address must not hold a user name or password"
 cloud_url https://catalog.example.com/api
@@ -96,14 +105,17 @@ wt --check --endpoint cloud;     check "web support off is reported" out_has "we
 rm "$FAKE/web_off"
 
 setup
-listen "$API_PORT"
-wt --check;                      check "local passes with the API up, a valid token and a built page" rc_is 0
+wt --check;                      check "local passes with the catalog up, a valid token and a built page" rc_is 0
 rm "$FAKE/token_ok"
 wt --check;                      check "an invalid local token names api-token.sh" out_has "run api-token.sh"
 touch "$FAKE/token_ok"
-kill "${LISTENERS[-1]}"; sleep 0.2
-wt --check;                      check "a stopped local API names api-run.sh" out_has "run api-run.sh"
-listen "$API_PORT"
+check "the local address is that of the installed catalog" out_has "endpoint local: address https://localhost"
+check "the catalog is asked over https only, without a token" bash -c "grep -q -- '--proto =https .*https://localhost/bundle-versions' '$FAKE/curl.log' && ! grep -qiE 'authorization|$SECRET|-k|insecure' '$FAKE/curl.log'"
+printf 502 >"$FAKE/http_code"
+wt --check;                      check "a stopped catalog behind the front is refused" rc_is 1; check "a stopped catalog names cat-ctl.sh" out_has "run cat-ctl.sh status all"
+rm "$FAKE/http_code"
+wt run;                          check "no answer or an untrusted certificate stops the start" rc_is 1; check "the server was not started" test ! -e "$FAKE/run.args"
+printf 401 >"$FAKE/http_code"
 listen "$WEB_PORT"
 wt --check;                      check "a busy web port is reported" out_has "something already listens on 127.0.0.1:$WEB_PORT"
 rm -rf "$WT/app/build"
@@ -123,15 +135,14 @@ sleep 0.05; touch "$WT/app/lib/main.dart"
 wt build;                        check "a newer page source rebuilds" out_has "flutter build web: created"
 
 setup
-listen "$API_PORT"
 wt run;                          check "run exits 0 through the fake dart" rc_is 0
 A="$FAKE/run.args"
 check "run starts the server script" has "bin/server.dart" "$A"
 check "run passes the endpoint name" has "--endpoint-name" "$A"
-check "run passes the local API address" has "http://127.0.0.1:$API_PORT" "$A"
+check "run passes the local API address" has "https://localhost" "$A"
 check "run passes the token file path" has "$ST/test-token.jwt" "$A"
 check "run passes the bind" has "127.0.0.1:$WEB_PORT" "$A"
-check "run passes the limits" bash -c "grep -qx 500 '$A' && grep -qx 65536 '$A' && grep -qx 10 '$A'"
+check "run passes the limits" bash -c "grep -qx 500 '$A' && grep -qx 65536 '$A' && grep -qx 262144 '$A' && grep -qx 10 '$A'"
 check "no argument is the token" hasnt "$SECRET" "$A"
 check "the screen output has no token" hasnt "$SECRET" "$TMP/out"
 

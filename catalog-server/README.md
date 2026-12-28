@@ -38,7 +38,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `installer-e2e.conf` | `./installer-e2e.sh`, `./installer-preflight.sh` (also read `catalog-host.conf`, `cat-ctl.conf`, `api.conf`) |
 | `prerequisites.conf` | `./install-prerequisites.sh`, `./purge-catalog.sh` |
 | `api.conf` | `./api-keys.sh`, `./api-token.sh`, `./api-client.sh`, `./api-run.sh`, `./local-install.sh`, `./cat-ctl.sh` (role name and secrets file) |
-| `web-test/web-test.conf` | `./web-test/web-test.sh` (also reads `api.conf`) |
+| `web-test/web-test.conf` | `./web-test/web-test.sh` (also reads `api.conf` and `cat-ctl.conf`) |
 | `report.conf` | `./catalog-report.sh` |
 | `robot-verify.conf` | `./robot-verify.sh` |
 | `robot-seed.conf` | `./robot-seed.sh` |

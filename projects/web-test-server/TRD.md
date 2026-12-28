@@ -9,7 +9,7 @@
 
 ## Architecture Overview
 
-One local process, started by one script. It serves the Flutter web page and relays three lookups to the catalog read API, holding the token of the active endpoint on the server side. The browser talks only to this process.
+One local process, started by one script. It serves the Flutter web page and relays four lookups to the catalog read API, holding the token of the active endpoint on the server side. The browser talks only to this process.
 
 ```
 Browser (Flutter web page, mock SBOM / release notes live here)
@@ -19,8 +19,9 @@ web-test server (Dart, shelf)  ──reads on every request──▶  token file
    │   GET  /                      static files of the Flutter build
    │   POST /proxy/bundle-versions/batch ─┐
    │   GET  /proxy/bundle-versions        ├─▶ catalog read API of the active endpoint  (Authorization: Bearer <token of that endpoint>)
-   │                                       local: http://127.0.0.1:8480   cloud: https://<address from web-test.conf>
-   │   POST /proxy/robots/batch          ─┘
+   │                                       local: https://localhost (HTTPS front of the installed catalog)   cloud: https://<address from web-test.conf>
+   │   POST /proxy/robots/batch           │
+   │   POST /proxy/robots/search         ─┘
    │   GET  /endpoint   name, address and kind of the active endpoint (for the banner)
    │   POST /notes   ─▶ appends one line to projects/web-test-server/API-GAPS.md
    │   every proxy reply carries Server-Timing and X-Upstream-Request (page's Diagnostics panel reads them)
@@ -28,11 +29,13 @@ web-test server (Dart, shelf)  ──reads on every request──▶  token file
 (no database, no other network)
 ```
 
-Launcher: `catalog-server/web-test/web-test.sh` (`build`, `run`, `--check`, `--help`; `run --endpoint NAME`) reads `web-test.conf` and `api.conf`, runs the checks of Step 12 for the active endpoint (for `local`: the API answers and `api-token.sh --check`), then starts the server in the foreground.
+Launcher: `catalog-server/web-test/web-test.sh` (`build`, `run`, `--check`, `--help`; `run --endpoint NAME`) reads `web-test.conf` and `api.conf`, runs the checks of Step 12 for the active endpoint (for `local`: `api-token.sh --check` and an answer over trusted HTTPS), then starts the server in the foreground.
 
 Why a server process at all: the API sets no CORS headers and the token must never reach a browser (PRD Constraints, Non-Goals). A page that calls the API directly is therefore not possible.
 
-Existing scripts reused as they are: `api-token.sh` (token), `api-run.sh` (API server), `api-lib.sh` (`load_api_conf`), `api.conf` (`API_BIND`, `STATE_DIR`, `TOKEN_FILE`, `TOKEN_ISSUER`).
+Existing files reused as they are: `api-token.sh` (token), `api-lib.sh` (`load_api_conf`), `api.conf` (`STATE_DIR`, `TOKEN_FILE`), `cat-ctl.conf` (`HTTPS_URL`, `HTTPS_TIMEOUT_SECONDS`). The catalog server is the installed package, managed by `cat-ctl.sh`; this tool never starts or stops it.
+
+The page itself is served over plain HTTP on `127.0.0.1` only. The connection from the web test server to the catalog is always HTTPS, checked against the certificates the machine trusts; the installer of the HTTPS front puts its certificate authority there.
 
 The folder is `catalog-server/web-test/` (Clarifications #1).
 
@@ -48,7 +51,7 @@ The server re-reads the token file on every request, so a token renewed by `api-
 | Page | Flutter web, built with `flutter build web` | Owner's choice; the real UI may be Flutter, so widgets and models can carry over |
 | Server packages | `shelf`, `shelf_static`, `http`, `test` (dev) | Smallest set: routing by hand, static files, outbound call, unit tests |
 | Page packages | `material_ui`, `http`, `flutter_test` (dev) | Calls to the same-origin server; widget tests run without a browser |
-| Routing | Plain `shelf` handler with a path switch | Four routes; no router package |
+| Routing | Plain `shelf` handler with a path switch | Six routes; no router package |
 | Server start | `dart run` from source through the launcher | No compiled binary to keep current |
 | Mock SBOM and release notes | Generated in the page from the bundle name, version and components | Held by the prototype (PRD Non-Goals); no extra route |
 | Configuration | `web-test.conf` (bash `KEY=value`), read by the launcher, passed to the server as command-line values that are not secret | Project rule: no values inline, no ambient environment |
@@ -80,6 +83,7 @@ Fields: UTC time (RFC 3339, seconds), screen name (one of `bundle-batch`, `bundl
 | `NOTE_MAX_CHARS` | 500 |
 | `NOTE_BODY_MAX_BYTES` | 4096 |
 | `PROXY_BODY_MAX_BYTES` | 65536 (the API's own limit is 64 KB and answers 413) |
+| `PROXY_SEARCH_BODY_MAX_BYTES` | 262144 (the API's own limit for the robot search, 256 KB: more than 1000 robots must reach the API to get its 400) |
 | `API_TIMEOUT_SECONDS` | 10 |
 
 ### Endpoints (in `web-test.conf`)
@@ -88,14 +92,14 @@ Fields: UTC time (RFC 3339, seconds), screen name (one of `bundle-batch`, `bundl
 |-----|-------|
 | `ENDPOINT_NAMES` | `local,cloud` |
 | `DEFAULT_ENDPOINT` | `local` |
-| `ENDPOINT_local_URL` | empty: taken from `API_BIND` of `api.conf` as `http://<API_BIND>` |
+| `ENDPOINT_local_URL` | empty: `HTTPS_URL` of `cat-ctl.conf` (`https://localhost`) |
 | `ENDPOINT_local_TOKEN_FILE` | empty: `STATE_DIR/TOKEN_FILE` of `api.conf` |
 | `ENDPOINT_cloud_URL` | empty until the cloud API exists; then an `https://` base address |
 | `ENDPOINT_cloud_TOKEN_FILE` | `$HOME/.config/novarc-catalog-api/cloud-token.jwt` |
 
 The endpoint is chosen once, at start, by `run --endpoint NAME` (default `DEFAULT_ENDPOINT`). The launcher resolves its address and token file and passes `--endpoint-name`, `--api-url`, `--token-file` to the server. The page cannot change it, and the proxy never takes a target from a request. The page has no control for the endpoint: the banner is read-only.
 
-Address rules, checked by the launcher and again by the server at start: scheme `https`, or `http` only when the host is `127.0.0.1` or `localhost`; a host; no user name or password; no path other than `/`, no query, no fragment. An empty address for the chosen endpoint stops the start with `endpoint cloud: no address set in web-test.conf`. The token file must have mode 600 (checked by the launcher and the server) and be owned by the owner (checked by the launcher; Clarifications #16).
+Address rules, checked by the launcher and again by the server at start: scheme `https`; a host; no user name or password; no path other than `/`, no query, no fragment. An empty address for the chosen endpoint stops the start with `endpoint cloud: no address set in web-test.conf`. The token file must have mode 600 (checked by the launcher and the server) and be owned by the owner (checked by the launcher; Clarifications #16).
 
 ### Migration Steps
 
@@ -126,9 +130,17 @@ Only these five query keys are forwarded; any other key is dropped. **Response:*
 
 **Request / Response:** as for the batch route, with the API's robot body and reply.
 
-### Diagnostics headers on the three proxy replies
+### `POST /proxy/robots/search`
 
-Added to every reply of the three `/proxy/...` routes, including the prototype's own error replies, never to other paths:
+**Request:** the API's body, relayed byte for byte, at most `PROXY_SEARCH_BODY_MAX_BYTES`. Only `bundle` is required by the API; the page leaves out every empty filter.
+```json
+{"bundle":"novarc-bundle-mig-8","version":"8.0.3","stage":"prod","buckets":["<full bucket name>"],"robots":[{"bucket":"<full bucket name>","robot_id":"NovAI-1113"}],"page":1,"per_page":50}
+```
+**Response:** the API's status and body (`page`, `per_page`, `total`, `items`; each item has `bucket`, `robot_id`, `package`, `version`, `in_catalog`, `released`, `stage`, `snapshot_at`, `last_checked`). The contract is `projects/robot-search/TRD.md` in the catalog-server repository.
+
+### Diagnostics headers on the four proxy replies
+
+Added to every reply of the four `/proxy/...` routes, including the prototype's own error replies, never to other paths:
 
 | Header | Value |
 |--------|-------|
@@ -160,11 +172,11 @@ All use `{"error":"<code>","message":"<fixed text>"}`.
 | 403 | `host_refused`: the `Host` header is not the server's own address |
 | 404 | `not_found`: any other path |
 | 405 | `method_not_allowed`: wrong method on a known path |
-| 413 | `too_large`: request body over `PROXY_BODY_MAX_BYTES` (relayed bodies) or `NOTE_BODY_MAX_BYTES` |
-| 502 | `api_unreachable`: connection refused, timeout (`API_TIMEOUT_SECONDS`), reset, or TLS handshake or certificate failure (bad or expired certificate, name mismatch) |
+| 413 | `too_large`: request body over `PROXY_BODY_MAX_BYTES` or `PROXY_SEARCH_BODY_MAX_BYTES` (relayed bodies) or `NOTE_BODY_MAX_BYTES` |
+| 502 | `api_unreachable`: connection refused, timeout (`API_TIMEOUT_SECONDS`), reset, or TLS handshake or certificate failure (bad or expired certificate, name mismatch), or a 502 or 504 from the HTTPS front, which means the catalog behind it does not answer (the catalog itself never sends these) |
 | 500 | `internal`: anything else, fixed text, no detail |
 
-The page maps these as the PRD's Error display: an API reply (any non-2xx relayed from the API) is shown as status, `error` code and `message`; `api_unreachable` and `token_missing` or a relayed 401 are one sentence each, built from the endpoint's name and kind from `GET /endpoint`. For `local`: `Endpoint local: the API server cannot be reached; start it with api-run.sh.` and `Endpoint local: the token was refused; run api-token.sh.` For `cloud`: `Endpoint cloud: the API server cannot be reached; check the address in web-test.conf and the network.` and `Endpoint cloud: the token was refused; renew the file named for cloud in web-test.conf.`
+The page maps these as the PRD's Error display: an API reply (any non-2xx relayed from the API) is shown as status, `error` code and `message`; `api_unreachable` and `token_missing` or a relayed 401 are one sentence each, built from the endpoint's name and kind from `GET /endpoint`. For `local`: `Endpoint local: the API server cannot be reached; check it with cat-ctl.sh status all.` and `Endpoint local: the token was refused; run api-token.sh.` For `cloud`: `Endpoint cloud: the API server cannot be reached; check the address in web-test.conf and the network.` and `Endpoint cloud: the token was refused; renew the file named for cloud in web-test.conf.`
 
 ## Security
 
@@ -174,9 +186,9 @@ The page maps these as the PRD's Error display: an API reply (any non-2xx relaye
 - **Responses never contain:** the token, the token's path, the API's request headers, a stack trace. Relayed API replies contain what the API returns (the API returns no secrets).
 - **Diagnostics:** the `Server-Timing` and `X-Upstream-Request` headers hold phase times, method, path, query key names, body size and whether a token was sent (`auth=present|none`); never a token, a header value or a body. The panel shows the token as `Bearer ****` or `none`.
 - **Notes:** the server refuses a note whose text contains the token value; the line holds only time, screen and text; it never holds a reply body.
-- **Endpoints:** the target is fixed at start from `web-test.conf`; no request can name another target; a non-local endpoint must be `https://` and Dart's certificate checks stay on (no bad-certificate callback); the address may hold no user name or password; each endpoint has its own token file, owner-only mode 600, and a token is sent only to its own endpoint. The cloud token is read from a file the owner provides; creating it is outside this tool.
+- **Endpoints:** the target is fixed at start from `web-test.conf`; no request can name another target; every endpoint must be `https://` and Dart's certificate checks stay on (no bad-certificate callback); the address may hold no user name or password; each endpoint has its own token file, owner-only mode 600, and a token is sent only to its own endpoint. The cloud token is read from a file the owner provides; creating it is outside this tool.
 - **Local only:** the prototype's own server binds `127.0.0.1`; the `Host` check blocks DNS-rebinding; `POST /notes` also requires `Content-Type: application/json` (a cross-site form cannot send it).
-- **Read-only:** the allow-list is three API routes with fixed methods; there is no generic proxy path. The prototype can change one local file (`API-GAPS.md`) and nothing in the catalog.
+- **Read-only:** the allow-list is four API routes with fixed methods (the robot search is a POST that only reads); there is no generic proxy path. The prototype can change one local file (`API-GAPS.md`) and nothing in the catalog.
 - **New environment variables:** none. New configuration: `web-test.conf` (no secrets), so no `.env.example` entry.
 - **External services:** only the active endpoint (the local catalog API, or the cloud one once it exists), with that endpoint's token. pub.dev is contacted by `pub get` at build time only.
 - **Dependency audit:** the package versions are pinned by `pubspec.lock`; `dart pub outdated` and `dart pub deps` are read at the first build and any advisory is documented, not suppressed.
@@ -184,6 +196,8 @@ The page maps these as the PRD's Error display: an API reply (any non-2xx relaye
 ## Implementation Plan
 
 > Ordered steps. Each step is a commit boundary. All paths are under `catalog-server/web-test/` unless stated.
+
+Steps 1 to 14 are built. Steps 15 to 18 bring the tool to the installed catalog over HTTPS and add the robot search; where an earlier step differs, Steps 15 to 18 apply.
 
 Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptance criterion of their own. They trace to the PRD constraints (no secrets, reuse of the `api-*.sh` scripts) and to the owner's rules (every script has `--help`; instructions are one steps table).
 
@@ -271,6 +285,30 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 - **What:** the owner follows `docs/WEB-TEST.md` against the `local` endpoint (the cloud API does not exist yet; its behavior is covered by the automated tests and a second run once it is deployed); the PRD's live criteria are checked by hand (timing, token absent from browser requests, unreachable API, expired token).
 - **Verify:** the table in `docs/WEB-TEST.md` is green; `API-GAPS.md` holds the owner's notes.
 
+### Step 15: HTTPS to the catalog
+
+- **Files:** `server/lib/config.dart`, `server/lib/proxy.dart`, `web-test.sh`, `web-test.conf`, `app/lib/error_display.dart`, `server/test/{guards,proxy,notes,static}_test.dart`, `app/test/*_test.dart` (addresses and texts), `../tests/web-test.test.sh`
+- **What:** the address rule accepts `https` only, in the server and the launcher, with the message `endpoint address must be https`. The empty `ENDPOINT_local_URL` resolves to `HTTPS_URL` of `cat-ctl.conf`. For `local` the launcher makes one request to `<address>/bundle-versions` with `curl` and no token, limited by `HTTPS_TIMEOUT_SECONDS`: a 401 proves the front, the catalog and the certificate; anything else fails with `local: the catalog does not answer at <address> over trusted HTTPS: run cat-ctl.sh status all`. The proxy maps an upstream 502 or 504 to `api_unreachable`. The local unreachable sentence names `cat-ctl.sh status all`. The use of `API_BIND` is removed from the launcher.
+- **Verify:** `guards_test.dart`: `http://127.0.0.1` and `http://localhost` are refused. `proxy_test.dart`: the stub API runs over HTTPS with a certificate made for the test and trusted only by the test's client; an untrusted certificate gives 502 and the stub sees no request; an upstream 502 and 504 with an empty body give `api_unreachable`; 500 and 503 are relayed unchanged. `error_display_test.dart`: the new sentence. `web-test.test.sh` with a fake `curl`: 401 passes; 502, no answer and a certificate failure each stop the start; no argument of `curl` is the token.
+
+### Step 16: Robot search route
+
+- **Files:** `server/lib/proxy.dart`, `server/lib/config.dart`, `server/lib/server.dart`, `server/lib/notes.dart`, `web-test.conf`, `web-test.sh`, `server/test/{proxy,notes,guards}_test.dart`
+- **What:** the route `POST /proxy/robots/search`; each route carries its own body limit; the new limit is a required option, `--proxy-search-body-max-bytes`; `robot-search` joins the screens a note can name.
+- **Verify:** the body reaches the stub byte for byte with the token; a body between the two limits passes on the search route and gets 413 on the batch route; a body over the search limit gets 413; `GET` gives 405; a note from `robot-search` is saved.
+
+### Step 17: Robot search screen
+
+- **Files:** `app/lib/screens/robot_search.dart`, `app/lib/widgets/pager.dart`, `app/lib/widgets/record_dialog.dart` (title from `package` when there is no `bundle`), `app/lib/screens/bundle_list.dart`, `app/lib/main.dart`, `app/test/robot_search_test.dart`, `app/test/bundle_list_test.dart`, `app/test/error_display_test.dart`
+- **What:** a fourth tab, `Robot search`. Text fields `bundle`, `version`, `stage`, `per_page`; two multi-line fields, `buckets` (one full bucket name per line) and `robots` (one `bucket:robot_id` per line, read by the existing `parseRobots`). Everything is sent as typed: no prefix is added to `bundle`, a `bundle` left empty is not sent, and a `per_page` that is not a whole number is sent as text, so the API's 400 is what is shown. Search goes to page 1; Previous and Next reuse the filters of the last search. The total, page, Previous and Next row moves from the list screen to `pager.dart` and both screens use it. Each item shows `bucket:robot_id`, `package:version`, `in_catalog`, `released`, `stage`, snapshot and last-checked times, and the MOCK panel; tapping it opens every field of the item. A total of 0 shows `No robot matches.`. The Raw JSON switch, notes field and Diagnostics work as on the other screens.
+- **Verify:** widget tests: only filled filters are in the request, with their types; paging to the last page and back; a new search returns to page 1; total 0 shows the sentence; the API's 400 is shown and the form stays usable; an item with `stage` null; 200 items render; the lookup is recorded as `POST /robots/search`. The list screen's tests pass unchanged apart from the address.
+
+### Step 18: Documents and the owner's test
+
+- **Files:** `web-test/docs/WEB-TEST.md`, `web-test/docs/MANUAL-TEST.md`, `catalog-server/README.md`
+- **What:** both documents start from the installed catalog (`cat-ctl.sh status all`) instead of `api-run.sh`; the search tab is in the tables of screens and inputs; the failure steps use `cat-ctl.sh stop server`, `stop https` and the matching `start`. The robot search is tested with the mock robots: `robot-mock.sh generate` and `load` before, `remove` after, because no real robot reports a bundle until it runs ghost 6.1.6 build 207 or later. `MANUAL-TEST.md` is the owner's run; `WEB-TEST.md` is the reference.
+- **Verify:** every command exists; every expected line matches the real output; the owner's run passes against the installed catalog.
+
 ## Test Plan
 
 ### Unit Tests
@@ -287,6 +325,8 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 | Batch screen found / not found | `app/test/bundle_batch_test.dart` | batch criterion |
 | List screen filters and paging, 200 items | `app/test/bundle_list_test.dart` | list criterion, 2 seconds (render side) |
 | Robot screen fields | `app/test/robots_test.dart` | robot criterion |
+| Robot search: filters sent, paging, no match, 400, fields | `app/test/robot_search_test.dart` | robot search, no match, empty filter and refused search criteria |
+| HTTPS only, untrusted certificate, 502 and 504 from the front | `server/test/guards_test.dart`, `server/test/proxy_test.dart` | HTTPS address, untrusted certificate, stopped catalog behind the front |
 | Mock content deterministic and labeled for both flag values | `app/test/mock_content_test.dart` | mock criterion |
 | Same-origin URLs and the result types of `ApiClient` (the diagnostics headers are parsed and tested in Step 10) | `app/test/api_client_test.dart` | all error criteria |
 | Notes field posts with the screen name | `app/test/error_display_test.dart` (notes group) | gap note criterion |
@@ -295,17 +335,17 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 
 | Scenario | Tool | PRD Criterion |
 |----------|------|---------------|
-| Launcher checks, build idempotency, server arguments without the token | `tests/web-test.test.sh` (fake dart, flutter, api-token.sh) | token not on a command line |
-| Server against a stub API in one process, full request through the proxy | `server/test/proxy_test.dart` | all three lookups reach the API with the token |
-| Real API, real token, real browser by the owner: three lookups, the filters, 2-second timing read from the Diagnostics panel, the browser's network tab holds no token, API stopped, token expired | Manual, `docs/WEB-TEST.md` | timing, token in no browser request, unreachable, token refused, live lookups |
+| Launcher checks, build idempotency, server arguments without the token | `tests/web-test.test.sh` (fake dart, flutter, curl, api-token.sh) | token not on a command line |
+| Server against a stub API in one process, full request through the proxy | `server/test/proxy_test.dart` | all four lookups reach the API with the token |
+| Real API, real token, real browser by the owner: four lookups (the robot search with the mock robots), the filters, 2-second timing read from the Diagnostics panel, the browser's network tab holds no token, API stopped, token expired | Manual, `docs/MANUAL-TEST.md` | timing, token in no browser request, unreachable, token refused, live lookups |
 
 Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run is the end-to-end test.
 
 ## Rollout
 
-- [ ] Owner runs `./web-test.sh build` (downloads packages, builds the page)
-- [ ] Owner runs `./web-test.sh run` (`local` endpoint) and follows `docs/WEB-TEST.md`; once the cloud API is deployed: `./web-test.sh run --endpoint cloud`
-- [ ] Smoke test: open the page, run one lookup per screen
+- [x] Owner runs `./web-test.sh build` (downloads packages, builds the page)
+- [x] Owner runs `./web-test.sh run` (`local` endpoint) and follows `docs/MANUAL-TEST.md`
+- [x] Smoke test: open the page, run one lookup per screen
 - [ ] Rollback plan: stop the server (Ctrl-C); delete `catalog-server/web-test/`; nothing else was installed or changed
 
 ## Clarifications
@@ -351,7 +391,7 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 37 | 5 | A reply that is not the expected JSON | `HTTP <status>` and "The reply was not the expected JSON." | user | 2026-12-10 |
 | 38 | 5 | Tab labels and content until Steps 6 to 8 | "Bundle batch", "Bundle list", "Robots"; each shows "This screen is added in a later step." and the notes field | user | 2026-12-10 |
 | 39 | 5 | Notes field after a save or a failure | A save clears the field and shows "Note saved."; a failure keeps the text and shows the error as defined | user | 2026-12-10 |
-| 40 | 5 | Banner format | `Endpoint: local (http://127.0.0.1:8480)`; a `remote` endpoint uses an orange banner | user | 2026-12-10 |
+| 40 | 5 | Banner format | `Endpoint: local (https://localhost)`; a `remote` endpoint uses an orange banner | user | 2026-12-10 |
 | 41 | 5 | Material library for the page | `material_ui` (the supported package; `package:flutter/material.dart` is deprecated in Flutter 3.50.0); added to the page packages | user | 2026-12-10 |
 | 42 | 5 | Package versions | The latest, even where the PRD and TRD name none: the owner owns the project and has told the agent not to stall on package choices | user | 2026-12-10 |
 | 43 | 6 | Input lines | Trimmed; blank lines skipped; a line without a colon is sent with an empty version (the API's 400 is shown) | user | 2026-12-10 |
@@ -380,6 +420,10 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 66 | 13 | Name and place of the final steps document | `catalog-server/web-test/docs/WEB-TEST.md` as the TRD says; it replaces the working file `web-test/server/docs/STEPS.md`, which is deleted so one document owns the procedure | user | 2026-12-10 |
 | 67 | 13 | README test line | The launcher test ends with `passed N, failed 0`, the form the README names | user | 2026-12-10 |
 | 68 | 14 | `released` filter control | A three-choice `SegmentedButton` (any, true, false) replaces the free-text field; `any` is the default and sends no `released` key; the other filters stay free text | user | 2026-12-11 |
+| 69 | 15 | Plain `http://` for a local address | Refused: every endpoint is `https://`, on this machine too (replaces the exception for 127.0.0.1 and localhost in 6 and 8) | user | 2026-12-28 |
+| 70 | 15 | HTTPS for the page itself | No: the page stays at `http://127.0.0.1:8490/`; only the connection to the catalog is HTTPS | user | 2026-12-28 |
+| 71 | 15 | Sign-in | None: the page opens only from the laptop | user | 2026-12-28 |
+| 72 | 16, 17 | Robot search | Added as the fourth lookup | user | 2026-12-28 |
 
 ## Traceability Matrix
 
@@ -388,6 +432,13 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | Batch lookup shows found / not found within 2 s | 2, 5, 6 | `bundle_batch_test.dart`, Diagnostics timing (manual) |
 | List filters, total, paging within 2 s | 2, 5, 7 | `bundle_list_test.dart`, Diagnostics timing (manual) |
 | Robot lookup shows fields within 2 s | 2, 5, 8 | `robots_test.dart`, Diagnostics timing (manual) |
+| Robot search shows the robots, total and paging within 2 s | 16, 17 | `proxy_test.dart`, `robot_search_test.dart`, Diagnostics timing (manual) |
+| Robot search with no match says so | 17 | `robot_search_test.dart` |
+| An empty search filter is not sent | 17 | `robot_search_test.dart` |
+| Refused search (no bundle, no prefix, over 1000 robots) shows the API's 400 | 16, 17 | `proxy_test.dart`, `robot_search_test.dart`, manual |
+| Local address is `https://localhost` | 15 | `web-test.test.sh`, manual |
+| Untrusted certificate: unreachable sentence, no token sent, no plain HTTP | 15 | `proxy_test.dart`, `web-test.test.sh` |
+| Front runs, catalog stopped: unreachable sentence | 15 | `proxy_test.dart`, manual |
 | Over 200 / empty / refused filter shows the API's 400 as defined | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
 | Stub API 503 or 500 shown as defined | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
 | API not reachable shows the sentence naming the endpoint and its hint (local or cloud) | 2, 5 | `proxy_test.dart`, `error_display_test.dart` |
@@ -398,11 +449,11 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | Mock SBOM and release notes, labeled, whatever the flags | 9 | `mock_content_test.dart` |
 | Token in no browser request or served file | 1, 2, 4 | `static_test.dart`, `proxy_test.dart`, manual network tab |
 | Active endpoint's name and address shown on every screen | 2, 5, 12 | `proxy_test.dart` (`/endpoint`), `error_display_test.dart`, `web-test.test.sh` |
-| Bad or empty endpoint address refuses to start | 1, 12 | `guards_test.dart`, `web-test.test.sh` |
+| Bad or empty endpoint address refuses to start | 1, 12, 15 | `guards_test.dart`, `web-test.test.sh` |
 | No endpoint change from the page; no lookup to another address | 1, 2, 5 | `proxy_test.dart` (target fixed; request cannot name one), `error_display_test.dart` (banner read-only) |
 | A token goes only to its own endpoint | 1, 2, 12 | `proxy_test.dart`, `web-test.test.sh` |
 | Token not in server log, command line or written file | 1, 3, 12 | `log_test.dart`, `notes_test.dart`, `web-test.test.sh` |
-| Tool cannot create, change or delete catalog data | 2 | `proxy_test.dart` (only three routes, fixed methods; other paths 404/405) |
+| Tool cannot create, change or delete catalog data | 2 | `proxy_test.dart` (only four routes, fixed methods; other paths 404/405) |
 | A note is added to `API-GAPS.md` with text, screen and time | 3, 5 | `notes_test.dart`, `error_display_test.dart` |
 | P1: open a record's full fields | 11 | `record_dialog` test |
 | P2: raw JSON on demand | 11 | `raw_json` test |

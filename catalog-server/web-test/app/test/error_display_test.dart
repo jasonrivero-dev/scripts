@@ -13,7 +13,7 @@ import 'package:web_test_app/notes_field.dart';
 final origin = Uri.parse('http://127.0.0.1:8490/');
 const local = EndpointInfo(
   name: 'local',
-  address: 'http://127.0.0.1:8480',
+  address: 'https://localhost',
   kind: 'local',
 );
 const cloud = EndpointInfo(
@@ -70,7 +70,7 @@ void main() {
           failure(ApiFailureKind.apiUnreachable, status: 502),
           local,
         ),
-        'Endpoint local: the API server cannot be reached; start it with api-run.sh.',
+        'Endpoint local: the API server cannot be reached; check it with cat-ctl.sh status all.',
       );
     });
 
@@ -184,10 +184,7 @@ void main() {
       );
       await tester.pumpWidget(WebTestApp(client: client));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Endpoint: local (http://127.0.0.1:8480)'),
-        findsOneWidget,
-      );
+      expect(find.text('Endpoint: local (https://localhost)'), findsOneWidget);
       for (final type in [
         TextField,
         FilledButton,
@@ -241,7 +238,7 @@ void main() {
       },
     );
 
-    testWidgets('three tabs with their labels and their screens', (
+    testWidgets('four tabs with their labels and their screens', (
       tester,
     ) async {
       final client = ApiClient(
@@ -250,13 +247,21 @@ void main() {
       );
       await tester.pumpWidget(WebTestApp(client: client));
       await tester.pumpAndSettle();
-      for (final label in ['Bundle batch', 'Bundle list', 'Robots']) {
+      for (final label in [
+        'Bundle batch',
+        'Bundle list',
+        'Robots',
+        'Robot search',
+      ]) {
         expect(find.widgetWithText(Tab, label), findsOneWidget);
       }
       expect(find.byKey(const Key('batch-input')), findsOneWidget);
       await tester.tap(find.widgetWithText(Tab, 'Robots'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('robots-input')), findsOneWidget);
+      await tester.tap(find.widgetWithText(Tab, 'Robot search'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('search-bundle')), findsOneWidget);
     });
 
     testWidgets(

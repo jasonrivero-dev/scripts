@@ -11,7 +11,7 @@ import 'package:web_test_app/screens/bundle_batch.dart';
 final origin = Uri.parse('http://127.0.0.1:8490/');
 const local = EndpointInfo(
   name: 'local',
-  address: 'http://127.0.0.1:8480',
+  address: 'https://localhost',
   kind: 'local',
 );
 

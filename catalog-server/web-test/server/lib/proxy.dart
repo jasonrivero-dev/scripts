@@ -15,16 +15,21 @@ const messageNotFound = 'No such page.';
 const notSent = 'not-sent';
 const proxyQueryKeys = ['page', 'per_page', 'bundle', 'released', 'stage'];
 
+// The HTTPS front sends these when the catalog behind it does not answer; the catalog never does.
+const frontUnreachableStatuses = {502, 504};
+
 class ProxyRoute {
-  const ProxyRoute(this.method, this.apiPath);
+  const ProxyRoute(this.method, this.apiPath, {this.search = false});
   final String method;
   final String apiPath;
+  final bool search;
 }
 
 const proxyRoutes = {
   '/proxy/bundle-versions/batch': ProxyRoute('POST', '/bundle-versions/batch'),
   '/proxy/bundle-versions': ProxyRoute('GET', '/bundle-versions'),
   '/proxy/robots/batch': ProxyRoute('POST', '/robots/batch'),
+  '/proxy/robots/search': ProxyRoute('POST', '/robots/search', search: true),
 };
 
 double _ms(Stopwatch watch) => watch.elapsedMicroseconds / 1000;
@@ -35,6 +40,7 @@ class Proxy {
     required this.token,
     required this.client,
     required this.maxBodyBytes,
+    required this.maxSearchBodyBytes,
     required this.timeout,
   });
 
@@ -42,6 +48,7 @@ class Proxy {
   final TokenSource token;
   final http.Client client;
   final int maxBodyBytes;
+  final int maxSearchBodyBytes;
   final Duration timeout;
 
   Future<Response> handle(Request request, ProxyRoute route) async {
@@ -81,14 +88,15 @@ class Proxy {
     }
 
     final body = <int>[];
+    final limit = route.search ? maxSearchBodyBytes : maxBodyBytes;
     if (route.method == 'POST') {
       final declared = request.contentLength;
-      if (declared != null && declared > maxBodyBytes) {
+      if (declared != null && declared > limit) {
         return finish(errorReply(413, 'too_large', messageTooLarge));
       }
       await for (final chunk in request.read()) {
         body.addAll(chunk);
-        if (body.length > maxBodyBytes) {
+        if (body.length > limit) {
           return finish(errorReply(413, 'too_large', messageTooLarge));
         }
       }
@@ -130,6 +138,11 @@ class Proxy {
         return http.Response.fromStream(streamed);
       }).timeout(timeout);
       durations['api'] = _ms(apiWatch);
+      if (frontUnreachableStatuses.contains(reply.statusCode)) {
+        return finish(
+          errorReply(502, 'api_unreachable', messageApiUnreachable),
+        );
+      }
       final type = reply.headers['content-type'];
       return finish(
         Response(

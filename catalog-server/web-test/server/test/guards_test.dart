@@ -13,13 +13,14 @@ List<String> validArgs({
   final values = <String, String>{
     'bind': '127.0.0.1:8490',
     'endpoint-name': 'local',
-    'api-url': 'http://127.0.0.1:8480',
+    'api-url': 'https://localhost',
     'token-file': '/tmp/token',
     'notes-file': '/tmp/notes.md',
     'web-root': '/tmp/web',
     'note-max-chars': '500',
     'note-body-max-bytes': '4096',
     'proxy-body-max-bytes': '65536',
+    'proxy-search-body-max-bytes': '262144',
     'api-timeout-seconds': '10',
     ...override,
   };
@@ -39,7 +40,8 @@ void main() {
       expect(config.bind.host, '127.0.0.1');
       expect(config.bind.port, 8490);
       expect(config.endpointName, 'local');
-      expect(config.apiUrl.toString(), 'http://127.0.0.1:8480');
+      expect(config.apiUrl.toString(), 'https://localhost');
+      expect(config.proxySearchBodyMaxBytes, 262144);
       expect(config.noteMaxChars, 500);
       expect(config.apiTimeoutSeconds, 10);
     });
@@ -54,6 +56,7 @@ void main() {
       'note-max-chars',
       'note-body-max-bytes',
       'proxy-body-max-bytes',
+      'proxy-search-body-max-bytes',
       'api-timeout-seconds',
     ]) {
       test('a missing --$option is refused and named', () {
@@ -113,17 +116,14 @@ void main() {
   });
 
   group('validateEndpointAddress', () {
-    test('accepts https and loopback http', () {
+    test('accepts https, on this machine too', () {
       expect(
         validateEndpointAddress('https://catalog.example.com').host,
         'catalog.example.com',
       );
       expect(validateEndpointAddress('https://catalog.example.com/').path, '/');
-      expect(validateEndpointAddress('http://127.0.0.1:8480').port, 8480);
-      expect(
-        validateEndpointAddress('http://localhost:8480').host,
-        'localhost',
-      );
+      expect(validateEndpointAddress('https://localhost').port, 443);
+      expect(validateEndpointAddress('https://127.0.0.1:8443').port, 8443);
     });
 
     final refused = {
@@ -131,6 +131,8 @@ void main() {
       '   ': msgAddressEmpty,
       'https://': msgAddressNoHost,
       'http://catalog.example.com': msgAddressScheme,
+      'http://127.0.0.1:8480': msgAddressScheme,
+      'http://localhost:8480': msgAddressScheme,
       'ftp://catalog.example.com': msgAddressScheme,
       'catalog.example.com': msgAddressNoHost,
       'https://user:secret@catalog.example.com': msgAddressUserInfo,
@@ -179,9 +181,10 @@ void main() {
         chmod('000');
         expect(TokenSource(path).read(), isNull);
       },
-      skip: Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
-          ? 'root can read any file'
-          : false,
+      skip:
+          Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+              ? 'root can read any file'
+              : false,
     );
 
     test('checkTokenFile accepts mode 600', () {
@@ -243,22 +246,25 @@ void main() {
       expect((await handler(withHost('LOCALHOST:8490'))).statusCode, 200);
     });
 
-    test('refuses another host, another port and a missing host with 403 host_refused', () async {
-      for (final host in [
-        'evil.example.com',
-        'evil.example.com:8490',
-        '127.0.0.1:9999',
-        '127.0.0.1',
-        null,
-      ]) {
-        final response = await handler(withHost(host));
-        expect(response.statusCode, 403);
-        expect(
-          await response.readAsString(),
-          '{"error":"host_refused","message":"$messageHostRefused"}',
-        );
-      }
-    });
+    test(
+      'refuses another host, another port and a missing host with 403 host_refused',
+      () async {
+        for (final host in [
+          'evil.example.com',
+          'evil.example.com:8490',
+          '127.0.0.1:9999',
+          '127.0.0.1',
+          null,
+        ]) {
+          final response = await handler(withHost(host));
+          expect(response.statusCode, 403);
+          expect(
+            await response.readAsString(),
+            '{"error":"host_refused","message":"$messageHostRefused"}',
+          );
+        }
+      },
+    );
   });
 
   test(

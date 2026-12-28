@@ -23,7 +23,7 @@ void main() {
     '--endpoint-name',
     'local',
     '--api-url',
-    'http://127.0.0.1:1',
+    'https://127.0.0.1:1',
     '--token-file',
     tokenFile,
     '--notes-file',
@@ -36,6 +36,8 @@ void main() {
     '4096',
     '--proxy-body-max-bytes',
     '65536',
+    '--proxy-search-body-max-bytes',
+    '262144',
     '--api-timeout-seconds',
     '1',
   ]);
