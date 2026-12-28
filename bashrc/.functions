@@ -1,6 +1,21 @@
 # ==============================================================================
 # Constants
 # ==============================================================================
+# shellcheck source=../lib/dev-log-lib
+_FUNCTIONS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 1
+_FUNCTIONS_LOG_LIB="${_FUNCTIONS_DIR}/../lib/dev-log-lib"
+if [[ ! -r "$_FUNCTIONS_LOG_LIB" ]]; then
+    _FUNCTIONS_LOG_LIB="${HOME}/dev/scripts/lib/dev-log-lib"
+fi
+if [[ -r "$_FUNCTIONS_LOG_LIB" ]]; then
+    source "$_FUNCTIONS_LOG_LIB" || return 1
+elif ! command -v log >/dev/null 2>&1 || ! command -v warn >/dev/null 2>&1 || ! command -v error >/dev/null 2>&1; then
+    printf 'Error: Could not find lib/dev-log-lib or existing log/warn/error functions.\n' >&2
+    return 1
+fi
+unset _FUNCTIONS_DIR
+unset _FUNCTIONS_LOG_LIB
+
 DOWNLOAD_DIR="${HOME}/dev/downloads"
 LEFT_IP="10.64.0.221"
 RIGHT_IP="10.64.0.188"
@@ -67,14 +82,14 @@ _resolve_server() {
             _SRV_USER="$CATALOG_DEV_USER"
             ;;
         *)
-            echo "❌ Error: Invalid or missing target." >&2
-            echo "$usage_msg" >&2
+            error "Invalid or missing target."
+            error "$usage_msg"
             return 1
             ;;
     esac
 
     if [[ ! -r "$_SRV_KEY" ]]; then
-        echo "❌ Error: SSH key is missing or unreadable: $_SRV_KEY" >&2
+        error "SSH key is missing or unreadable: $_SRV_KEY"
         return 1
     fi
 
@@ -86,7 +101,7 @@ connect_server() {
     local _SRV_HOST _SRV_USER _SRV_KEY
     _resolve_server "$1" "Usage: connect_server <novplan|licensing|edge-licensing-web|cat-dev|novai-test|catalog-dev>" || return 1
 
-    echo "🌐 Connecting to $1 Box ($_SRV_HOST) as $_SRV_USER..."
+    log "Connecting to $1 Box ($_SRV_HOST) as $_SRV_USER..."
     ssh -i "$_SRV_KEY" "${_SRV_USER}@${_SRV_HOST}"
 }
 
@@ -100,12 +115,12 @@ cp_server() {
     local dest="${3:-/home/${_SRV_USER}/}"
 
     if [[ -z "$source" ]]; then
-        echo "❌ Error: Please specify the file or directory you want to copy." >&2
-        echo "$usage" >&2
+        error "Please specify the file or directory you want to copy."
+        error "$usage"
         return 1
     fi
 
-    echo "🚀 Uploading '$source' to ${_SRV_USER}@${_SRV_HOST}:${dest}..."
+    log "Uploading '$source' to ${_SRV_USER}@${_SRV_HOST}:${dest}..."
     scp -r -i "$_SRV_KEY" "$source" "${_SRV_USER}@${_SRV_HOST}:${dest}"
 }
 
@@ -120,12 +135,12 @@ exec_server() {
     local cmd="$*"
 
     if [[ -z "$cmd" ]]; then
-        echo "❌ Error: Please specify the command to run." >&2
-        echo "$usage" >&2
+        error "Please specify the command to run."
+        error "$usage"
         return 1
     fi
 
-    echo "⚙️  Running on $target Box ($_SRV_HOST) as $_SRV_USER: $cmd"
+    log "Running on $target Box ($_SRV_HOST) as $_SRV_USER: $cmd"
     ssh -i "$_SRV_KEY" "${_SRV_USER}@${_SRV_HOST}" "$cmd"
 }
 
@@ -146,8 +161,8 @@ fetch_and_deploy_celeste() {
     local TARGET_IP=""
 
     usage() {
-        echo "Usage: fetch_and_deploy_celeste [version] [os-arch] [side]"
-        echo "  side: 'left' (221), 'right' (188), or 'any'"
+        log "Usage: fetch_and_deploy_celeste [version] [os-arch] [side]"
+        log "  side: 'left' (221), 'right' (188), or 'any'"
     }
 
     if [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]] || [[ -z "$1" ]]; then
@@ -262,16 +277,16 @@ deploy_plc() {
     local REMOTE_HOST="${TARGET_USER}@${TARGET_IP}"
 
     # 1. Build locally
-    echo "--- Building Workspace ($BUILD_MODE) ---"
+    log "--- Building Workspace ($BUILD_MODE) ---"
     cargo build $RELEASE_FLAG || return 1
 
     # 2. Deploy to targeted machine
-    echo "--- Deploying ($BUILD_MODE) to $SIDE Machine ($TARGET_IP) ---"
+    log "--- Deploying ($BUILD_MODE) to $SIDE Machine ($TARGET_IP) ---"
     
-    echo "1. Ensuring remote directory exists: $TARGET_DIR"
+    log "1. Ensuring remote directory exists: $TARGET_DIR"
     ssh "$REMOTE_HOST" "mkdir -p $TARGET_DIR" || return 1
 
-    echo "2. Copying binaries from target/$BUILD_MODE..."
+    log "2. Copying binaries from target/$BUILD_MODE..."
     # Copying the four established workspace tools
     scp target/$BUILD_MODE/plc-msg-recv \
         target/$BUILD_MODE/plc-msg-send \
@@ -279,10 +294,10 @@ deploy_plc() {
         target/$BUILD_MODE/novai-msg-recv \
         "$REMOTE_HOST:$TARGET_DIR/" || return 1
 
-    echo "3. Setting execution permissions..."
+    log "3. Setting execution permissions..."
     ssh "$REMOTE_HOST" "chmod +x $TARGET_DIR/*" || return 1
 
-    echo "--- Deployment Complete ($BUILD_MODE) to $SIDE. Tools in $TARGET_DIR ---"
+    log "--- Deployment Complete ($BUILD_MODE) to $SIDE. Tools in $TARGET_DIR ---"
 }
 
 # ==============================================================================
@@ -292,13 +307,94 @@ deploy_plc() {
 stash() {
     # Check if a comment argument was passed
     if [ -z "$1" ]; then
-        echo "❌ Error: You must provide a stash comment!"
-        echo "Usage: stash \"your comment here\""
+        error "You must provide a stash comment!"
+        log "Usage: stash \"your comment here\""
         return 1
     fi
 
     # Execute the stash push including untracked files (-u)
     git stash push -u -m "$1"
+}
+
+# Merge a remote base branch into the current branch after checking repository state.
+merge_base_branch() {
+    local base_branch="${1:-main}"
+    local remote="${2:-origin}"
+    local current_branch=""
+    local git_dir=""
+    local state_file=""
+    local state_path=""
+    local status_output=""
+    local ancestry_status=0
+
+    if [[ $# -gt 2 || -z "$base_branch" || -z "$remote" ]]; then
+        error "Usage: merge_base_branch [base-branch] [remote]"
+        return 2
+    fi
+
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        error "Not inside a Git repository."
+        return 1
+    fi
+
+    git_dir="$(git rev-parse --absolute-git-dir)" || return 1
+    for state_file in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD rebase-merge rebase-apply; do
+        state_path="${git_dir}/${state_file}"
+        if [[ -e "$state_path" ]]; then
+            error "Another Git operation (${state_file}) is already in progress. Finish or abort it first."
+            return 1
+        fi
+    done
+
+    current_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)" || current_branch=""
+    if [[ -z "$current_branch" ]]; then
+        error "Detached HEAD state. Check out a branch first."
+        return 1
+    fi
+
+    if [[ "$current_branch" == "$base_branch" ]]; then
+        log "You are already on '${base_branch}'. Nothing to merge."
+        return 0
+    fi
+
+    if ! status_output="$(git status --porcelain)"; then
+        error "Could not check the working tree status."
+        return 1
+    fi
+
+    if [[ -n "$status_output" ]]; then
+        error "Working tree has uncommitted changes. Commit or stash them before merging."
+        return 1
+    fi
+
+    log "Fetching ${remote}/${base_branch}..."
+    if ! git fetch "$remote" "$base_branch"; then
+        error "Failed to fetch '${remote}/${base_branch}'."
+        return 1
+    fi
+
+    if git merge-base --is-ancestor "${remote}/${base_branch}" HEAD; then
+        log "Already up to date with '${remote}/${base_branch}'. Nothing to do."
+        return 0
+    else
+        ancestry_status=$?
+        if [[ "$ancestry_status" -ne 1 ]]; then
+            error "Could not compare HEAD with '${remote}/${base_branch}'."
+            return "$ancestry_status"
+        fi
+    fi
+
+    log "Merging '${remote}/${base_branch}' into '${current_branch}'..."
+    if git merge --no-edit "${remote}/${base_branch}"; then
+        log "Successfully merged '${remote}/${base_branch}' into '${current_branch}'."
+    else
+        error "Merge stopped due to conflicts."
+        error "Conflicted files:"
+        git diff --name-only --diff-filter=U >&2
+        error "Resolve conflicts, run 'git add <files>', then 'git commit'."
+        error "Or abort with: git merge --abort"
+        return 1
+    fi
 }
 
 # Smart display, reset, and apply/pop git stashes
@@ -315,13 +411,13 @@ stash_apply() {
     raw_list=$(git stash list)
 
     if [[ -z "$raw_list" ]]; then
-        echo "ℹ️ No stashes found in this repository."
+        log "No stashes found in this repository."
         return 0
     fi
 
     # 2. Display hyper-clean output using awk parsing
-    echo "--- Available Stashes ---"
-    echo "$raw_list" | awk -F': ' '
+    log "--- Available Stashes ---"
+    printf '%s\n' "$raw_list" | awk -F': ' '
     {
         match($1, /[0-9]+/)
         idx = substr($1, RSTART, RLENGTH)
@@ -331,38 +427,38 @@ stash_apply() {
         for (i=4; i<=NF; i++) comment = comment ": " $i
         printf " [%s] %s -> %s\n", idx, branch_ctx, comment
     }'
-    echo "-------------------------"
+    log "-------------------------"
 
     # 3. Prompt user for the index number
     local index
-    echo -n "Enter index to $action: "
-    read index
+    printf 'Enter index to %s: ' "$action"
+    read -r index
 
     # 4. Input validation
     if [[ ! "$index" =~ ^[0-9]+$ ]]; then
-        echo "❌ Error: '$index' is not a valid number."
+        error "'$index' is not a valid number."
         return 1
     fi
 
     if ! git stash list | grep -q "^stash@{$index}:"; then
-        echo "❌ Error: Stash index [$index] does not exist."
+        error "Stash index [$index] does not exist."
         return 1
     fi
 
     # 5. SMART CHECK: Is the working directory dirty?
     if [[ -n $(git status --porcelain) ]]; then
-        echo -n "⚠️ You have uncommitted changes. Hard reset workspace first? (y/N): "
+        printf 'You have uncommitted changes. Hard reset workspace first? (y/N): '
         read -r response
         if [[ "$response" =~ ^[Yy]$ ]]; then
-            echo "💥 Wiping uncommitted modifications..."
+            warn "Wiping uncommitted modifications..."
             git reset --hard HEAD && git clean -fd
         else
-            echo "⏩ Proceeding without reset (Git will attempt to merge)..."
+            warn "Proceeding without reset (Git will attempt to merge)..."
         fi
     fi
 
     # 6. Execute the Git command
-    echo "⚡ Executing: git stash $action stash@{$index}"
+    log "Executing: git stash $action stash@{$index}"
     git stash "$action" "stash@{$index}"
 }
 
@@ -388,21 +484,21 @@ setcursor() {
 
   # 3. If no argument is provided, display current size and exit
   if [ -z "$1" ]; then
-    echo "Current size: $current_size ($current_label)"
-    echo "Usage: setcursor <size>"
-    echo "Common sizes: 24 (Default), 48 (Medium), 64 (Large), 96 (Huge)"
+    log "Current size: $current_size ($current_label)"
+    log "Usage: setcursor <size>"
+    log "Common sizes: 24 (Default), 48 (Medium), 64 (Large), 96 (Huge)"
     return 0
   fi
   
   # 4. Check if the input is strictly numbers
   if ! [[ "$1" =~ ^[0-9]+$ ]]; then
-    echo "Error: Cursor size must be a number (e.g., 48)."
+    error "Cursor size must be a number (e.g., 48)."
     return 1
   fi
   
   # 5. Check if the number is within a safe range (16 to 128)
   if [ "$1" -lt 16 ] || [ "$1" -gt 128 ]; then
-    echo "Error: Please choose a size between 16 and 128 to prevent interface glitches."
+    error "Please choose a size between 16 and 128 to prevent interface glitches."
     return 1
   fi
   
@@ -419,7 +515,7 @@ setcursor() {
     *)  new_label="Custom" ;;
   esac
 
-  echo "Mouse pointer changed from $current_size ($current_label) to $1 ($new_label)!"
+  log "Mouse pointer changed from $current_size ($current_label) to $1 ($new_label)!"
 }
 
 update_vscode() {
@@ -428,26 +524,26 @@ update_vscode() {
     # 1. Push current directory onto the stack and move to Downloads
     if pushd ~/Downloads > /dev/null; then
 
-        echo "=== Downloading latest VS Code Debian package ==="
+        log "=== Downloading latest VS Code Debian package ==="
         if wget -O vscode_latest_amd64.deb "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64"; then
 
-            echo "=== Installing VS Code package ==="
+            log "=== Installing VS Code package ==="
             if sudo dpkg -i vscode_latest_amd64.deb; then
                 # Clean up the installer binary to save space
                 rm vscode_latest_amd64.deb
             else
-                echo "Error: Installation failed. Installer kept in ~/Downloads." >&2
+                error "Installation failed. Installer kept in ~/Downloads."
                 rc=1
             fi
         else
-            echo "Error: Download failed." >&2
+            error "Download failed."
             rc=1
         fi
 
         # 2. Pop directory stack to return to the original working directory
         popd > /dev/null
     else
-        echo "Error: Could not access ~/Downloads directory." >&2
+        error "Could not access ~/Downloads directory."
         return 1
     fi
 
@@ -483,9 +579,9 @@ random_dark_bg() {
     local chosen_color="${colors[$rand_index]}"
 
     # Send the escape sequence to the terminal to change the background color dynamically
-    echo -ne "\e]11;${chosen_color}\a"
+    printf '\033]11;%s\007' "$chosen_color"
 }
 incog() {
   google-chrome --incognito "$@"
 }
-echo "Functions loaded"
+log "Functions loaded"
