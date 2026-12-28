@@ -129,6 +129,8 @@ that mistake again. This file compounds over time.
   packages, accounts, database setup, migrations and the tool that runs them) arrives in its package or in the package's own
   installer script (as PHIL's `package/install.sh` runs `apt` and then `dpkg -i`). `catalog-host.sh` uploads the package, runs that
   installer and checks the result. Never propose installing a tool on a host, or copying a repository script to it, as a step.
+- **Test guides have one fixed form.** Copy boxes for every value, no prose, a checkbox per step: `~/.claude/CLAUDE.md`,
+  "Instructions given to the owner". Model: `catalog-server/web-test/docs/MANUAL-TEST.md`.
 - **No garbage left behind.** Code, options, tests, docs, conf keys and files that nothing uses are deleted in the same
   change that makes them unused (for example an option added for a plan that was dropped), and named in the report.
 

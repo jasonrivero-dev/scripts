@@ -19,10 +19,10 @@ See [two](sub/TWO.md#part-b), [other repo](../../b/B.md), [script](../run.sh), [
 <script>alert(1)</script>
 
 ## Steps
-| Step | Who | Status | Command | Note | Expected | If it differs |
+| Step | Where | Status | Command | Note | Expected | If it differs |
 |---|---|---|---|---|---|---|
-| 1 | Owner | [ ] | `echo a \| cat` | a note | `a` | stop |
-| 2 | Owner | [x] | open **the page** | | it opens | |
+| 1 | terminal 1 | [ ] | `echo a \| cat` | a note | `a` | stop |
+| 2 | browser | [x] | open **the page**<br>name: `a`<br>`b` | | it opens | |
 
 | Name | Value |
 |---|---|
@@ -47,6 +47,8 @@ check "a missing file is no link and is reported" bash -c "grep -q 'does not exi
 check "a web link stays" has 'href="https://example.com/x.md"' "$O"
 check "a script in a document cannot run: only the page's own is allowed" bash -c "grep -q \"script-src 'sha256-\" '$O' && ! grep -q \"script-src[^;]*unsafe\" '$O'"
 check "a table of steps becomes cards, ticks kept" bash -c "[ \$(grep -o '<article class=\"card\">' '$O' | wc -l) -eq 2 ] && [ \$(grep -o 'class=\"tick\"[^>]*checked' '$O' | wc -l) -eq 1 ]"
+check "where comes first, the tick stands before the expected result" bash -c "grep -q '<b class=\"number\">1</b><div><p class=\"where\">Where: terminal 1</p><div class=\"command\">' '$O' && grep -q 'done\"></div><div class=\"results\">' '$O'"
+check "values after a label share one copy box" bash -c "tr '\\n' '~' <'$O' | grep -q '<span class=\"label\">name</span><pre>a~b</pre><button'"
 check "a pipe in a command is kept" has '<pre>echo a | cat</pre>' "$O"
 check "another table stays a table" has '<table>' "$O"
 check "one ignore line per repository" bash -c "[ \$(grep -cx '/local/html/' '$A/.gitignore') -eq 1 ] && [ \$(grep -cx '/local/html/' '$B/.gitignore') -eq 1 ] && git -C '$A' check-ignore -q local/html/docs/ONE.html"
@@ -86,7 +88,8 @@ check "a wrong step number stops with a message, the old page stays" bash -c "[ 
 if command -v node >/dev/null; then
   node "$HERE/test-step-guide.js" "$G" >"$OUT"; cat "$OUT"
   check "ticking, skipping, returning and clearing work" hasnt FAIL "$OUT"
-  check "document.js has no syntax error" node --check "$HERE/document.js"
+  node "$HERE/test-document.js" >"$OUT"; cat "$OUT"
+  check "a document keeps its ticks and marks all steps up to one" hasnt FAIL "$OUT"
 fi
 echo "passed $PASSES, failed $FAILS"
 [ "$FAILS" -eq 0 ]

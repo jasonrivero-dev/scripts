@@ -11,11 +11,18 @@ async function copy(button) {
 }
 document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", () => copy(b)));
 
-document.querySelectorAll(".tick").forEach((tick, i) => {
-  const key = `${i} ${tick.closest(".card").querySelector("pre, .action").textContent}`;
+const ticks = [...document.querySelectorAll(".tick")];
+const keyOf = (tick, i) => `${tick.closest(".card").querySelector(".number").textContent} ${i}`;
+function save() {
+  ticks.forEach((tick, i) => { state[keyOf(tick, i)] = tick.checked; });
+  localStorage.setItem(STORE, JSON.stringify(state));
+}
+ticks.forEach((tick, i) => {
+  const key = keyOf(tick, i);
   if (key in state) tick.checked = state[key];
-  tick.addEventListener("change", () => {
-    state[key] = tick.checked;
-    localStorage.setItem(STORE, JSON.stringify(state));
+  tick.addEventListener("change", save);
+  tick.closest(".card").querySelector(".upto").addEventListener("click", () => {
+    ticks.slice(0, i + 1).forEach(t => { t.checked = true; });
+    save();
   });
 });

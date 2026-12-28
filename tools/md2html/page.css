@@ -41,8 +41,13 @@ blockquote { margin: 16px 0; padding: 2px 18px; border-left: 4px solid var(--lin
 table { border-collapse: collapse; }
 th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
 th { background: var(--side); }
-.card { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
-.card .mark { display: flex; flex-direction: column; gap: 8px; align-items: center; padding-top: 12px; }
+.card { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 12px; padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.card .label { min-width: 84px; padding-top: 12px; font-weight: 600; }
+.card .number { text-align: center; padding-top: 10px; }
+.card .where { margin: 10px 0 12px; font-size: 17px; font-weight: 600; color: var(--accent); }
+.card .mark { display: flex; justify-content: center; align-items: flex-start; padding-top: 13px; }
+.card .tick { margin: 0; }
+.card .upto { float: right; margin: 8px 0 0 16px; padding: 3px 10px; font-size: 13px; color: var(--soft); }
 .card .action { font-size: 17px; margin: 10px 0; }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--soft); font-size: 14px; }
 
