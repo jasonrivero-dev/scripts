@@ -15,6 +15,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `./catalog-host.sh` | Installs the packaged catalog on the catalog host over ssh and checks it: `check`, `aws-cli`, `install`, `config`, `status`, `start`, `stop`, `restart`, `logs`, `purge`. | [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md) |
 | `./installer-e2e.sh`, `./installer-preflight.sh` | Runs the packaged installer through its cases on the catalog host over ssh and removes the catalog from it (wipes the host; `./e2e.sh --only installer`); the pre-flight checks first that it can start. | [docs/INSTALLER-E2E.md](docs/INSTALLER-E2E.md) |
 | `./catalog-report.sh` | Read-only report of the catalog database; `--robot` prints one robot or the robots of a bucket. | [docs/DATABASE.md](docs/DATABASE.md), section 4 |
+| `./robot-verify.sh` | Compares every robot's report on S3 with what the catalog stored for it; reads only. | [docs/ROBOT-VERIFY.md](docs/ROBOT-VERIFY.md) |
 | `./api-e2e.sh` | Restarts the packaged read API service, reads the synthetic robot through `POST /robots/batch` and removes the robot. | [docs/E2E-RUN.md](docs/E2E-RUN.md), phase 16 |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the bundle mapping on the robot views, removes it. | [docs/DATABASE.md](docs/DATABASE.md), section 5 |
 | `./robot-mock.sh` | Generates mock robot reports of every kind (one bundle, three bundles, no bundle, distro only) and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
@@ -31,7 +32,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 
 | File | Read by |
 |------|---------|
-| `database.conf` | `./local-install.sh`, `./local-test-db.sh`, `./cat-ctl.sh`, `./catalog-report.sh`, `./robot-seed.sh`, `./purge-catalog.sh` |
+| `database.conf` | `./local-install.sh`, `./local-test-db.sh`, `./cat-ctl.sh`, `./catalog-report.sh`, `./robot-verify.sh`, `./robot-seed.sh`, `./purge-catalog.sh` |
 | `cat-ctl.conf` | `./cat-ctl.sh` (keys listed in [docs/CAT-CTL.md](docs/CAT-CTL.md), section 6) |
 | `catalog-host.conf` | `./catalog-host.sh` (keys listed in [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md), section Settings), `./cat-ctl.sh deploy` |
 | `installer-e2e.conf` | `./installer-e2e.sh`, `./installer-preflight.sh` (also read `catalog-host.conf`, `cat-ctl.conf`, `api.conf`) |
@@ -39,6 +40,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `api.conf` | `./api-keys.sh`, `./api-token.sh`, `./api-client.sh`, `./api-run.sh`, `./local-install.sh`, `./cat-ctl.sh` (role name and secrets file) |
 | `web-test/web-test.conf` | `./web-test/web-test.sh` (also reads `api.conf`) |
 | `report.conf` | `./catalog-report.sh` |
+| `robot-verify.conf` | `./robot-verify.sh` |
 | `robot-seed.conf` | `./robot-seed.sh` |
 | `robot-mock.conf`, `robot-mock.words` | `./robot-mock.sh` (the words file feeds the generated package names) |
 
