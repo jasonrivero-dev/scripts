@@ -17,7 +17,9 @@ mkdir -p "$R/lib" "$R/catalog-server" "$BIN" "$FAKE"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 mkdir -p "$R/catalog-server/lib"
 cp "$SRC/catalog-host.sh" "$SRC/catalog-host.conf" "$SRC/cat-ctl.conf" "$SRC/api.conf" "$SRC/database.conf" "$SRC/aws-cli-team.pub" "$R/catalog-server/"
-cp "$SRC/lib/host-aws.sh" "$SRC/lib/host-install.sh" "$SRC/lib/host-sync-config.sh" "$SRC/lib/host-status.sh" "$SRC/lib/host-service.sh" "$SRC/lib/dpkg-wait.sh" "$R/catalog-server/lib/"
+cp "$SRC/lib/host-aws.sh" "$SRC/lib/host-install.sh" "$SRC/lib/host-sync-config.sh" "$SRC/lib/host-status.sh" "$SRC/lib/host-service.sh" "$SRC/lib/dpkg-wait.sh" "$SRC/lib/host-web.sh" "$SRC/lib/web-conf.sh" "$SRC/lib/deb-content.sh" "$R/catalog-server/lib/"
+mkdir -p "$R/catalog-server/web-test/package" "$R/catalog-server/local/deb"
+WEBC="$R/catalog-server/web-test/package/package.conf"; WEBDEBS="$R/catalog-server/local/deb"
 cp "$SRC/sync-profiles.awk" "$R/catalog-server/"
 S="$R/catalog-server/catalog-host.sh"
 C="$R/catalog-server/catalog-host.conf"
@@ -27,7 +29,7 @@ sed -i "s|^SECRETS_FILE=.*|SECRETS_FILE=$TMP/DB.secrets|" "$R/catalog-server/dat
 BC="$R/catalog-server/cat-ctl.conf"; AC="$R/catalog-server/api.conf"
 cp "$BC" "$TMP/cat-ctl.conf.pristine"; cp "$AC" "$TMP/api.conf.pristine"
 H="$TMP/host"; DEBDIR="$TMP/catalog/target/debian"; DEBVER="$TMP/debver"; export H FAKE
-for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp basename wc tee test true timeout ls find tail chmod cmp; do
+for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp basename wc tee test true sha256sum md5sum xargs timeout ls find tail chmod cmp; do
   ln -s "$(type -P "$t")" "$BIN/$t"
 done
 cat >"$BIN/ssh" <<'X'
@@ -47,6 +49,7 @@ exec "$@"
 X
 cat >"$BIN/dpkg-query" <<'X'
 #!/bin/bash
+if [ "$1" = --control-show ]; then cat "$H/ctl.$2.$3" 2>/dev/null; exit; fi
 for n; do :; done
 if [ -s "$H/pkg.$n" ]; then cat "$H/pkg.$n"; exit 0; fi
 [ "$n" = novarc-catalog-sync ] && [ -s "$H/pkg" ] || exit 1
@@ -58,11 +61,11 @@ echo "dpkg $*" >>"$FAKE/dpkg.log"
 if [ -s "$H/lock.count" ]; then n="$(cat "$H/lock.count")"; if [ "$n" -gt 0 ]; then echo $((n - 1)) >"$H/lock.count"; echo "dpkg: error: dpkg frontend lock was locked by another process with pid 1" >&2; exit 2; fi; fi
 [ -e "$H/dpkg.fail" ] && exit 1
 if [ "$1" = --purge ]; then
-  rm -f "$H/pkg.$2"; [ "$2" != novarc-catalog-sync ] || rm -f "$H/pkg"; [ "$2" != novarc-catalog-server ] || rm -f "$H/catalog-install"; exit 0
+  rm -f "$H/pkg.$2"; rm -f "$H/ctl.$2".*; [ "$2" != novarc-catalog-web-test ] || rm -rf "$H/web-etc" "$H/web.active"; [ "$2" != novarc-catalog-sync ] || rm -f "$H/pkg"; [ "$2" != novarc-catalog-server ] || rm -f "$H/catalog-install"; exit 0
 fi
 [ "$1" = -i ] || exit 0
 shift
-for f; do b="$(basename "$f" .deb)"; n="${b%%_*}"; v="$(cut -d_ -f2 <<<"$b")"; echo "$v" >"$H/pkg.$n"; [ "$n" != novarc-catalog-sync ] || echo "$v" >"$H/pkg"; done
+for f; do b="$(basename "$f" .deb)"; n="${b%%_*}"; v="$(cut -d_ -f2 <<<"$b")"; echo "$v" >"$H/pkg.$n"; (cd "$FAKE_CONTENT" && [ ! -e "$n" ] || md5sum "$n") >"$H/ctl.$n.md5sums"; [ "$n" != novarc-catalog-sync ] || echo "$v" >"$H/pkg"; done
 exit 0
 X
 cat >"$BIN/install" <<'X'
@@ -90,10 +93,22 @@ exit "$(cat "$H/installer.rc" 2>/dev/null || echo 0)"
 X
 cat >"$BIN/dpkg-deb" <<'X'
 #!/bin/bash
-case "$2" in *catalog-server_*) b="$(basename "$2" .deb)"; cut -d_ -f2 <<<"$b" ;; *) cat "$DEBVER_FILE" ;; esac
+if [ "$1" = -I ]; then exit 2; fi
+if [ "$1" = -x ]; then b="$(basename "$2")"; cp "$FAKE_CONTENT/${b%%_*}" "$3/" 2>/dev/null; exit 0; fi
+case "$2" in *catalog-server_*|*web-test_*) b="$(basename "$2" .deb)"; cut -d_ -f2 <<<"$b" ;; *) cat "$DEBVER_FILE" ;; esac
 X
 cat >"$BIN/systemctl" <<'X'
 #!/bin/bash
+u="${*: -1}"
+if [ "$u" = novarc-catalog-web-test.service ]; then
+  [ "$1" = is-active ] || echo "$1" >>"$FAKE/web.log"
+  case "$1" in
+    is-active) [ -e "$H/web.active" ]; exit $? ;;
+    start|restart) [ -e "$H/web.fail" ] || touch "$H/web.active" ;;
+    stop) rm -f "$H/web.active" ;;
+  esac
+  exit 0
+fi
 case "$1" in
   is-enabled) [ "$(cat "$H/timer.enabled" 2>/dev/null)" = enabled ]; exit $? ;;
   is-active) [ "$(cat "$H/timer.active" 2>/dev/null)" = active ]; exit $? ;;
@@ -102,6 +117,7 @@ esac
 X
 cat >"$BIN/journalctl" <<'X'
 #!/bin/bash
+case "$*" in *web-test*) echo "journal web $*"; exit 0 ;; esac
 cat "$H/journal.run" 2>/dev/null
 X
 cat >"$BIN/aws" <<'X'
@@ -138,6 +154,7 @@ cat >"$TMP/tools/curl" <<'X'
 #!/bin/bash
 echo "curl $*" >>"$FAKE/curl.log"
 [ -e "$H/curl.fail" ] && exit 22
+case "$*" in *http_code*) case "$*" in *https://localhost*) cat "$H/https.code" 2>/dev/null || echo 401 ;; *) cat "$H/page.code" 2>/dev/null || echo 200 ;; esac; exit 0 ;; esac
 out=""; url=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
 echo "payload of $url" >"$out"
 X
@@ -167,6 +184,22 @@ chmod +x "$TMP/tools"/*
 PINNED="$(sed -n 's/^AWS_CLI_KEY_FINGERPRINT=//p' "$SRC/catalog-host.conf")"; export TMP PINNED
 for t in curl gpg unzip apt-get uname; do cp "$TMP/tools/$t" "$BIN/$t"; done
 
+cat >"$R/catalog-server/api-token.sh" <<'X'
+#!/bin/bash
+echo "api-token $*" >>"$FAKE/token.log"
+f="$STATE/$2-token.jwt"
+[ -e "$FAKE/token.fail" ] && exit 1
+case "$*" in *--check*) [ -s "$f" ] && [ ! -e "$FAKE/token.ended" ] || exit 1; echo "token: already valid (expires 2026-12-29T12:00:00Z, $f)"; exit 0 ;; esac
+if [ -s "$f" ] && [ ! -e "$FAKE/token.ended" ] && [[ "$*" != *--new* ]]; then echo "token: already valid"; exit 0; fi
+(umask 077; echo "SECRETTOKEN$RANDOM$RANDOM" >"$f"); rm -f "$FAKE/token.ended"; echo "token: created"
+X
+chmod +x "$R/catalog-server/api-token.sh"
+export STATE="$TMP/state" FAKE_CONTENT="$TMP/content"; mkdir -p "$FAKE_CONTENT"
+web_on() { # the dev host also gets the web test app
+  sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=dev#" "$C"
+  sed "s#^WEB_ETC_DIR=.*#WEB_ETC_DIR=$H/web-etc#; s#^WEB_STATE_DIR=.*#WEB_STATE_DIR=$H/web-notes#" "$SRC/web-test/package/package.conf" >"$WEBC"
+  mkdir -p "$H/web-etc"; touch "$WEBDEBS/novarc-catalog-web-test_1.0.0+aaa_amd64.deb"
+}
 run() { PATH="$BIN" "$S" "$@" >"$TMP/out" 2>&1 </dev/null; echo $? >"$TMP/rc"; }
 rc() { cat "$TMP/rc"; }
 wipe() { [ -d "$1" ] && find "$1" -mindepth 1 -delete; return 0; }
@@ -181,6 +214,8 @@ reset() {
   sed -i "s#^INSTALLER=.*#INSTALLER=$H/catalog-install#; s#^CTL=.*#CTL=$BIN/catalog-ctl#" "$C"; cp "$BIN/catalog-install" "$H/catalog-install"
   sed -i "s#^CATALOG_REPO=.*#CATALOG_REPO=$TMP/catalog#" "$BC"
   cp "$BIN/aws.keep" "$BIN/aws"; chmod +x "$BIN/aws"
+  cp "$SRC/web-test/package/package.conf" "$WEBC"; sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=none#" "$C"
+  wipe "$WEBDEBS"; wipe "$FAKE_CONTENT"; rm -f "$TMP/state/"*-token.jwt; cp "$TMP/tools/curl" "$BIN/curl"
 }
 BUCKET_KEYS="swr-test novai-test novai-prod cat-prod"
 host_installed() { # a host with everything in place and a healthy sync
@@ -575,11 +610,13 @@ check "config on an unreachable host exits 1" has "config: cannot reach dev-host
 inst_host; run config
 check "config: no ARN in any ssh, scp or sudo argument or in the output" bash -c "! grep -q 'role/test' '$FAKE/calls.log' '$FAKE/sudo.log' '$TMP/out'"
 
+source "$HERE/catalog-host-web.cases.sh"
+
 DOC="$SRC/docs/CATALOG-HOST.md"
 doc_state() {
-  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg
+  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg; web_on
   case "$1" in
-    healthy) host_installed ;;
+    healthy) run --env dev install; host_installed ;;
     F1) reset; dev_ready ;;
     F2) drop_debs ;;
     F3) rm -f "$TMP/state/jwt-public.pem" ;;

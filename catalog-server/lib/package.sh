@@ -7,7 +7,7 @@ pkg_deb() { # newest built .deb of the package named $1
   ls -t "$CATALOG_REPO/$DEB_DIR/$1"_*.deb 2>/dev/null | head -1
 }
 
-install_package() { # $1 package, $2 built binary (relative to the repository), $3 installed binary; reinstalls when the binary differs
+install_package() { # $1 package, $2 built binary (relative to the repository), $3 installed binary; reinstalls when the binary or another packaged file differs
   local name="$1" deb want have built installed reinst=()
   deb="$(pkg_deb "$name")"
   [ -n "$deb" ] || { error "install: no $name package in $CATALOG_REPO/$DEB_DIR (run: $PROG_NAME build --deb)"; return 1; }
@@ -15,7 +15,7 @@ install_package() { # $1 package, $2 built binary (relative to the repository), 
   have="$(dpkg-query -W -f='${Version}' "$name" 2>/dev/null)"
   if [ "$have" = "$want" ]; then
     built="$(sha256sum "$CATALOG_REPO/$2" 2>/dev/null | cut -d' ' -f1)"; installed="$(sha256sum "$3" 2>/dev/null | cut -d' ' -f1)"
-    if [ -n "$built" ] && [ "$built" = "$installed" ]; then log "package: already installed ($name $have)"; return 0; fi
+    if [ -n "$built" ] && [ "$built" = "$installed" ] && same_content "$name" "$deb"; then log "package: already installed ($name $have)"; return 0; fi
     reinst=(--reinstall)
   fi
   need_sudo || return 1
@@ -83,7 +83,8 @@ cmd_build() {
   (cd "$CATALOG_REPO" && clean_env cargo deb -p "$SERVER_DEB_PACKAGE") || { error "cargo deb failed for $SERVER_DEB_PACKAGE"; return 1; }
   log "package: $(pkg_deb "$PACKAGE_NAME")"
   log "package: $(pkg_deb "$SERVER_PACKAGE_NAME")"
-  check_server_package "$(pkg_deb "$SERVER_PACKAGE_NAME")"
+  check_server_package "$(pkg_deb "$SERVER_PACKAGE_NAME")" || return 1
+  build_web_package
 }
 
 cmd_deploy() { # build --deb, then the host script's install for the chosen env; stops when the build or its content check fails

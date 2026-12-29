@@ -1,0 +1,9 @@
+Package: @WEB_PACKAGE_NAME@
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Novarc
+Depends: libc6, ca-certificates, passwd
+Section: misc
+Priority: optional
+Description: Web test app of the catalog read API
+ Server and page of the test tool; it reads the catalog on the same machine.

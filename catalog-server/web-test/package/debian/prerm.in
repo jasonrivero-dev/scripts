@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = remove ]; then
+    systemctl disable --now --quiet @WEB_UNIT@ || true
+fi

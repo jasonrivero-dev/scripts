@@ -19,6 +19,10 @@ cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 cp "$SRC/sync-profiles.awk" "$R/catalog-server/"
 cp "$SRC/cat-ctl.sh" "$SRC/cat-ctl.conf" "$SRC/database.conf" "$SRC/api.conf" "$SRC/protected-lib.sh" "$R/catalog-server/"
 cp -R "$SRC/lib" "$R/catalog-server/"
+W="$R/catalog-server/web-test"; WEBDEB="$R/catalog-server/local/deb"
+mkdir -p "$W/server/bin" "$W/server/lib" "$W/app/lib" "$W/app/web"; cp -R "$SRC/web-test/package" "$SRC/web-test/web-test.conf" "$W/"
+touch "$W/server/bin/server.dart" "$W/app/lib/main.dart"; for d in server app; do touch "$W/$d/pubspec.yaml" "$W/$d/pubspec.lock"; done
+printf '#!/bin/bash\necho "web-test.sh $*" >>"$FAKE/calls.log"\n[ -f "$FAKE/fail_page" ] && exit 1\nmkdir -p "$(dirname "$0")/app/build/web"; echo page >"$(dirname "$0")/app/build/web/index.html"\n' >"$W/web-test.sh"; chmod +x "$W/web-test.sh"
 sed -i "s|^PROGRESS_POLL_SECONDS=.*|PROGRESS_POLL_SECONDS=0.05|; s|^PROGRESS_HEARTBEAT_SECONDS=.*|PROGRESS_HEARTBEAT_SECONDS=1|" "$R/catalog-server/cat-ctl.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|" "$R/catalog-server/api.conf"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$R/catalog-server/database.conf"
@@ -29,7 +33,7 @@ sed -i "s|^RUN_BINARY=.*|RUN_BINARY=$TMP/opt/novarc/catalog/catalog-sync|; s|^RU
 sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$C|; s|^SYSTEM_LOG_DIR=.*|SYSTEM_LOG_DIR=$TMP/syslog|; s|^DROPIN_DIR=.*|DROPIN_DIR=$TMP/run/timer.d|" "$R/catalog-server/cat-ctl.conf"
 sed -i "s|^SERVER_RUN_BINARY=.*|SERVER_RUN_BINARY=$TMP/opt/novarc/catalog/catalog-server|" "$R/catalog-server/cat-ctl.conf"
 B="$R/catalog-server/cat-ctl.sh"
-for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp find fold; do
+for t in bash sh env grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm rmdir mktemp date touch cp chmod mv stat basename ls tee seq wc sleep test ln sha256sum diff cmp find fold xargs md5sum; do
   ln -s "$(command -v "$t")" "$BIN/$t"
 done
 fake() { cat >"$BIN/$1"; chmod +x "$BIN/$1"; }
@@ -113,6 +117,15 @@ case "$cmd" in
   *) exec "$cmd" "$@" ;;
 esac
 X
+fake dpkg <<'X'
+#!/bin/bash
+[ "$1" = --print-architecture ] && echo amd64
+X
+fake dart <<'X'
+#!/bin/bash
+echo "dart $*" >>"$FAKE/calls.log"; [ -f "$FAKE/fail_dart" ] && exit 1
+[ "$1 $2" = "compile exe" ] && echo ELF >"$5"
+X
 fake dpkg-deb <<'X'
 #!/bin/bash
 mk_x() { mkdir -p "$1/opt/novarc/catalog" "$1/usr/lib/systemd/system"; echo "ELF password" >"$1/opt/novarc/catalog/catalog-server"
@@ -133,11 +146,16 @@ case "$1" in
         for n in constants common preconditions dependencies aws database api_role files services https drop_data; do echo "-rw-r--r-- root/root 100 2026-12-17 10:00 ./opt/novarc/catalog/catalog-install.d/$n.sh"; done; fi ;;
   -x) if [ -d "$FAKE/xtree" ]; then cp -r "$FAKE/xtree/." "$3"; else mk_x "$3"; fi ;;
   -e) if [ -d "$FAKE/ctl" ]; then cp -r "$FAKE/ctl/." "$3"; else mk_c "$3"; fi ;;
+  --root-owner-group) [ -f "$FAKE/fail_webdeb" ] && exit 1; rm -rf "$TMP/webroot"; cp -r "$3" "$TMP/webroot"; echo deb >"$4" ;;
   *) exit 1 ;;
 esac
 X
 fake dpkg-query <<'X'
 #!/bin/bash
+if [ "$1" = --control-show ]; then
+  [ "$3" = md5sums ] && [ ! -f "$FAKE/other_files" ] || exit 0
+  d="$(mktemp -d)"; dpkg-deb -x x "$d"; (cd "$d" && find . -type f -printf '%P\0' | xargs -0 md5sum); rm -rf "$d"; exit 0
+fi
 case "${@: -1}" in novarc-catalog-server) f="$FAKE/pkgver.server" ;; *) f="$FAKE/pkgver" ;; esac
 [ -f "$f" ] && printf '%s' "$(cat "$f")"
 exit 0
@@ -294,6 +312,28 @@ world; touch "$FAKE/fail_build"; run build
 check "build failure: exit 1" test "$RC" -eq 1
 run build --bogus; check "build bad option: exit 2" test "$RC" -eq 2
 
+# the web test app's package
+webdeb() { find "$WEBDEB" -name 'novarc-catalog-web-test_*.deb' 2>/dev/null; }
+rm -rf "$WEBDEB"; world; run build --deb
+check "web package: built, path printed, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -qE 'package: .*novarc-catalog-web-test_1.0.0\+[0-9a-f]{12}_amd64.deb \(created\)' '$TMP/out'"
+UNITF="$TMP/webroot/usr/lib/systemd/system/novarc-catalog-web-test.service"
+check "web package: program, page and scripts are in it" bash -c "[ -x '$TMP/webroot/opt/novarc/catalog-web-test/server' ] && [ -f '$TMP/webroot/opt/novarc/catalog-web-test/web/index.html' ] && [ -x '$TMP/webroot/DEBIAN/postinst' ] && [ -x '$TMP/webroot/DEBIAN/prerm' ] && [ -x '$TMP/webroot/DEBIAN/postrm' ]"
+check "web package: the service runs as its own account on port 80 with the page name and the limits" bash -c "grep -qx 'User=novarc-web-test' '$UNITF' && grep -q -- '--bind 0.0.0.0:80 --page-hosts catalog-dev' '$UNITF' && grep -q -- '--api-url https://localhost' '$UNITF' && grep -q -- '--note-max-chars 500 ' '$UNITF' && grep -qx 'StateDirectory=novarc-catalog-web-test' '$UNITF'"
+check "web package: no setting name is left in a file" bash -c "! grep -rqE '@[A-Z_]+@' '$TMP/webroot'"
+FIRST="$(webdeb)"; : >"$CALLS"; run build --deb
+check "web package again: already built, nothing compiled" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: already built' '$TMP/out' && ! grep -q '^dart' '$CALLS'"
+echo "// changed" >>"$W/server/bin/server.dart"; run build --deb
+check "web package: a changed source gives a new version and replaces the old file" bash -c "[ '$RC' -eq 0 ] && [ '$(webdeb)' != '$FIRST' ] && [ $(webdeb | wc -l) -eq 1 ]"
+for f in fail_page fail_dart fail_webdeb; do
+  rm -rf "$WEBDEB"; world; touch "$FAKE/$f"; run build --deb
+  check "web package: $f: exit 1, no package left" bash -c "[ '$RC' -eq 1 ] && [ -z '$(webdeb)' ]"
+done
+world; mkdir -p "$W/app/build/web"; touch "$W/app/build/web/my-token.txt"; run build --deb
+check "web package: a file named like a token is refused" bash -c "[ '$RC' -eq 1 ] && grep -q 'my-token.txt matches the denied pattern' '$TMP/out'"
+rm -f "$W/app/build/web/my-token.txt"; echo "WEB_BOGUS=1" >>"$W/package/package.conf"; run build --deb
+check "web package: an unknown setting is refused" bash -c "[ '$RC' -eq 1 ] && grep -q 'unknown key' '$TMP/out'"
+cp "$SRC/web-test/package/package.conf" "$W/package/"
+
 world; run test
 check "test: all pass, exit 0" test "$RC" -eq 0
 check "test: table header" has "RESULT   STAGE" "$TMP/out"
@@ -417,6 +457,8 @@ SRV_REL=target/release/catalog-server
 SRVB="$TMP/opt/novarc/catalog/catalog-server"
 world; run install
 check "install without a package: exit 1, names the build command" bash -c "[ '$RC' -eq 1 ] && grep -q 'build --deb' '$TMP/out' && ! grep -q apt-get '$CALLS'"
+world; mkdeb; run install; : >"$CALLS"; touch "$FAKE/other_files"; run install
+check "install: same version and binary, another file changed: installed again" bash -c "[ '$RC' -eq 0 ] && grep -q 'apt-get .*--reinstall' '$CALLS'"
 world; mkdeb; run install
 check "install: apt-get install of the built package through sudo" bash -c "[ '$RC' -eq 0 ] && grep -q 'sudo apt-get -o DPkg::Lock::Timeout=120 install -y $C/target/debian/novarc-catalog-sync_0.1.0_amd64.deb' '$CALLS' && grep -q 'package: installed novarc-catalog-sync 0.1.0' '$TMP/out'"
 run install
@@ -765,6 +807,7 @@ printf '#!/bin/bash\necho "local-test-db.sh $*" >>"$FAKE/calls.log"\nexit "$(cat
 chmod +x "$CTLF" "$INSF" "$R/catalog-server/local-test-db.sh"
 fake dpkg <<'X'
 #!/bin/bash
+[ "$1" = --print-architecture ] && { echo amd64; exit 0; }
 echo "dpkg $*" >>"$FAKE/calls.log"
 if [ -s "$FAKE/lock.count" ]; then n="$(cat "$FAKE/lock.count")"; if [ "$n" -gt 0 ]; then echo $((n - 1)) >"$FAKE/lock.count"; echo "dpkg: error: dpkg frontend lock was locked by another process with pid 1" >&2; exit 2; fi; fi
 [ -f "$FAKE/fail_dpkg" ] && exit 1

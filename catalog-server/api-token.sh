@@ -8,11 +8,11 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 source "$SCRIPT_DIR/api-lib.sh"
 
-CHECK_ONLY=0; NEW=0; TTL=""
+CHECK_ONLY=0; NEW=0; TTL=""; NAME=""
 
 usage() {
   cat <<USAGE
-Usage: $(basename "$0") [--ttl SECONDS] [--new | --check]
+Usage: $(basename "$0") [--name NAME] [--ttl SECONDS] [--new | --check]
        $(basename "$0") -h | --help
 
 Writes the test token to TOKEN_FILE in the state directory (mode STATE_FILE_MODE). Claims: iss=TOKEN_ISSUER, aud=TOKEN_AUDIENCE,
@@ -22,6 +22,7 @@ printed and never a command-line argument; api-client.sh reads it from the file.
 An existing token is kept ("already valid") when its signature verifies against the current key, its issuer and audience are the
 configured ones and it has TOKEN_MIN_REMAINING_SECONDS left; otherwise a new one is written ("created").
 
+  --name NAME     keep the token in NAME-token.jwt of the state directory instead of TOKEN_FILE (letters, digits and dashes)
   --ttl SECONDS   lifetime of a new token (default TOKEN_TTL_SECONDS)
   --new           write a new token even when the current one is valid
   --check         change nothing; report whether the token is valid; exit 1 when it is not
@@ -74,11 +75,13 @@ main() {
       --check) CHECK_ONLY=1; shift ;;
       --new) NEW=1; shift ;;
       --ttl) [ "$#" -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || { error "--ttl needs a number of seconds"; exit 2; }; TTL="$2"; shift 2 ;;
+      --name) [ "$#" -ge 2 ] && [[ "$2" =~ ^[a-z0-9-]+$ ]] || { error "--name needs lowercase letters, digits and dashes"; exit 2; }; NAME="$2"; shift 2 ;;
       *) error "unknown option: $1"; exit 2 ;;
     esac
   done
   [ "$CHECK_ONLY" -eq 1 ] && [ "$NEW" -eq 1 ] && { error "--check and --new cannot be combined"; exit 2; }
   load_api_conf
+  [ -z "$NAME" ] || TOKEN_FILE="$NAME-token.jwt"
   [ -n "$TTL" ] || TTL="$TOKEN_TTL_SECONDS"
   command -v openssl >/dev/null 2>&1 || { error "openssl is not installed: run install-prerequisites.sh"; exit 1; }
   trap cleanup_tmp EXIT

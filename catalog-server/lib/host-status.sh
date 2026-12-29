@@ -1,13 +1,15 @@
 # shellcheck shell=bash
 # status of catalog-host.sh: catalog-ctl status, then the read-only facts catalog-ctl does not report.
 
-status_package() {
-  local have want
-  have="$(host_version)"; want="$(local_deb_version)"
-  if [ -z "$have" ]; then item_fail "package $PACKAGE_NAME is not installed"; return; fi
-  if [ -z "$want" ]; then warn "no local .deb to compare"; item_ok "package $PACKAGE_NAME $have"; return; fi
-  if [ "$have" = "$want" ]; then item_ok "package $PACKAGE_NAME $have equals the local .deb"
-  else item_fail "package $PACKAGE_NAME $have, local .deb $want"; fi
+status_package() { # $1 = name, $2 = local .deb or empty
+  local name="$1" have want=""
+  have="$(rq dpkg-query -W -f='${Version}' "$name" 2>/dev/null)"
+  [ -z "$2" ] || want="$(dpkg-deb -f "$2" Version 2>/dev/null)"
+  if [ -z "$have" ]; then item_fail "package $name is not installed"; return; fi
+  if [ -z "$want" ]; then warn "no local .deb to compare"; item_ok "package $name $have"; return; fi
+  if [ "$have" = "$want" ] && ! same_content "$name" "$2" rq; then item_fail "package $name $have was built again since: run install"; return; fi
+  if [ "$have" = "$want" ]; then item_ok "package $name $have equals the local .deb"
+  else item_fail "package $name $have, local .deb $want"; fi
 }
 
 status_config() {
@@ -53,11 +55,12 @@ cmd_status() {
   reachable status || return "$EXIT_FAIL"
   TABLES="$(robot_tables)"
   status_ctl
-  status_package
+  status_package "$PACKAGE_NAME" "$(local_deb "$PACKAGE_NAME")"
   status_config
   [ -n "$TABLES" ] || item_fail "no [robot_data.*] tables in $INSTALLED_CONFIG"
   status_buckets
   status_timer
   status_sync
+  ! web_enabled || status_web
   [ "$FAILED" -eq 0 ]
 }

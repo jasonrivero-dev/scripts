@@ -7,11 +7,14 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 source "$SCRIPT_DIR/lib/dpkg-wait.sh"
+source "$SCRIPT_DIR/lib/deb-content.sh"
 source "$SCRIPT_DIR/lib/host-aws.sh"
 source "$SCRIPT_DIR/lib/host-install.sh"
 source "$SCRIPT_DIR/lib/host-sync-config.sh"
 source "$SCRIPT_DIR/lib/host-status.sh"
 source "$SCRIPT_DIR/lib/host-service.sh"
+source "$SCRIPT_DIR/lib/web-conf.sh"
+source "$SCRIPT_DIR/lib/host-web.sh"
 
 HOST_CONF="$SCRIPT_DIR/catalog-host.conf"
 BUILD_CONF="$SCRIPT_DIR/cat-ctl.conf"
@@ -22,6 +25,7 @@ DEFAULT_ENV=""; REMOTE_TMP_PREFIX=""; PROFILE_FILE=""; PROFILE_DIR_MODE=""; PROF
 INSTALLED_CONFIG=""; INSTALLED_CONFIG_MODE=""; SSH_OPTIONS=""; SSH_CONNECT_TIMEOUT_SECONDS=""; SYNC_WAIT_SECONDS=""; SYNC_FAIL_LOG_LINES=""; PREREQ_COMMANDS=""
 INSTALLER=""; CTL=""; DATABASE=0; CMD_ARG=""; LINES_ARG=""; FOLLOW=0; SERVER_PACKAGE_NAME=""; STATE_DIR=""; PUBLIC_KEY_STATE=""
 AWS_CLI_URL=""; AWS_CLI_MIN_VERSION=""; AWS_CLI_KEY_FINGERPRINT=""; AWS_CLI_KEY_FILE=""; AWS_CLI_TOOLS=""; AWS_CLI_TOOL_PACKAGES=""; AWS_CLI_DOWNLOAD_SECONDS=""
+WEB_TEST_ENVS=""; HOST_TOKEN_TTL_SECONDS=""; WEB_LOG_LINES=""; PROBE_TIMEOUT_SECONDS=""; NEW_TOKEN=0
 CATALOG_REPO=""; PACKAGE_NAME=""; DEB_DIR=""; UNIT=""; TIMER=""; SYNC_CONFIG=""
 MISSING=0; FAILED=0
 HOST_ROWS=(); PROFILE_ROWS=()
@@ -30,10 +34,12 @@ PROFILE_NAMES=(); PROFILE_ARNS=()
 
 SETTING_KEYS=(DEFAULT_ENV REMOTE_TMP_PREFIX PROFILE_FILE PROFILE_DIR_MODE PROFILE_FILE_MODE SERVICE_USER SERVICE_GROUP
   INSTALLED_CONFIG INSTALLED_CONFIG_MODE SSH_OPTIONS SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS SYNC_FAIL_LOG_LINES PREREQ_COMMANDS
-  INSTALLER CTL AWS_CLI_URL AWS_CLI_MIN_VERSION AWS_CLI_KEY_FINGERPRINT AWS_CLI_KEY_FILE AWS_CLI_TOOLS AWS_CLI_TOOL_PACKAGES AWS_CLI_DOWNLOAD_SECONDS)
-NUMBER_KEYS=(PROFILE_DIR_MODE PROFILE_FILE_MODE INSTALLED_CONFIG_MODE SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS SYNC_FAIL_LOG_LINES AWS_CLI_DOWNLOAD_SECONDS)
+  INSTALLER CTL AWS_CLI_URL AWS_CLI_MIN_VERSION AWS_CLI_KEY_FINGERPRINT AWS_CLI_KEY_FILE AWS_CLI_TOOLS AWS_CLI_TOOL_PACKAGES AWS_CLI_DOWNLOAD_SECONDS
+  WEB_TEST_ENVS HOST_TOKEN_TTL_SECONDS WEB_LOG_LINES PROBE_TIMEOUT_SECONDS)
+NUMBER_KEYS=(PROFILE_DIR_MODE PROFILE_FILE_MODE INSTALLED_CONFIG_MODE SSH_CONNECT_TIMEOUT_SECONDS SYNC_WAIT_SECONDS SYNC_FAIL_LOG_LINES AWS_CLI_DOWNLOAD_SECONDS
+  HOST_TOKEN_TTL_SECONDS WEB_LOG_LINES PROBE_TIMEOUT_SECONDS)
 KNOWN_TRANSPORT=ssh
-COMMANDS="check aws-cli install config start stop restart purge logs status"
+COMMANDS="check aws-cli install config token start stop restart purge logs status"
 EXIT_FAIL=1
 EXIT_USAGE=2
 EXIT_SSH=255
@@ -47,9 +53,10 @@ AWK_ROBOT_TABLES='/^\[robot_data\./ { gsub(/^\[robot_data\.|\]$/, ""); k = $0; n
 usage() {
   cat <<USAGE
 Usage: $(basename "$0") [--env NAME] check | aws-cli | install | config | status
-       $(basename "$0") [--env NAME] start | stop | restart [server|sync|all]
+       $(basename "$0") [--env NAME] token [--new]
+       $(basename "$0") [--env NAME] start | stop | restart [server|https|sync|web|all]
        $(basename "$0") [--env NAME] purge [--database]
-       $(basename "$0") [--env NAME] logs [server|sync|all] [--lines N] [--follow]
+       $(basename "$0") [--env NAME] logs [server|https|sync|web|all] [--lines N] [--follow]
        $(basename "$0") -h | --help
 
 Installs the catalog sync on one host and checks it, over $KNOWN_TRANSPORT. Settings, host rows and role ARNs are in $CONF_NAME.
@@ -59,12 +66,13 @@ or a missing item, 2 on a wrong command or option.
   check     lists what the host is missing; changes nothing
   aws-cli   step 0: installs the AWS CLI v2 on the host after a signature check against a pinned key
   install   uploads both built packages and the token public key, installs them, writes the AWS profile file and the aws_profile lines of the host config, runs catalog-install;
-            exit code is the installer's (11: AWS credentials missing)
+            exit code is the installer's (11: AWS credentials missing); in $WEB_TEST_ENVS also the HTTPS front, the web test app and its token
   config    writes the AWS profile file from the PROFILE rows, then checks that every profile gives credentials
-  start, stop, restart   run catalog-ctl on the host for server, sync or all (default all); its exit code is returned
-  purge     removes both packages and keeps the data; --database runs catalog-install --drop-data --yes first
+  token     signs a token on this laptop (valid $HOST_TOKEN_TTL_SECONDS seconds) and sends it to the web test app; keeps a valid one, --new always signs
+  start, stop, restart   act on server, https, sync, web (the web test app) or all (default all); the exit code of catalog-ctl is returned
+  purge     removes the packages and keeps the data and the notes; --database removes the data and the notes too
   logs      prints the last N journal lines (default 100) of the services through catalog-ctl; --follow keeps printing until Ctrl-C
-  status    shows catalog-ctl status, version, config mode, timer, bucket access and the result of one sync run
+  status    shows catalog-ctl status, version, config mode, timer, bucket access, the result of one sync run and the web test app
 
   --env NAME   host to use (default $DEFAULT_ENV, the DEFAULT_ENV of $CONF_NAME)
 
@@ -89,6 +97,7 @@ load_conf() {
   for k in "${SETTING_KEYS[@]}"; do [ -n "${!k}" ] || { error "$CONF_NAME: $k is missing"; exit "$EXIT_FAIL"; }; done
   for k in "${NUMBER_KEYS[@]}"; do [[ "${!k}" =~ ^[0-9]+$ ]] || { error "$CONF_NAME: $k must be a whole number"; exit "$EXIT_FAIL"; }; done
   check_rows
+  load_web_conf
   read_keys "$BUILD_CONF" CATALOG_REPO PACKAGE_NAME SERVER_PACKAGE_NAME DEB_DIR DPKG_LOCK_WAIT_SECONDS DPKG_LOCK_POLL_SECONDS UNIT TIMER SYNC_CONFIG
   read_keys "$API_CONF" STATE_DIR PUBLIC_KEY_STATE
   read_keys "$DB_CONF" SECRETS_FILE
@@ -176,21 +185,13 @@ reachable() { # $1 = command; stops the command when ssh itself fails
   [ "$rc" -ne "$EXIT_SSH" ] || { error "$1: cannot reach $H_ALIAS over $H_TRANSPORT as $H_USER"; return 1; }
 }
 
-host_version() { rq dpkg-query -W -f='${Version}' "$PACKAGE_NAME" 2>/dev/null; }
-
 local_deb() { ls -t "$CATALOG_REPO/$DEB_DIR/$1"_*.deb 2>/dev/null | head -1; } # newest built file of package $1, empty when there is none
-
-local_deb_version() { # version of the newest built sync package on the laptop, empty when there is none
-  local deb
-  deb="$(local_deb "$PACKAGE_NAME")"
-  [ -n "$deb" ] || return 0
-  dpkg-deb -f "$deb" Version 2>/dev/null
-}
 
 robot_tables() { rq sudo -n awk "$AWK_ROBOT_TABLES" "$INSTALLED_CONFIG" 2>/dev/null | sort; }
 
 cmd_check() {
-  local c p
+  local c p args=(--check)
+  ! web_enabled || args+=(--https-localhost)
   reachable check || return "$EXIT_FAIL"
   if rq_ok sudo -n true; then item_ok "passwordless sudo for $H_USER"; else item_missing "passwordless sudo for $H_USER"; fi
   for c in $PREREQ_COMMANDS; do
@@ -201,8 +202,9 @@ cmd_check() {
     else item_missing "local package file $p (build it with: ./cat-ctl.sh build --deb)"; fi
   done
   if rq_ok sudo -n test -f "$PROFILE_FILE"; then item_ok "profile file $PROFILE_FILE"; else item_missing "profile file $PROFILE_FILE"; fi
-  if rq_ok sudo -n test -x "$INSTALLER"; then rq sudo -n "$INSTALLER" --check || MISSING=1
+  if rq_ok sudo -n test -x "$INSTALLER"; then rq sudo -n "$INSTALLER" "${args[@]}" || MISSING=1
   else item_missing "installer $INSTALLER (run install first)"; fi
+  ! web_enabled || check_web
   [ "$MISSING" -eq 0 ]
 }
 
@@ -215,6 +217,7 @@ run_command() { # $1 = command; validates the conf for it, then runs it
     aws-cli) cmd_aws_cli ;;
     install) cmd_install ;;
     config) cmd_config ;;
+    token) cmd_token ;;
     start|stop|restart) cmd_service "$cmd" ;;
     purge) cmd_purge ;;
     logs) cmd_logs ;;
@@ -232,6 +235,7 @@ main() {
       --env) [ "$#" -ge 2 ] || { error "--env needs a name"; exit "$EXIT_USAGE"; }; env_given="$2"; shift 2 ;;
       --database) DATABASE=1; shift ;;
       --follow) FOLLOW=1; shift ;;
+      --new) NEW_TOKEN=1; shift ;;
       --lines) [ "$#" -ge 2 ] || { error "--lines needs a number"; exit "$EXIT_USAGE"; }; LINES_ARG="$2"; shift 2 ;;
       -*) error "unknown option: $1"; exit "$EXIT_USAGE" ;;
       *) if [ -z "$cmd" ]; then cmd="$1"
@@ -242,6 +246,7 @@ main() {
   done
   [ "$DATABASE" -eq 0 ] || [ "$cmd" = purge ] || { error "--database is only for purge"; exit "$EXIT_USAGE"; }
   [ -z "$LINES_ARG$([ "$FOLLOW" -eq 1 ] && echo f)" ] || [ "$cmd" = logs ] || { error "--lines and --follow are only for logs"; exit "$EXIT_USAGE"; }
+  [ "$NEW_TOKEN" -eq 0 ] || [ "$cmd" = token ] || { error "--new is only for token"; exit "$EXIT_USAGE"; }
   [ -n "$cmd" ] || { error "a command is needed: $COMMANDS (--help)"; exit "$EXIT_USAGE"; }
   case " $COMMANDS " in *" $cmd "*) ;; *) error "unknown command: $cmd"; exit "$EXIT_USAGE" ;; esac
   ENV_NAME="${env_given:-$DEFAULT_ENV}"

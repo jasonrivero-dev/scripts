@@ -41,7 +41,7 @@ This is a test and prototype tool, not a product.
 - Real SBOM and release-note content. The API returns only `has_sbom` and `has_release_notes`; real content needs a new API route, which is a question for a later PRD.
 - Writing anything. The tool is read-only, like the API.
 - Sign-in and multiple users. One user, one machine: the page opens only from the machine that runs the tool. Each endpoint's token is held by the prototype's server and is never sent to the browser.
-- Running on the host: no deployment, packaging, service unit or domain name. The tool runs on the owner's laptop.
+- Running on the host: this document covers the owner's laptop only. The dev host is in [web-test-host](../web-test-host/PRD.md).
 - HTTPS for the page itself. The page is opened at `http://127.0.0.1:8490/` and its traffic stays on the machine; HTTPS covers the connection from the tool to the catalog.
 - Installing or starting the catalog server, and creating or renewing the cloud token. The tool reads the cloud token from a file the owner provides.
 - Changing the endpoint from the page, or reaching any address that is not a named endpoint.

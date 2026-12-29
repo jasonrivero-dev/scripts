@@ -28,7 +28,7 @@ Run commands from `~/dev/scripts/catalog-server`:
 | | `logs server\|https\|all [--lines N] [--follow]` | Journal of the server, of its HTTPS front, or of both and the sync. |
 | **Inspect** | `status` | Report binary, database/migration state, service/timer state, and AWS login status. |
 | | `logs [options]` | Show or follow the latest daily log file and `systemd` journal. |
-| **Build & Quality** | `build [--deb]` | Build workspace release binary; `--deb` also builds `.deb` packages and checks server package contents. |
+| **Build & Quality** | `build [--deb]` | Build workspace release binary; `--deb` also builds the `.deb` packages, the web test app's package for the host included (needs Dart and Flutter; output in `local/deb`), and checks their contents. |
 | | `install` | Install or reinstall the newest `.deb` packages from `target/debian`. |
 | | `purge [--database]` | Uninstall both packages and keep the data; `--database` removes the data too. |
 | | `format` | Run `cargo fmt` over the workspace. |
@@ -254,4 +254,4 @@ To remove the software use `./cat-ctl.sh purge`; with the data, `./cat-ctl.sh pu
 ## 6. Tests & Related Docs
 
 - Script test suite: `bash tests/cat-ctl.test.sh` (fake tooling on private `PATH`).
-- Related docs: [E2E-RUN.md](E2E-RUN.md), [DATABASE.md](DATABASE.md), [API.md](API.md), [INSTALL-PREREQUISITES.md](INSTALL-PREREQUISITES.md), [MOCK-ROBOT-LIVE-TEST.md](MOCK-ROBOT-LIVE-TEST.md), [CATALOG-HOST-LIVE-TEST.md](CATALOG-HOST-LIVE-TEST.md).
+- Related docs: [E2E-RUN.md](E2E-RUN.md), [DATABASE.md](DATABASE.md), [API.md](API.md), [INSTALL-PREREQUISITES.md](INSTALL-PREREQUISITES.md), [TEST-LAPTOP-MOCK-ROBOTS.md](../guides/TEST-LAPTOP-MOCK-ROBOTS.md), [TEST-EC2-CATALOG.md](../guides/TEST-EC2-CATALOG.md).

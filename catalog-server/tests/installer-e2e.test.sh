@@ -14,7 +14,8 @@ BIN="$TMP/bin"; FAKE="$TMP/fake"; H="$TMP/host"; R="$TMP/repo"; export FAKE H
 mkdir -p "$R/lib" "$R/catalog-server/lib" "$BIN" "$FAKE" "$H" "$TMP/state" "$TMP/catalog/target/debian"
 cp "$SRC/../lib/dev-log-lib" "$R/lib/"
 cp "$SRC/catalog-host.sh" "$SRC/catalog-host.conf" "$SRC/cat-ctl.conf" "$SRC/api.conf" "$SRC/database.conf" "$SRC/aws-cli-team.pub" "$SRC/installer-e2e.conf" "$SRC/installer-preflight.sh" "$SRC/installer-e2e.sh" "$R/catalog-server/"
-cp "$SRC"/lib/host-*.sh "$SRC"/lib/installer-e2e-*.sh "$SRC/lib/dpkg-wait.sh" "$R/catalog-server/lib/"
+cp "$SRC"/lib/host-*.sh "$SRC"/lib/installer-e2e-*.sh "$SRC/lib/dpkg-wait.sh" "$SRC/lib/deb-content.sh" "$SRC/lib/web-conf.sh" "$R/catalog-server/lib/"
+mkdir -p "$R/catalog-server/web-test/package"; cp "$SRC/web-test/package/package.conf" "$R/catalog-server/web-test/package/"
 S="$R/catalog-server"; C="$S/catalog-host.conf"
 for t in bash sh env id grep sed awk sort head tr cut printf cat dirname readlink mkdir rm mktemp date touch cp basename wc tee test true timeout ls find tail chmod cmp openssl; do ln -s "$(type -P "$t")" "$BIN/$t"; done
 cat >"$BIN/ssh" <<'X'

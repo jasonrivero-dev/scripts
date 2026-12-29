@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+APP_USER=@WEB_USER@
+ETC_DIR=@WEB_ETC_DIR@
+UNIT=@WEB_UNIT@
+
+if [ "$1" = configure ]; then
+    if getent passwd "$APP_USER" >/dev/null; then
+        echo "already: user $APP_USER"
+    else
+        useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$APP_USER"
+        echo "created: user $APP_USER"
+    fi
+    if [ -L "$ETC_DIR" ]; then
+        echo "refusing: $ETC_DIR is a symlink" >&2
+        exit 1
+    fi
+    [ -d "$(dirname "$ETC_DIR")" ] || install -d -m 0755 "$(dirname "$ETC_DIR")"
+    install -d -o "$APP_USER" -g "$APP_USER" -m 0700 "$ETC_DIR"
+    systemctl daemon-reload
+    # The second argument is empty on a first install; an update keeps the owner's enable or disable.
+    if [ -z "${2:-}" ]; then
+        systemctl enable --quiet "$UNIT"
+        echo "enabled: $UNIT"
+    else
+        systemctl try-restart "$UNIT"
+    fi
+fi

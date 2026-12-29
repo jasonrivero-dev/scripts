@@ -167,6 +167,10 @@ run api-token.sh --ttl 100 --new; run api-token.sh --check
 check "token: a token with less than the minimum left is not valid" bash -c "[ $RC -eq 1 ] && grep -q 'expires in less than' '$TMP/out'"
 run api-token.sh --ttl 100
 check "token: such a token is replaced and verifies" bash -c "[ $RC -eq 0 ] && grep -q 'token: created' '$TMP/out'"
+run api-token.sh; KEPT="$(cat "$ST/test-token.jwt")"; run api-token.sh --name host-dev --ttl 43200
+check "token --name: its own file, mode 600, its own life; the test token stays" bash -c "[ $RC -eq 0 ] && [ \$(stat -c %a '$ST/host-dev-token.jwt') = 600 ] && [ \"\$(cat '$ST/test-token.jwt')\" = '$KEPT' ] && grep -q 'valid 43200 seconds' '$TMP/out'"
+run api-token.sh --name host-dev --ttl 43200; check "token --name again: already valid" bash -c "[ $RC -eq 0 ] && grep -q 'already valid (expires ' '$TMP/out'"
+run api-token.sh --name ../x; check "token: --name refuses a path" test "$RC" -eq 2
 run api-token.sh --ttl abc; check "token: --ttl needs a number" test "$RC" -eq 2
 run api-token.sh --new; sed -i 's/^TOKEN_ISSUER=.*/TOKEN_ISSUER=other/' "$D/api.conf"; run api-token.sh
 check "token: a changed issuer in api.conf gives a new token" bash -c "[ $RC -eq 0 ] && grep -q 'token: created' '$TMP/out' && [ \"$(claim iss)\" = other ]"

@@ -31,7 +31,7 @@ Decisions behind this PRD are in the decision tracker: HOST-4 (access), HOST-5 (
 ## Non-Goals (Explicitly Out of Scope)
 
 - Creating any AWS resource: instance, account, IAM role, security group.
-- TLS or Caddy in front of the server.
+- TLS or Caddy in front of the server, except on the dev host ([web-test-host](../web-test-host/PRD.md)).
 - RDS.
 - Building the `.deb` in CI.
 - Creating or rotating the token key; `install` hands only the public half to the host installer (HOST-28).

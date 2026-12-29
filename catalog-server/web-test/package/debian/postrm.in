@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+# The notes in @WEB_STATE_DIR@ stay; catalog-host.sh purge --database removes them.
+if [ "$1" = purge ]; then
+    rm -rf "@WEB_ETC_DIR@"
+fi
+systemctl daemon-reload || true

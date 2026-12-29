@@ -1,0 +1,25 @@
+[Unit]
+Description=Novarc Catalog Web Test App
+Wants=network-online.target
+After=network-online.target novarc-catalog-https.service
+ConditionPathExists=@WEB_ETC_DIR@/@WEB_TOKEN_NAME@
+
+[Service]
+Type=simple
+User=@WEB_USER@
+Group=@WEB_USER@
+ExecStart=@WEB_OPT_DIR@/server --bind @WEB_HOST_BIND@ --page-hosts @WEB_HOST_PAGE_NAMES@ --endpoint-name @WEB_HOST_ENDPOINT_NAME@ --api-url @WEB_HOST_API_URL@ --token-file @WEB_ETC_DIR@/@WEB_TOKEN_NAME@ --notes-file @WEB_STATE_DIR@/API-GAPS.md --web-root @WEB_OPT_DIR@/web --note-max-chars @NOTE_MAX_CHARS@ --note-body-max-bytes @NOTE_BODY_MAX_BYTES@ --proxy-body-max-bytes @PROXY_BODY_MAX_BYTES@ --proxy-search-body-max-bytes @PROXY_SEARCH_BODY_MAX_BYTES@ --api-timeout-seconds @API_TIMEOUT_SECONDS@
+Restart=on-failure
+RestartSec=5
+StateDirectory=@WEB_STATE_NAME@
+StateDirectoryMode=0700
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
