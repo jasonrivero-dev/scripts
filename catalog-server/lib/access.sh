@@ -21,7 +21,7 @@ access_item() { # label path expected-mode [owner]; reports owner, group, mode a
   else warn "access: $label: is $st, expected $want $owner:$SERVICE_GROUP (not changed by this script)"; rc=1; fi
   command -v getfacl >/dev/null 2>&1 || { warn "access: getfacl missing (acl package; install-prerequisites.sh installs it)"; return 1; }
   acl="$(prv getfacl -p "$path" 2>/dev/null)" || { warn "access: cannot read the ACL of $path"; return 1; }
-  if printf '%s\n' "$acl" | grep -qE '^(mask|default:|user:[^:]|group:[^:])'; then
+  if grep -qE '^(mask|default:|user:[^:]|group:[^:])' <<<"$acl"; then
     eff="$(printf '%s\n' "$acl" | grep -E '^group::' | head -1)"
     warn "access: $label: extended ACL present ($(printf '%s\n' "$acl" | grep -E '^(mask|default:|user:[^:]|group:[^:])' | tr '\n' ' '))"
     case "$eff" in *"#effective:"*) case "${eff##*#effective:}" in r*) ;; *) warn "access: $label: the ACL mask removes group read"; rc=1 ;; esac ;; esac

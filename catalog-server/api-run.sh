@@ -50,7 +50,7 @@ checks() { # prints one line per missing piece; returns 1 when any is missing
   prv_test -f "$CONF_DIR/$SERVER_CONF" || { error "config: missing ($CONF_DIR/$SERVER_CONF): run ./local-install.sh"; rc=1; }
   prv_test -f "$CONF_DIR/$PUBLIC_KEY_INSTALLED" || { error "public key: missing ($CONF_DIR/$PUBLIC_KEY_INSTALLED): run ./api-keys.sh and ./local-install.sh"; rc=1; }
   if prv_test -f "$CONF_DIR/$SERVER_ENV"; then
-    prv_read "$CONF_DIR/$SERVER_ENV" | grep -q "^$SERVER_ENV_KEY=." || { error "env file: $SERVER_ENV_KEY not set ($CONF_DIR/$SERVER_ENV): run ./local-install.sh"; rc=1; }
+    grep -q "^$SERVER_ENV_KEY=." <<<"$(prv_read "$CONF_DIR/$SERVER_ENV")" || { error "env file: $SERVER_ENV_KEY not set ($CONF_DIR/$SERVER_ENV): run ./local-install.sh"; rc=1; }
   else error "env file: missing ($CONF_DIR/$SERVER_ENV): run ./local-install.sh"; rc=1; fi
   return $rc
 }

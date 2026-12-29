@@ -3,7 +3,7 @@
 
 [ -n "${SCRIPT_DIR:-}" ] || { echo "lib/service.sh must be sourced from cat-ctl.sh" >&2; return 1 2>/dev/null || exit 1; }
 
-unit_installed() { systemctl list-unit-files "$1" 2>/dev/null | grep -q "^$1"; }
+unit_installed() { grep -q "^$1" <<<"$(systemctl list-unit-files "$1" 2>/dev/null)"; }
 
 unit_running() { case "$(systemctl is-active "$1" 2>/dev/null)" in active|activating|reloading) return 0 ;; esac; return 1; } # a oneshot service is "activating" while it runs
 

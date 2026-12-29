@@ -151,8 +151,8 @@ probe_row() { # kind value
       [[ "$value" =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || { echo kept; return; }
       apt_installed "$value" || { echo absent; return; }
       if is_postgres_pkg "$value" && [ "$REMOVE_PG" -eq 0 ]; then echo kept; else echo present; fi ;;
-    cargo) cargo install --list 2>/dev/null | grep -q "^$value v" && echo present || echo absent ;;
-    rustup-component) rustup component list --installed 2>/dev/null | grep -q "^$value" && echo present || echo absent ;;
+    cargo) grep -q "^$value v" <<<"$(cargo install --list 2>/dev/null)" && echo present || echo absent ;;
+    rustup-component) grep -q "^$value" <<<"$(rustup component list --installed 2>/dev/null)" && echo present || echo absent ;;
     awscli) [ -d "$AWSCLI_INSTALL_DIR" ] && [ "$value" = "$AWSCLI_INSTALL_DIR" ] && echo present || { [ -d "$value" ] && echo kept || echo absent; } ;;
     service)
       [ "$REMOVE_PG" -eq 1 ] && [ "$value" = postgresql ] || { echo kept; return; }
@@ -188,7 +188,7 @@ build_plan() {
   for t in ${EXTRA_TOOLS[@]+"${EXTRA_TOOLS[@]}"}; do
     row="$(tool_row "$t")"
     [ -n "$row" ] || { error "--tool $t: not a cargo or rustup-component tool of $(basename "$REQ_CONF")"; exit 2; }
-    printf '%s\n' "$rows" | grep -qxF "$row" || rows="${rows:+$rows$'\n'}$row"
+    grep -qxF -- "$row" <<<"$rows" || rows="${rows:+$rows$'\n'}$row"
   done
   while IFS=$'\t' read -r kind value; do
     [ -n "$kind" ] || continue
@@ -328,7 +328,7 @@ main() {
   if [ "$unknown" -gt 0 ]; then warn "PostgreSQL is not reachable on $DB_HOST:$DB_PORT: database and role could not be checked and are skipped"; fi
   if [ "$todo" -eq 0 ]; then log "already clean: nothing to purge"; [ "$unknown" -eq 0 ]; exit $?; fi
   if [ "$ASSUME_YES" -eq 0 ]; then confirm "$PURGE_PHRASE" || { log "Cancelled. Nothing changed."; exit 0; }; fi
-  if [ "$REMOVE_PG" -eq 1 ] && printf '%s\n' "${ITEMS[@]}" | grep -qE '^(apt\|postgresql|service\|postgresql)'; then
+  if [ "$REMOVE_PG" -eq 1 ] && grep -qE '^(apt\|postgresql|service\|postgresql)' <<<"$(printf '%s\n' "${ITEMS[@]}")"; then
     ASSUME_YES=0; confirm "$POSTGRES_PHRASE" || { log "Cancelled. Nothing changed."; exit 0; }
   fi
   local it kind value state rc=0

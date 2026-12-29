@@ -135,7 +135,7 @@ checks() {
 build_can_run() {
   command -v flutter >/dev/null 2>&1 || { fail "flutter build web: flutter is not installed"; return; }
   flutter --version >/dev/null 2>&1 || { fail "flutter build web: flutter does not run"; return; }
-  if flutter config --list 2>/dev/null | grep -q 'enable-web: false'; then fail "flutter build web: web support is off (flutter config --enable-web)"; return; fi
+  if grep -q 'enable-web: false' <<<"$(flutter config --list 2>/dev/null)"; then fail "flutter build web: web support is off (flutter config --enable-web)"; return; fi
   log "flutter build web: can run here (a real build is the full proof)"
 }
 
