@@ -17,9 +17,10 @@ Usage: $(basename "$0") [--env NAME]
 Runs installer-preflight.sh, then on the host of the environment (default: DEFAULT_ENV of catalog-host.conf, only the ones in
 ALLOWED_ENVS of installer-e2e.conf) the cases of the packaged installer, one check each, and stops at the first one that fails:
   clean start (purge --database)        install of both packages without the installer
-  refused calls (no key, private key, empty key, --drop-data without --yes, --check with --reset-passwords, a profile without AWS credentials)
+  refused calls (no key, private key, empty key, --drop-data without --yes, --check with --reset-passwords, no profile with AWS credentials)
   first install: read API answers 401 without a token and 200 with the test token; --check clean
   second install: nothing created, server not restarted
+  one profile without AWS credentials: a warning names it, the install completes
   --reset-passwords; a different token key replaces the first and the first token is refused
   stop, start and restart of server, sync and all; logs of each target and --follow
   purge --database and purge: data and both packages gone
@@ -49,7 +50,7 @@ main() {
   WORK_LOCAL="$(mktemp -d -t "$WORK_PREFIX.XXXXXX")" || exit 1
   trap cleanup EXIT
   WORK_HOST="$(rq mktemp -d -t "$WORK_PREFIX.XXXXXX")" || { error "cannot create a work directory on the host"; exit 1; }
-  step_clean; step_debs_only; step_refusals; step_install; step_again; step_passwords; step_key_swap; step_control; step_logs; step_remove
+  step_clean; step_debs_only; step_refusals; step_install; step_again; step_bad_profile; step_passwords; step_key_swap; step_control; step_logs; step_remove
   DONE=1
   log "passed $PASSED"
 }

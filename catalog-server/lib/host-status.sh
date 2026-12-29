@@ -32,7 +32,7 @@ status_timer() {
   else item_fail "timer $TIMER is not enabled and active"; fi
 }
 
-status_sync() { # one sync run; the journal of the run holds one robot data line per bucket
+status_sync() { # one sync run; the journal of the run holds one line per robot data bucket and notes table
   local out exit_line key bucket profile line failed
   out="$(printf '%s\n' "start=\$(date '+%Y-%m-%d %H:%M:%S')" \
     "timeout $SYNC_WAIT_SECONDS sudo -n systemctl start --wait $UNIT; rc=\$?" \
@@ -42,6 +42,12 @@ status_sync() { # one sync run; the journal of the run holds one robot data line
     item_fail "sync run exited ${exit_line#SYNC_EXIT=}; its last log lines:"
     grep -v '^SYNC_EXIT=' <<<"$out" | tail -n "$SYNC_FAIL_LOG_LINES" | sed 's/^/    /' >&2
   fi
+  while IFS= read -r line; do [ -z "$line" ] || item_fail "sync run: $line"; done <<<"$(grep -o 'not read: .*' <<<"$out")"
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    line="$(grep -o "release notes '$key': [0-9]* entries read.*" <<<"$out" | tail -1)"
+    if [ -n "$line" ]; then item_ok "$line"; else item_fail "sync run has no release notes line for $key"; fi
+  done <<<"$NOTES_KEYS"
   while read -r key bucket profile; do
     [ -n "$key" ] || continue
     line="$(grep -F "robot data '$key':" <<<"$out" | tail -1)"
@@ -53,7 +59,7 @@ status_sync() { # one sync run; the journal of the run holds one robot data line
 
 cmd_status() {
   reachable status || return "$EXIT_FAIL"
-  TABLES="$(robot_tables)"
+  TABLES="$(robot_tables)"; NOTES_KEYS="$(notes_keys)"
   status_ctl
   status_package "$PACKAGE_NAME" "$(local_deb "$PACKAGE_NAME")"
   status_config

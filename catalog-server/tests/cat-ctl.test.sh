@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests cat-ctl.sh with fake cargo, sqlx, aws, systemctl, sudo and journalctl on a private PATH. Touches nothing real.
 set -uo pipefail
+PYTHON="$(command -v python3)"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/.."
@@ -722,6 +723,15 @@ run config; check "config again: robot_data tables already present, nothing appe
 world; mkinstalled; run config
 check "config with no robot_data table in the repository config: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'has no robot_data table' '$TMP/out'"
 
+NT='\n[[release_notes]]\nkey = "unstable"\ntable = "acme-notes"\naws_profile = "ota3-prod"\n'
+world; mkinstalled; printf "$RT$NT" >>"$C/config/catalog-sync.toml"; run config
+check "config: a missing release_notes table is appended after the robot_data tables, valid TOML" bash -c "[ '$RC' -eq 0 ] && grep -q 'release_notes: 1 table(s) added' '$TMP/out' && grep -q 'robot_data: 2 table(s) added' '$TMP/out' && $PYTHON -c \"import tomllib; d=tomllib.load(open('$IC','rb')); assert d['release_notes']==[{'key':'unstable','table':'acme-notes','aws_profile':'ota3-prod'}] and len(d['robot_data'])==2\""
+cp "$IC" "$TMP/notes.toml"; run config
+check "config again: the release_notes table is already there, file unchanged" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has the release_notes tables' '$TMP/out' && cmp -s '$IC' '$TMP/notes.toml'"
+sed -i '/^\[\[release_notes/,$ {/^aws_profile/d}' "$IC"; run config
+check "config: a release_notes table without aws_profile gets it after the table line" cmp -s "$IC" "$TMP/notes.toml"
+run deny swr-test --profile ota3-dev; run allow; run prune
+check "deny, allow and prune leave the release_notes table alone" bash -c "[ '$RC' -eq 0 ] && cmp -s '$IC' '$TMP/notes.toml'"
 world; mkinstalled; run prune
 check "prune with no robot_data table anywhere: already, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'already has no stale robot_data table' '$TMP/out'"
 
@@ -757,6 +767,8 @@ cp "$IC" "$TMP/denied.toml"; run deny swr-test; check "deny again: already, exit
 run config; check "config after deny leaves the denied profile alone" bash -c "grep -q 'left as it is' '$TMP/out' && awk '/^\\[robot_data.swr-test/{f=1;next} /^\\[/{f=0} f&&/^aws_profile/{print \$3}' '$IC' | grep -q ota3-dev"
 run allow; check "allow: the file is as before the deny, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'restored' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
 run allow; check "allow again: already, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -q 'already as in the repository config' '$TMP/out'"
+dworld; deny_ok=0; for i in 1 2 3 4 5 6 7 8 9 10; do run deny swr-test; [ "$RC" -ne 0 ] || deny_ok=$((deny_ok + 1)); done
+check "deny with the first profile of the config is accepted every time" test "$deny_ok" -eq 10
 dworld; run deny swr-test --profile ota3-prod
 check "deny with the bucket's own profile: refused, exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q \"bucket's own profile\" '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"
 dworld; run deny nope; check "deny unknown key: exit 1, file unchanged" bash -c "[ '$RC' -eq 1 ] && grep -q 'no \[robot_data.nope\] table' '$TMP/out' && diff '$IC' '$TMP/pre-deny.toml'"

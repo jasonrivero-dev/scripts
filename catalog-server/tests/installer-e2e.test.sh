@@ -91,16 +91,23 @@ check "e2e: a failed preflight stops with exit 1 and no change on the host" bash
 
 steps_test() { ( set +e; source "$S/lib/installer-e2e-common.sh"; source "$S/lib/installer-e2e-steps.sh"; e2e_load; INSTALLED_CONFIG="$H/catalog-sync.toml"; WORK_HOST="$H"; TOKEN_KEY="$TMP/state/jwt-public.pem"; PATH="$BIN"; "$@" ) >"$TMP/out" 2>&1 </dev/null; }
 reset; SCRIPT_DIR="$S"
-sync_cfg() { printf '[database]\nx = 1\n\n[[sources]]\nkey = "a"\nbucket = "b1"\n\n[[sources]]\nkey = "b"\nbucket = "b2"\n' >"$H/catalog-sync.toml"; cp "$H/catalog-sync.toml" "$TMP/sync.want"; }
-fake_installer() { printf '#!/bin/bash\n. /dev/null\nn="$(sed -n "s/^aws_profile = \\"\\(.*\\)\\"/\\1/p" "%s")"\n[ -z "$n" ] || { echo "error: P3: aws profile $n: no credentials" >&2; exit %s; }\n' "$H/catalog-sync.toml" "$1" >"$H/inst"; chmod +x "$H/inst"; }
-sync_cfg; steps_test add_bad_profile
-check "bad profile: added once, before the first bucket" bash -c "[ \$(grep -c '^aws_profile = \"catalog-e2e-none\"' '$H/catalog-sync.toml') = 1 ] && [ \$(grep -n '^aws_profile' '$H/catalog-sync.toml' | cut -d: -f1) = 6 ]"
+sync_cfg() { printf '[database]\nx = 1\n\n[[sources]]\nkey = "a"\nbucket = "b1"\naws_profile = "p1"\n\n[[sources]]\nkey = "b"\nbucket = "b2"\naws_profile = "p2"\n' >"$H/catalog-sync.toml"; cp "$H/catalog-sync.toml" "$TMP/sync.want"; }
+fake_installer() { printf '#!/bin/bash\ncp "%s" "%s"\necho "%s" >&2\nexit %s\n' "$H/catalog-sync.toml" "$TMP/sync.seen" "$2" "$1" >"$H/inst"; chmod +x "$H/inst"; }
+profiles_seen() { [ "$(sed -n 's/^aws_profile = "\(.*\)"/\1/p' "$TMP/sync.seen" | tr '\n' ' ')" = "$1" ]; }
 no_creds() { INSTALLER="$H/inst"; step_no_credentials; }
-sync_cfg; fake_installer 11; steps_test no_creds
-check "no credentials: exit 11 naming the profile passes" bash -c "[ \$(grep -c 'pass: a profile without AWS credentials' '$TMP/out') = 2 ]"
+one_bad() { INSTALLER="$H/inst"; step_bad_profile; }
+WARN="warning: aws profile catalog-e2e-none: no credentials; the sync logs its buckets as not read until the profile works"
+sync_cfg; fake_installer 11 "error: no AWS profile gives credentials"; steps_test no_creds
+check "no credentials: every bucket has the bad profile, once" profiles_seen "catalog-e2e-none catalog-e2e-none "
+check "no credentials: exit 11 passes" has "pass: no profile gives AWS credentials (exit 11)" "$TMP/out"
 check "no credentials: the sync config is put back" cmp -s "$H/catalog-sync.toml" "$TMP/sync.want"
-sync_cfg; fake_installer 1; steps_test no_creds
+sync_cfg; fake_installer 1 x; steps_test no_creds
 check "no credentials: another exit code fails and the config is still put back" bash -c "grep -q 'expected exit 11, got 1' '$TMP/out' && cmp -s '$H/catalog-sync.toml' '$TMP/sync.want'"
+sync_cfg; fake_installer 0 "$WARN"; steps_test one_bad
+check "one bad profile: only the first entry has it" profiles_seen "catalog-e2e-none p2 "
+check "one bad profile: exit 0 and the warning pass, the config is put back" bash -c "[ \$(grep -c 'pass: one profile without AWS credentials' '$TMP/out') = 2 ] && cmp -s '$H/catalog-sync.toml' '$TMP/sync.want'"
+sync_cfg; fake_installer 11 "$WARN"; steps_test one_bad
+check "one bad profile: a stopped installer fails and the config is still put back" bash -c "grep -q 'expected exit 0, got 11' '$TMP/out' && cmp -s '$H/catalog-sync.toml' '$TMP/sync.want'"
 
 echo "passed $PASSES, failed $FAILS"
 [ "$FAILS" -eq 0 ]

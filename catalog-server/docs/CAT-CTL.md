@@ -147,7 +147,7 @@ To remove the software use `./cat-ctl.sh purge`; with the data, `./cat-ctl.sh pu
 | 2 | `./cat-ctl.sh build --deb` | Both `.deb` paths printed; server `package content:` checks pass | Current build & packaging |
 | 3 | `./cat-ctl.sh install` | `installed` or `already installed` for both packages | Installed binary includes robot pass |
 | 4 | `./cat-ctl.sh migrate` | `migrations: applied (created)` or `already applied` | Schema, views, trigger |
-| 5 | `./cat-ctl.sh aws` | Missing `robot_data` tables & `aws_profile` lines synced; profiles logged in as `novarc` | C22 |
+| 5 | `./cat-ctl.sh aws` | Missing `robot_data` and `release_notes` tables & `aws_profile` lines synced; profiles logged in as `novarc` | C22 |
 | 6 | `./cat-ctl.sh ingest` | One `robot data '<key>': ...` line per bucket with `F` = `0`; exit `0` | C1, C2, C6, C7, C7a, C21 |
 | 7 | `./cat-ctl.sh ingest` | `S=0`, `R=0` per bucket; `U` matches prior `S` | C3 |
 | 8 | `./catalog-report.sh` | Section 8: `robots` = `snapshots` = prior `S`, `changes` = `0` | C4, C5 baseline |
@@ -156,7 +156,7 @@ To remove the software use `./cat-ctl.sh purge`; with the data, `./cat-ctl.sh pu
 | 11 | `./catalog-report.sh` | Section 8 has no `synthetic-e2e` row | Cleanup |
 | 12 | `./catalog-report.sh --robot novai-test:ID` / `swr-test:ID` | Bundles `(0 rows)`; `luna` -> `novarc-luna`; Windows entries `is_novarc` `f` | C10, C14, C15, C17 |
 | 13 | `./cat-ctl.sh ingest` (after report change) + `--robot BUCKET:ID` | Change rows (`added`, `removed`, `version_changed`) | C5 |
-| 14 | `./cat-ctl.sh deny swr-test`, `./cat-ctl.sh ingest`, then `./cat-ctl.sh allow`, `./cat-ctl.sh ingest` | Denied bucket shows `F>0` and non-zero exit; restored run is clean (`F=0`, exit `0`) | C9 |
+| 14 | `./cat-ctl.sh deny swr-test`, `./cat-ctl.sh ingest`, then `./cat-ctl.sh allow`, `./cat-ctl.sh ingest` | Denied run: `not read: ` with the bucket's name near the end, `not read=1` in the last line, every other bucket processed, exit `0`; restored run: `not read=0`, exit `0` | C9 |
 | 15 | Repeat 6 & 12 on a robot with `novarc-bundle-*` (post-PR 19) | `in_catalog` and `installed` match pinned versions | C11 on real data |
 
 ---

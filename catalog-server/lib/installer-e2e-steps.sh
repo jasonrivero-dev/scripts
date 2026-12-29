@@ -68,14 +68,23 @@ step_refusals() {
   step_no_credentials
 }
 
-add_bad_profile() { rq sudo -n sed -i "0,/^bucket = /s//aws_profile = \"$BAD_PROFILE\"\nbucket = /" "$INSTALLED_CONFIG"; }
-
-step_no_credentials() { # the host role gives credentials to every entry, so one entry gets a profile that does not exist
-  local keep="$WORK_HOST/sync-config.keep"
-  rq sudo -n cp -p "$INSTALLED_CONFIG" "$keep" && add_bad_profile || fail "cannot set the profile $BAD_PROFILE in $INSTALLED_CONFIG"
-  capture inst --token-public-key "$WORK_HOST/$(basename "$TOKEN_KEY")"
+with_config() { # $1 = sed script for the sync config, then the installer's arguments; the config is put back afterwards
+  local keep="$WORK_HOST/sync-config.keep" edit="$1"; shift
+  rq sudo -n cp -p "$INSTALLED_CONFIG" "$keep" && rq sudo -n sed -i "$edit" "$INSTALLED_CONFIG" || fail "cannot change $INSTALLED_CONFIG"
+  capture inst "$@"
   rq sudo -n cp -p "$keep" "$INSTALLED_CONFIG" || fail "cannot restore $INSTALLED_CONFIG"
-  expect_rc "a profile without AWS credentials" "$CODE_AWS" "$rc"; expect_text "a profile without AWS credentials is named" "$BAD_PROFILE" "$out"
+}
+
+step_no_credentials() { # the host role gives credentials to every entry without a profile, so every bucket gets one that does not exist
+  with_config "/^aws_profile = /d; s/^bucket = .*/&\naws_profile = \"$BAD_PROFILE\"/" --token-public-key "$WORK_HOST/$(basename "$TOKEN_KEY")"
+  expect_rc "no profile gives AWS credentials" "$CODE_AWS" "$rc"
+}
+
+step_bad_profile() {
+  log "== one profile of several without AWS credentials"
+  with_config "0,/^aws_profile = .*/s//aws_profile = \"$BAD_PROFILE\"/"
+  expect_rc "one profile without AWS credentials" 0 "$rc"
+  expect_text "one profile without AWS credentials is named" "warning: aws profile $BAD_PROFILE: no credentials" "$out"
 }
 
 step_install() {

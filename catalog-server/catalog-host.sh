@@ -28,7 +28,7 @@ AWS_CLI_URL=""; AWS_CLI_MIN_VERSION=""; AWS_CLI_KEY_FINGERPRINT=""; AWS_CLI_KEY_
 WEB_TEST_ENVS=""; HOST_TOKEN_TTL_SECONDS=""; WEB_LOG_LINES=""; PROBE_TIMEOUT_SECONDS=""; NEW_TOKEN=0
 CATALOG_REPO=""; PACKAGE_NAME=""; DEB_DIR=""; UNIT=""; TIMER=""; SYNC_CONFIG=""
 MISSING=0; FAILED=0
-HOST_ROWS=(); PROFILE_ROWS=(); ROBOT_ROWS=()
+HOST_ROWS=(); PROFILE_ROWS=(); ROBOT_ROWS=(); NOTES_ROWS=()
 ENV_NAME=""; H_ALIAS=""; H_TRANSPORT=""; H_USER=""; H_REGION=""
 PROFILE_NAMES=(); PROFILE_ARNS=()
 
@@ -49,6 +49,7 @@ AWK_ROBOT_TABLES='/^\[robot_data\./ { gsub(/^\[robot_data\.|\]$/, ""); k = $0; n
   k != "" && /^bucket/ { split($0, a, "\""); b[k] = a[2] }
   k != "" && /^aws_profile/ { split($0, a, "\""); p[k] = a[2] }
   END { for (k in b) print k, b[k], p[k] }'
+AWK_NOTES_KEYS='/^\[/ { n = /^\[\[release_notes\]\]/; next } n && /^key/ { split($0, a, "\""); print a[2] }'
 
 usage() {
   cat <<USAGE
@@ -66,7 +67,7 @@ or a missing item, 2 on a wrong command or option.
   check     lists what the host is missing; changes nothing
   aws-cli   step 0: installs the AWS CLI v2 on the host after a signature check against a pinned key
   install   uploads both built packages and the token public key, installs them, writes the AWS profile file and the aws_profile lines of the host config, runs catalog-install;
-            exit code is the installer's (11: AWS credentials missing); in $WEB_TEST_ENVS also the HTTPS front, the web test app and its token
+            exit code is the installer's (11: no AWS profile gives credentials); in $WEB_TEST_ENVS also the HTTPS front, the web test app and its token
   config    writes the AWS profile file from the PROFILE rows, then checks that every profile gives credentials
   token     signs a token on this laptop (valid $HOST_TOKEN_TTL_SECONDS seconds) and sends it to the web test app; keeps a valid one, --new always signs
   start, stop, restart   act on server, https, sync, web (the web test app) or all (default all); the exit code of catalog-ctl is returned
@@ -92,6 +93,7 @@ load_conf() {
       HOST) HOST_ROWS+=("$val") ;;
       PROFILE) PROFILE_ROWS+=("$val") ;;
       ROBOT_DATA) ROBOT_ROWS+=("$val") ;;
+      RELEASE_NOTES) NOTES_ROWS+=("$val") ;;
       *) is_setting "$key" || { error "$CONF_NAME: unknown key $key"; exit "$EXIT_FAIL"; }; printf -v "$key" '%s' "$val" ;;
     esac
   done <"$HOST_CONF"
@@ -189,6 +191,7 @@ reachable() { # $1 = command; stops the command when ssh itself fails
 local_deb() { ls -t "$CATALOG_REPO/$DEB_DIR/$1"_*.deb 2>/dev/null | head -1; } # newest built file of package $1, empty when there is none
 
 robot_tables() { rq sudo -n awk "$AWK_ROBOT_TABLES" "$INSTALLED_CONFIG" 2>/dev/null | sort; }
+notes_keys() { rq sudo -n awk "$AWK_NOTES_KEYS" "$INSTALLED_CONFIG" 2>/dev/null; }
 
 cmd_check() {
   local c p args=(--check)

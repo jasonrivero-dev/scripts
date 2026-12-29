@@ -214,7 +214,7 @@ reset() {
   sed -i "s#^INSTALLER=.*#INSTALLER=$H/catalog-install#; s#^CTL=.*#CTL=$BIN/catalog-ctl#" "$C"; cp "$BIN/catalog-install" "$H/catalog-install"
   sed -i "s#^CATALOG_REPO=.*#CATALOG_REPO=$TMP/catalog#" "$BC"
   cp "$BIN/aws.keep" "$BIN/aws"; chmod +x "$BIN/aws"
-  cp "$SRC/web-test/package/package.conf" "$WEBC"; sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=none#; /^ROBOT_DATA=/d" "$C"
+  cp "$SRC/web-test/package/package.conf" "$WEBC"; sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=none#; /^ROBOT_DATA=/d; /^RELEASE_NOTES=/d" "$C"
   wipe "$WEBDEBS"; wipe "$FAKE_CONTENT"; rm -f "$TMP/state/"*-token.jwt; cp "$TMP/tools/curl" "$BIN/curl"
 }
 BUCKET_KEYS="swr-test novai-test novai-prod cat-prod"
@@ -372,6 +372,12 @@ reset; dev_ready; host_installed; sed -i "/'novai-test'/d" "$H/journal"; run sta
 check "a bucket with no robot data line fails" has "fail sync run has no robot data line for novai-test" "$TMP/out"
 reset; dev_ready; host_installed; sed -i "s/0 failed/2 failed/" "$H/journal"; run status
 check "a robot data line with failures fails" has "fail robot data 'cat-prod': 2 failed" "$TMP/out"
+with_notes() { printf '\n[[release_notes]]\nkey = "unstable"\ntable = "t"\naws_profile = "p"\n' >>"$H/catalog-sync.toml"; }
+NOTES_LINE="release notes 'unstable': 12 entries read, 0 stored, 10 unchanged, 0 removed, 2 unmatched, 0 skipped"
+reset; dev_ready; host_installed; with_notes; echo "INFO $NOTES_LINE" >>"$H/journal"; run status
+check "status: the release notes line of the sync is shown, four buckets as before" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -qF \"ok $NOTES_LINE\" '$TMP/out' && [ \"\$(grep -c 'readable with profile' '$TMP/out')\" = 4 ]"
+reset; dev_ready; host_installed; with_notes; echo "WARN not read: table 't' (profile 'p')" >>"$H/journal"; echo "catalog-sync finished: checked=1, changed=0, rows_upserted=0, not read=1" >>"$H/journal"; run status
+check "status: a table that was not read fails with its name, although the sync exits 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF \"fail sync run: not read: table 't' (profile 'p')\" '$TMP/out' && grep -qF 'fail sync run has no release notes line for unstable' '$TMP/out' && [ \"\$(grep -c 'fail sync run: ' '$TMP/out')\" = 1 ]"
 reset; dev_ready; host_installed; drop_debs; run status
 check "no local .deb warns and does not fail" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -q 'no local .deb to compare' '$TMP/out'"
 reset; dev_ready; host_installed; echo 0.9.0 >"$H/pkg"; run status
@@ -509,6 +515,16 @@ inst_host; printf 'ROBOT_DATA=dev|again|novarc-data-us-west-2-swr-test|swr-test\
 check "robot buckets: a bucket that has a table under another key is not added twice" bash -c "! grep -q 'robot_data.again' '$H/catalog-sync.toml' && grep -qF 'already has the robot data buckets' '$TMP/out'"
 inst_host; printf 'ROBOT_DATA=dev|swr-dev|acme-data-dev|mystery\n' >>"$C"; run install
 check "robot buckets: a profile that is no PROFILE row stops before any remote call" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'profile mystery of ROBOT_DATA swr-dev is not a PROFILE row of dev' '$TMP/out' && [ ! -e '$FAKE/calls.log' ]"
+notes_row() { printf 'RELEASE_NOTES=dev|unstable|acme-notes|swr-test\nRELEASE_NOTES=prod|prod-notes|acme-prod|swr-test\n' >>"$C"; }
+inst_host; notes_row; run install
+check "notes tables: the row of the env is added with its profile, the row of another env is not" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -A3 '^\[\[release_notes\]\]' '$H/catalog-sync.toml' | tr '\n' ' ' | grep -qF '[[release_notes]] key = \"unstable\" table = \"acme-notes\" aws_profile = \"swr-test\"' && ! grep -q acme-prod '$H/catalog-sync.toml' && grep -qF 'sync config: 1 release notes table(s) added' '$TMP/out' && [ \$(ls '$H' | grep -c '^catalog-sync.toml.bak-') -eq 1 ]"
+check "notes tables: the config is valid TOML with one notes table" python3 -c "import sys,tomllib; t=tomllib.load(open(sys.argv[1],'rb'))['release_notes']; assert len(t)==1" "$H/catalog-sync.toml"
+run install
+check "notes tables: the second install says already and writes nothing" bash -c "grep -qF 'sync config: already has the release notes tables of dev' '$TMP/out' && [ \$(grep -c '^\[\[release_notes\]\]' '$H/catalog-sync.toml') -eq 1 ] && [ \$(ls '$H' | grep -c '^catalog-sync.toml.bak-') -eq 1 ]"
+inst_host; printf 'RELEASE_NOTES=dev|unstable|acme-notes|mystery\n' >>"$C"; run install
+check "notes tables: a profile that is no PROFILE row stops before any remote call" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'profile mystery of RELEASE_NOTES unstable is not a PROFILE row of dev' '$TMP/out' && [ ! -e '$FAKE/calls.log' ]"
+inst_host; printf '\n[[release_notes]]\nkey = "unstable"\ntable = "acme-notes"\naws_profile = "laptop-only"\n' >>"$TMP/catalog/config/catalog-sync.toml"; run install
+check "notes tables: one in the repository config is not taken to the host without a row" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && ! grep -q release_notes '$H/catalog-sync.toml'"
 inst_host; sed -i '/^\[artifacts.dev\]/,/^$/ s/^bucket = .*/&\naws_profile = "other"/' "$H/catalog-sync.toml"; run install
 check "sync config: a profile that differs is left as it is, with a warning" bash -c "grep -qF 'artifacts:dev other ota3-dev' '$TMP/out' && grep -qF 'left as it is' '$TMP/out' && grep -q 'aws_profile = \"other\"' '$H/catalog-sync.toml' && [ \$(grep -c '^aws_profile' '$H/catalog-sync.toml') -eq 9 ]"
 inst_host; sed -i 's/aws_profile = "ota3-prod"/aws_profile = "mystery"/' "$TMP/catalog/config/catalog-sync.toml"; run install
@@ -627,7 +643,7 @@ source "$HERE/catalog-host-web.cases.sh"
 
 DOC="$SRC/docs/CATALOG-HOST.md"
 doc_state() {
-  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg; web_on; grep '^ROBOT_DATA=dev|' "$SRC/catalog-host.conf" >>"$C"
+  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg; web_on; grep -E '^(ROBOT_DATA|RELEASE_NOTES)=dev[|]' "$SRC/catalog-host.conf" >>"$C"
   case "$1" in
     healthy) run --env dev install; host_installed ;;
     F1) reset; dev_ready ;;

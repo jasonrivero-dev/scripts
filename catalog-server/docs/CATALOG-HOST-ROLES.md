@@ -694,10 +694,6 @@ First the policy (what may be read), then the role (who may use it).
        {
          "Effect": "Allow",
          "Action": [
-           "dynamodb:DescribeTable",
-           "dynamodb:GetItem",
-           "dynamodb:BatchGetItem",
-           "dynamodb:Query",
            "dynamodb:Scan"
          ],
          "Resource": "arn:aws:dynamodb:us-west-2:630584541354:table/unstable-changelogs"

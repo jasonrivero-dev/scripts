@@ -125,7 +125,7 @@ usage() { # grouped, wrapped to terminal width, bold when stdout is a terminal; 
   cmd "test [--stage S] [--only T [--nocapture]]" "run stages S (fmt, lint, unit, integration, audit; repeatable, defaults to all) and print a PASS/FAIL table. --only T (requires --stage integration) runs target T of $ONLY_CRATE; audit enforces cargo audit --deny $AUDIT_DENY using $AUDIT_ACCEPTED"
 
   section "Installed Sync Config ($RUN_CONFIG)"
-  cmd "config" "sync missing robot_data tables and aws_profile lines from the repo config into $RUN_CONFIG (backup first)"
+  cmd "config" "sync missing robot_data and release_notes tables and aws_profile lines from the repo config into $RUN_CONFIG (backup first)"
   cmd "prune" "remove [robot_data.KEY] tables from $RUN_CONFIG that are no longer in the repo config (backup first)"
   cmd "deny KEY [--profile P]" "denied-bucket test: set profile P (default $ROBOT_DENY_PROFILE) on [robot_data.KEY] in $RUN_CONFIG (backup first); restore with allow"
   cmd "allow" "restore all robot_data profiles in $RUN_CONFIG back to the repo config values"

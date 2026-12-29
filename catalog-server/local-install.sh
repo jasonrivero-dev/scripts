@@ -19,7 +19,7 @@ migrations, installs the key, starts the server and puts it behind https://local
 makes this machine and your browsers trust its certificate); each phase prints "already: ..." or "created: ...". Needs both packages installed
 (./cat-ctl.sh install) and, until the installer checks AWS last, a service-user AWS login (./cat-ctl.sh aws, ./cat-ctl.sh config).
   --check   change nothing; the installer lists each phase as "already:" or "missing:"
-Exit codes are the installer's: 0 done, 1 failed or missing, 2 refused input, 3 precondition, 11 AWS credentials missing.
+Exit codes are the installer's: 0 done, 1 failed or missing, 2 refused input, 3 precondition, 11 no AWS profile gives credentials.
 USAGE
 }
 

@@ -39,9 +39,10 @@
 |------|------------------|
 | clean start | `purge --database` exits 0 |
 | both packages | `aws-cli` exits 0; both `.deb` files install with `dpkg -i` without running the installer |
-| refused calls | no key on a fresh host, `--drop-data` without `--yes`, `--check` with `--reset-passwords`, a file holding a private key header, an empty file: each exits 2. `--check` with a valid key before the install exits 1 with `missing:` lines. A sync config that names a profile without AWS credentials exits 11 and names the profile; the test puts the config back |
+| refused calls | no key on a fresh host, `--drop-data` without `--yes`, `--check` with `--reset-passwords`, a file holding a private key header, an empty file: each exits 2. `--check` with a valid key before the install exits 1 with `missing:` lines. A sync config in which no profile gives AWS credentials exits 11; the test puts the config back |
 | first install | `install` exits 0 and prints `created`; the read API answers 401 without a token and 200 with the test token; `--check` exits 0 |
 | second install | exits 0, prints no `created`, and the server unit was not restarted |
+| one bad profile | with one profile that gives no AWS credentials the installer prints a warning with its name and exits 0; the test puts the config back |
 | new passwords | `--reset-passwords` exits 0; the read API answers 401 and 200 as before |
 | key swap | a second public key installs (exit 0) and is the installed key; the test token of the first key now gets 401; the first key installs again and the token gets 200 |
 | control | for `server`, `sync` and `all`: `stop` leaves the units `inactive`, `start` makes them `active`, `restart` exits 0; `restart nope` exits 2 |
@@ -58,7 +59,7 @@ A private key never leaves this machine: the case "a private key as the key" upl
 | `REQUIRED_OS_ID`, `REQUIRED_OS_VERSION` | The system the host must run. |
 | `PROBE_PATH`, `PROBE_BODY`, `STATUS_UNAUTHORIZED`, `STATUS_OK` | The read API request and the statuses expected. |
 | `CODE_USAGE`, `CODE_AWS` | Installer exit codes checked. |
-| `BAD_PROFILE` | A profile name that no host has, for the exit 11 case. |
+| `BAD_PROFILE` | A profile name that no host has, for the two cases without AWS credentials. |
 | `JWT_INSTALLED`, `DATA_MARKER` | Where the installer puts the token public key; a file that exists only while the data exists. |
 | `PRIVATE_KEY_HEADER` | Text of the refused key file. |
 | `SERVER_WAIT_SECONDS`, `SERVER_POLL_SECONDS`, `FOLLOW_SECONDS`, `LOG_LINES`, `WORK_PREFIX` | Waits, sizes and the work directory name. |
