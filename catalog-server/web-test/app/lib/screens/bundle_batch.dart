@@ -7,12 +7,11 @@ import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
-import '../widgets/mock_panel.dart';
+import '../widgets/content_panel.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
 
 const bundlePrefix = 'novarc-bundle-';
-const batchPath = '/proxy/bundle-versions/batch';
 const batchScreen = 'bundle-batch';
 const notFoundHeading = 'Not found';
 const foundHeading = 'Found';
@@ -102,7 +101,11 @@ class _BundleBatchScreenState extends State<BundleBatchScreen> {
         if (result is ApiFailure)
           ErrorDisplay(failure: result, endpoint: widget.endpoint),
         if (result is ApiOk) ...[
-          _BatchResult(body: result.body),
+          _BatchResult(
+            reply: result,
+            client: widget.client,
+            endpoint: widget.endpoint,
+          ),
           RawJson(body: result.body),
         ],
         const SizedBox(height: 16),
@@ -117,15 +120,21 @@ class _BundleBatchScreenState extends State<BundleBatchScreen> {
 }
 
 class _BatchResult extends StatelessWidget {
-  const _BatchResult({required this.body});
+  const _BatchResult({
+    required this.reply,
+    required this.client,
+    required this.endpoint,
+  });
 
-  final String body;
+  final ApiOk reply;
+  final ApiClient client;
+  final EndpointInfo? endpoint;
 
   @override
   Widget build(BuildContext context) {
     final Object? json;
     try {
-      json = jsonDecode(body);
+      json = jsonDecode(reply.body);
     } on FormatException {
       return const ErrorDisplay(
         failure: ApiFailure(ApiFailureKind.unexpectedReply),
@@ -147,7 +156,17 @@ class _BatchResult extends StatelessWidget {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         for (final record in found)
-          if (record is Map) _FoundRecord(record: record),
+          if (record is Map)
+            _FoundRecord(
+              record: record,
+              panel: ContentPanel(
+                client: client,
+                endpoint: endpoint,
+                reply: reply,
+                bundle: '${record['bundle']}',
+                version: '${record['version']}',
+              ),
+            ),
         const SizedBox(height: 16),
         Text(
           '$notFoundHeading (${notFound.length})',
@@ -166,9 +185,10 @@ class _BatchResult extends StatelessWidget {
 }
 
 class _FoundRecord extends StatelessWidget {
-  const _FoundRecord({required this.record});
+  const _FoundRecord({required this.record, required this.panel});
 
   final Map<dynamic, dynamic> record;
+  final Widget panel;
 
   @override
   Widget build(BuildContext context) {
@@ -186,11 +206,7 @@ class _FoundRecord extends StatelessWidget {
             ),
             isThreeLine: true,
           ),
-          MockPanel(
-            bundle: '${record['bundle']}',
-            version: '${record['version']}',
-            components: components,
-          ),
+          panel,
         ],
       ),
     );

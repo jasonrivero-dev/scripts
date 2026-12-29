@@ -198,7 +198,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('MOCK SBOM and release notes'), findsOneWidget);
+    expect(find.text('SBOM and release notes'), findsOneWidget);
     await tester.tap(find.text('synthetic-mock:MOCK-0'));
     await tester.pumpAndSettle();
     expect(find.text('novarc-bundle-3rd:1.1.0'), findsOneWidget);

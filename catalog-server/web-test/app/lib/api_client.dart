@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'diagnostics/recorder.dart';
 import 'models.dart';
 
+const batchPath = '/proxy/bundle-versions/batch';
 const tokenRefusedStatus = 401;
 const apiUnreachableStatus = 502;
 const apiUnreachableCode = 'api_unreachable';

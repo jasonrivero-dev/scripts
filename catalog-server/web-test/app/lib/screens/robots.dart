@@ -7,7 +7,7 @@ import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
-import '../widgets/mock_panel.dart';
+import '../widgets/content_panel.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
 
@@ -100,7 +100,11 @@ class _RobotsScreenState extends State<RobotsScreen> {
         if (result is ApiFailure)
           ErrorDisplay(failure: result, endpoint: widget.endpoint),
         if (result is ApiOk) ...[
-          _RobotsResult(body: result.body),
+          _RobotsResult(
+            reply: result,
+            client: widget.client,
+            endpoint: widget.endpoint,
+          ),
           RawJson(body: result.body),
         ],
         const SizedBox(height: 16),
@@ -115,15 +119,21 @@ class _RobotsScreenState extends State<RobotsScreen> {
 }
 
 class _RobotsResult extends StatelessWidget {
-  const _RobotsResult({required this.body});
+  const _RobotsResult({
+    required this.reply,
+    required this.client,
+    required this.endpoint,
+  });
 
-  final String body;
+  final ApiOk reply;
+  final ApiClient client;
+  final EndpointInfo? endpoint;
 
   @override
   Widget build(BuildContext context) {
     Object? json;
     try {
-      json = jsonDecode(body);
+      json = jsonDecode(reply.body);
     } on FormatException {
       json = null;
     }
@@ -140,7 +150,13 @@ class _RobotsResult extends StatelessWidget {
       children: [
         Text('Found (${found.length})', style: style),
         for (final robot in found)
-          if (robot is Map) _Robot(robot: robot),
+          if (robot is Map)
+            _Robot(
+              robot: robot,
+              reply: reply,
+              client: client,
+              endpoint: endpoint,
+            ),
         const SizedBox(height: 16),
         Text('Not found (${notFound.length})', style: style),
         for (final ref in notFound)
@@ -159,9 +175,17 @@ class _RobotsResult extends StatelessWidget {
 }
 
 class _Robot extends StatelessWidget {
-  const _Robot({required this.robot});
+  const _Robot({
+    required this.robot,
+    required this.reply,
+    required this.client,
+    required this.endpoint,
+  });
 
   final Map<dynamic, dynamic> robot;
+  final ApiOk reply;
+  final ApiClient client;
+  final EndpointInfo? endpoint;
 
   String _time(Object? value) => value == null ? noneText : '$value';
 
@@ -226,10 +250,12 @@ class _Robot extends StatelessWidget {
                   'installed ${c['installed']}',
                 ),
               ),
-          MockPanel(
+          ContentPanel(
+            client: client,
+            endpoint: endpoint,
+            reply: reply,
             bundle: '${bundle['package']}',
             version: '${bundle['version']}',
-            components: components,
           ),
         ],
       ),

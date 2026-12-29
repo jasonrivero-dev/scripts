@@ -23,14 +23,14 @@ This is a test and prototype tool, not a product.
 
 | Persona | Description | Primary Need |
 |---------|-------------|--------------|
-| Owner (Jason Jaguar Rivero) | Single developer. Runs the tool on their own machine, next to the installed catalog server for the `local` endpoint. Shows it to others from that machine. | See real catalog API results in a browser, with mock SBOM and release notes, to design the real UI and find gaps in the API. |
+| Owner (Jason Jaguar Rivero) | Single developer. Runs the tool on their own machine, next to the installed catalog server for the `local` endpoint. Shows it to others from that machine. | See real catalog API results in a browser, with their SBOM and release notes, to design the real UI and find gaps in the API. |
 
 ## Goals
 
 1. Every one of the four API routes can be used from the browser: bundle-version batch lookup, bundle-version filtered list, robot batch lookup, robot search by bundle.
 2. Each lookup is drawn in the browser within 2 seconds of pressing submit, measured by the Diagnostics panel on the owner's machine with the local endpoint (API on the same machine), for results of up to 200 items (the API itself answered in 9 to 12 ms on 2026-12-10). For the cloud endpoint the Diagnostics panel shows the times, and this version sets no limit for them.
 3. Any non-2xx reply from the API, a refused token and an API server that is not running are each shown as a defined message (see Error display below), never as a blank page or a raw stack trace.
-4. Mock SBOM and mock release-note content appear in the same screens as the real bundle data, marked as mock on screen.
+4. The SBOM and the release notes that the API returns appear in the same screens as the other bundle data.
 5. A Diagnostics panel shows, for every lookup, how long it took and what request reached the API and what came back, and statistics over the session, so the owner can check that requests are served properly.
 6. The owner chooses by name which API the tool talks to when it starts, `local` or `cloud`, and every screen shows the active endpoint's name and address, so that the same tool tests the local API now and the API on the host later.
 7. The work ends with a written list of what the API lacked for the UI (API gaps), built from the owner's notes in `API-GAPS.md`.
@@ -59,7 +59,7 @@ This is a test and prototype tool, not a product.
 - As the owner, I want to search for the robots that run a bundle, or one version of it, narrowed by stage, buckets and a list of robots, and page through them, so that I can see how the search route answers and design the fleet screen.
 - As the owner, I want errors shown with a defined message, so that I can see how the UI must present failures.
 - As the owner, I want a notes field on every screen that adds my note to a gaps file in the feature folder, so that the list of what the API lacked comes from real use.
-- As the owner, I want mock SBOM and release notes shown beside each bundle version, marked as mock, so that I can judge those screens before real content exists.
+- As the owner, I want the SBOM and release notes shown beside each bundle version, so that I can judge those screens with real content.
 - As the owner, I want to start the tool against a named endpoint (`local` or `cloud`) and see its name and address on every screen, so that I can test the local API and the one on the host without confusing them.
 - As the owner, I want a Diagnostics panel with a checkbox for each of: timing of every lookup, the request that reached the API and its reply, and statistics over the session, so that I can check that my GET and POST requests are served properly and see how long they take.
 
@@ -106,7 +106,7 @@ An API error (non-2xx reply) is shown as the HTTP status, the API's `error` code
 - GIVEN a lookup was made, WHEN the Timing checkbox is on, THEN the lookup shows its browser time and the server's token, API and total times in milliseconds.
 - GIVEN a lookup was made, WHEN the Request details checkbox is on, THEN the lookup shows the method, path, forwarded query keys and request body size sent to the API, and the reply's status, content type and size, and the token's value appears nowhere in them.
 - GIVEN several lookups were made, WHEN the Statistics checkbox is on, THEN one row per route shows count, errors, minimum, average, 95th percentile and maximum, equal to the values computed from the shown lookups.
-- GIVEN any bundle version shown, THEN a mock SBOM and mock release notes are shown for it and labeled as mock, whatever the values of `has_sbom` and `has_release_notes`.
+- GIVEN any bundle version shown, WHEN its panel is opened, THEN the stored SBOM parts and release note are shown, or a text that says there is none.
 - GIVEN the page is open in the browser, WHEN its network requests and its served files are inspected, THEN no token appears in any of them.
 - GIVEN the prototype's server runs, THEN no token appears in its log output, on a command line, or in a file the prototype writes.
 - GIVEN the prototype runs, THEN the tool cannot create, change or delete any catalog data.

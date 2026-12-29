@@ -1,6 +1,6 @@
 # The web test server for the catalog read API
 
-A local page for looking at what the catalog read API returns: the four lookups (bundle batch, bundle list, robots, robot search), mock SBOM and release notes, a Diagnostics panel, and a notes field that records what the API lacks. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
+A local page for looking at what the catalog read API returns: the four lookups (bundle batch, bundle list, robots, robot search), the SBOM and release notes of a version, a Diagnostics panel, and a notes field that records what the API lacks. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
 
 Run all commands from `~/dev/scripts/catalog-server`.
 
@@ -48,7 +48,7 @@ What to enter:
 
 The robot search sends every filter as typed and leaves out the empty ones. A real robot appears in it only when it runs ghost 6.1.6 build 207 or later; until then use the mock robots ([DATABASE.md](../../docs/DATABASE.md), section 6).
 
-Every `bundle:version` line, and every item of the robot search, opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a collapsed panel titled `MOCK SBOM and release notes`; the content is made up by the page, whatever `has_sbom` and `has_release_notes` say.
+Every `bundle:version` line, and every item of the robot search, opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a closed panel `SBOM and release notes`. Opening it asks the API for that one version (`POST /bundle-versions/batch` with `include`) and shows the note as written, with author and date, and the parts of the SBOM with version and licence, a part inside another one indented. `No release notes.` and `No SBOM.` mean that the catalog holds none.
 
 ### After a change to the page
 
@@ -123,6 +123,7 @@ Messages on the page:
 ## 6. Limits of this prototype
 
 - It reads the catalog through the four API routes only and changes nothing in the catalog. The one file it writes is `API-GAPS.md`.
-- The SBOM and release-note content is mock; the API returns only the two flags.
+- The text of a release note is shown as plain text; Markdown is not turned into headings or lists.
+- The limit of 10 versions per request with SBOM is not reached from the page: a panel asks for one version.
 - `--check` reports whether `flutter build web` can run from Flutter's own settings; only a real `build` proves it.
 - The Diagnostics panel keeps the last 100 lookups of the open page; nothing is saved.

@@ -12,7 +12,7 @@
 One local process, started by one script. It serves the Flutter web page and relays four lookups to the catalog read API, holding the token of the active endpoint on the server side. The browser talks only to this process.
 
 ```
-Browser (Flutter web page, mock SBOM / release notes live here)
+Browser (Flutter web page, SBOM and release notes on demand)
    │  same origin: http://127.0.0.1:<port of WEB_BIND>
    ▼
 web-test server (Dart, shelf)  ──reads on every request──▶  token file of the active endpoint (Endpoints table)
@@ -53,7 +53,7 @@ The server re-reads the token file on every request, so a token renewed by `api-
 | Page packages | `material_ui`, `http`, `flutter_test` (dev) | Calls to the same-origin server; widget tests run without a browser |
 | Routing | Plain `shelf` handler with a path switch | Six routes; no router package |
 | Server start | `dart run` from source through the launcher | No compiled binary to keep current |
-| Mock SBOM and release notes | Generated in the page from the bundle name, version and components | Held by the prototype (PRD Non-Goals); no extra route |
+| SBOM and release notes | Asked for one version when its panel opens, through the batch route with `include` | A real SBOM is 1.7 to 2.4 MB: a list of versions never loads them all |
 | Configuration | `web-test.conf` (bash `KEY=value`), read by the launcher, passed to the server as command-line values that are not secret | Project rule: no values inline, no ambient environment |
 | Token | Read from the token file of the active endpoint (`local`: `STATE_DIR/TOKEN_FILE` of `api.conf`); never in an argument, a log, a response or a file the prototype writes | CLAUDE.md Security |
 | Notes file | `projects/web-test-server/API-GAPS.md` in the scripts repository | PRD: "gaps file in the feature folder" |
@@ -249,11 +249,11 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 - **What:** one reference per line (`ID` or `BUCKET:ID`), sent as typed (an empty list is not blocked on the page); each found robot shows bucket, id, report outcome, snapshot and last-checked times, bundles with components (`installed`, `in_catalog`) and other packages (`is_novarc`); not-found list.
 - **Verify:** widget test with a recorded reply of the shape in the API TRD.
 
-### Step 9: Mock SBOM and release notes
+### Step 9: SBOM and release notes
 
-- **Files:** `app/lib/mock_content.dart`, `app/lib/widgets/mock_panel.dart`, `app/test/mock_content_test.dart`
-- **What:** a pure function of bundle name, version and components returning the same mock SBOM entries and release-note text every time; a panel with a visible `MOCK` label, shown beside every bundle version on the batch, list and robot screens whatever `has_sbom` and `has_release_notes` say.
-- **Verify:** tests: same input gives the same output; the panel always shows the `MOCK` label; the label shows when both flags are false and when both are true.
+- **Files:** `app/lib/bundle_content.dart`, `app/lib/widgets/content_panel.dart`, `app/test/bundle_content_test.dart`, `app/test/content_panel_test.dart`
+- **What:** a panel beside every bundle version on the four screens. Opening it sends that pair with `include: ["release_notes", "sbom"]`; the note is shown as plain text, the CycloneDX parts as a list that builds only the rows in view. An error is shown in the panel and opening it again retries.
+- **Verify:** tests: one request per opened panel on each screen; note, SBOM, none of both, not in the catalog, API error; a list of 1500 parts scrolls to its end.
 
 ### Step 10: Diagnostics panel
 
@@ -327,7 +327,7 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 | Robot screen fields | `app/test/robots_test.dart` | robot criterion |
 | Robot search: filters sent, paging, no match, 400, fields | `app/test/robot_search_test.dart` | robot search, no match, empty filter and refused search criteria |
 | HTTPS only, untrusted certificate, 502 and 504 from the front | `server/test/guards_test.dart`, `server/test/proxy_test.dart` | HTTPS address, untrusted certificate, stopped catalog behind the front |
-| Mock content deterministic and labeled for both flag values | `app/test/mock_content_test.dart` | mock criterion |
+| SBOM parts and licences; the panel on the four screens, its texts, errors and retry | `app/test/bundle_content_test.dart`, `app/test/content_panel_test.dart` | SBOM and release notes criterion |
 | Same-origin URLs and the result types of `ApiClient` (the diagnostics headers are parsed and tested in Step 10) | `app/test/api_client_test.dart` | all error criteria |
 | Notes field posts with the screen name | `app/test/error_display_test.dart` (notes group) | gap note criterion |
 
@@ -404,9 +404,9 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 50 | 7 | List display | Header `Total: N, page P`; each item shows `bundle:version`, stage and released | user | 2026-12-10 |
 | 51 | 8 | Robot reference parsing | Trimmed; blank lines skipped; text before the first colon is the `bucket`, the rest the `robot_id`; a line without a colon is only the `robot_id` | user | 2026-12-10 |
 | 52 | 8 | Robot display | Each found robot is a card: `bucket:robot_id`, report outcome, snapshot and last-checked times (`none` when null), bundles (`in_catalog`) with components (`installed`), other packages (`is_novarc`); a not-found reference shows `bucket:robot_id` or `robot_id`; headings carry the counts | user | 2026-12-10 |
-| 53 | 9 | Mock SBOM content | Two fixed base entries (`libc 2.39`, `openssl 3.0.13`) plus one entry per component (package, pinned version); the license comes from a fixed list of four by a hash of the package name written in the page (not `String.hashCode`) | user | 2026-12-10 |
-| 54 | 9 | Mock release notes | Fixed text built from the bundle, the version and the component count, stating that the page generated it | user | 2026-12-10 |
-| 55 | 9 | Panel form | A collapsed expansion tile whose title holds the `MOCK` label; the content builds when opened | user | 2026-12-10 |
+| 53 | 9 | SBOM content | The parts of the stored CycloneDX document: name, version, licences, nested parts indented | catalog-server `projects/release-notes/PRD.md` | 2026-12-29 |
+| 54 | 9 | Release notes | The stored text as plain text, with author and date | catalog-server `projects/release-notes/PRD.md` | 2026-12-29 |
+| 55 | 9 | Panel form | A collapsed expansion tile `SBOM and release notes`; the content is asked for when opened | user | 2026-12-10 |
 | 56 | 10 | Checkbox defaults | All three off when the page opens | user | 2026-12-10 |
 | 57 | 10 | Where the panel sits | One panel in the shell below the tabs, visible on every screen, sharing one session list | user | 2026-12-10 |
 | 58 | 10 | How lookups are recorded | The recorder lives on `ApiClient`; a screen records its lookup after the frame that draws the result; notes posts are not lookups | user | 2026-12-10 |
@@ -446,7 +446,7 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | Timing checkbox shows browser and server times | 2, 10 | `proxy_test.dart`, `diagnostics_test.dart` |
 | Request details checkbox shows the request that reached the API and the reply, no token value | 2, 10 | `proxy_test.dart`, `diagnostics_test.dart` |
 | Statistics checkbox shows per-route count, errors, min, average, p95, max | 10 | `diagnostics_test.dart` |
-| Mock SBOM and release notes, labeled, whatever the flags | 9 | `mock_content_test.dart` |
+| SBOM and release notes, or a text that there is none | 9 | `content_panel_test.dart` |
 | Token in no browser request or served file | 1, 2, 4 | `static_test.dart`, `proxy_test.dart`, manual network tab |
 | Active endpoint's name and address shown on every screen | 2, 5, 12 | `proxy_test.dart` (`/endpoint`), `error_display_test.dart`, `web-test.test.sh` |
 | Bad or empty endpoint address refuses to start | 1, 12, 15 | `guards_test.dart`, `web-test.test.sh` |

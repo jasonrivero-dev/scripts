@@ -7,7 +7,7 @@ import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
-import '../widgets/mock_panel.dart';
+import '../widgets/content_panel.dart';
 import '../widgets/pager.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
@@ -195,10 +195,12 @@ class _RobotSearchScreenState extends State<RobotSearchScreen> {
             'last checked: ${item['last_checked'] ?? noneText}',
           ),
         ),
-        MockPanel(
+        ContentPanel(
+          client: widget.client,
+          endpoint: widget.endpoint,
+          reply: _result,
           bundle: '${item['package']}',
           version: '${item['version']}',
-          components: const [],
         ),
       ],
     );

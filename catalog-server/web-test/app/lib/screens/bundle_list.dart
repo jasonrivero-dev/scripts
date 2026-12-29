@@ -5,7 +5,7 @@ import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
 import '../notes_field.dart';
-import '../widgets/mock_panel.dart';
+import '../widgets/content_panel.dart';
 import '../widgets/pager.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
@@ -176,10 +176,12 @@ class _BundleListScreenState extends State<BundleListScreen> {
             'stage ${item['stage']}, released ${item['released']}',
           ),
         ),
-        MockPanel(
+        ContentPanel(
+          client: widget.client,
+          endpoint: widget.endpoint,
+          reply: _result,
           bundle: '${item['bundle']}',
           version: '${item['version']}',
-          components: (item['components'] as List?) ?? const [],
         ),
       ],
     );
