@@ -8,6 +8,8 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
 
 ## Steps
 
+The test to follow, with a checkbox per step, is [TEST-LAPTOP-END-TO-END](../guides/TEST-LAPTOP-END-TO-END.md). The steps below are the reference.
+
 1. Go to the scripts directory.
 
    ```bash
@@ -27,7 +29,7 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
    ```
 
    - Enter the sudo password when asked.
-   - At phase 6 the script pauses with `Press Enter to start the login`. Press Enter, open the printed URL and confirm the code in the browser. A second confirmation may be asked. One login runs per profile of the sync config that is not logged in: `ota3-dev`, `ota3-prod` and, for the robot data buckets, `swr-test`, `novai-test`, `novai-prod`, `cat-prod`.
+   - At phase 6 the script pauses with `Press Enter to start the login`. Press Enter, open the printed URL and confirm the code in the browser. A second confirmation may be asked. One login runs per profile of the sync config that is not logged in: `ota3-dev`, `ota3-prod`, `ota3-releases-unstable` for the release notes and, for the robot data buckets, `swr-test`, `novai-test`, `novai-prod`, `cat-prod`.
    - Phase 8 with a role `catalog` from an earlier run: the installer keeps the existing passwords (`--reset-passwords` is not used); nothing to do by hand.
    - Phase 9 (`test-database`) runs `./local-test-db.sh` before the tests, so the integration stage reads `catalog_test` as the read-only role `catalog_api` with CONNECT already granted. A second run prints `already ...` for what exists.
    - Expected: every phase `ok` in the result table, exit code 0.
@@ -177,7 +179,7 @@ Before `./e2e.sh`, `./cat-ctl.sh test` runs the five stages (fmt, lint, unit, in
 
 ## Requirements outside the scripts
 
-`~/.aws/config` holds `[sso-session novarc]` and the profiles `ota3-dev`, `ota3-prod`, `swr-test`, `novai-test`, `novai-prod` and `cat-prod` (`aws-profiles-setup.sh`).
+`~/.aws/config` holds `[sso-session novarc]` and the profiles `ota3-dev`, `ota3-prod`, `ota3-releases-unstable`, `swr-test`, `novai-test`, `novai-prod` and `cat-prod` (`aws-profiles-setup.sh`).
 
 ## Limit
 
