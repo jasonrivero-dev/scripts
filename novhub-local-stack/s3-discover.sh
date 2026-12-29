@@ -26,7 +26,8 @@ Usage: $(basename "$0") accounts   [--only a,b]
        $(basename "$0") bundles    --file <saved Packages file> [--name novarc-bundle-X]
        $(basename "$0") inventory [--only a,b] [--profile P --bucket B] [--no-fetch]
        $(basename "$0") catalog-check [--only a,b]
-       $(basename "$0") dynamo     [--profile P]
+       $(basename "$0") tables     [--only a,b]
+       $(basename "$0") dynamo     [--profile P] [--table T] [--max N]
        $(basename "$0") -h | --help
 
 Read-only against AWS: list, head-object, get-object, describe-table, scan and identity calls only. Nothing in AWS is created or changed; the get subcommand writes files under .state.
@@ -81,8 +82,10 @@ named robots from $(basename "$DISCOVERY_CONF"). No bucket name is hardcoded.
   bundles    no AWS call. Reads a Packages index saved by get and lists every novarc-bundle-*
              package: name, number of versions and the versions (natural sort), then totals.
              With --name it prints each version of that bundle with its Depends entries, one per line.
-  dynamo     per table in DYNAMO_TABLES (profile DYNAMO_PROFILE or --profile; region from that
-             profile): describe-table (key schema, item count), a scan limited to DYNAMO_MAX_ITEMS
+  tables     per profile: every DynamoDB table in the region of the profile, with its key schema and item count;
+             reads no item. Saved to .state/s3-discovery/tables.tsv
+  dynamo     per table in DYNAMO_TABLES, or only --table T (profile DYNAMO_PROFILE or --profile; region from that
+             profile): describe-table (key schema, item count), a scan limited to --max N (default DYNAMO_MAX_ITEMS)
              items, the attribute names seen, and whether the key schema allows history (a RANGE
              key) or one record per name. Raw output saved to .state/s3-discovery/dynamo-<table>.*
 
@@ -325,11 +328,37 @@ print("  attributes seen: %s" % (", ".join(names) if names else "(none)"))
 for it in items[:3]:
     print("  sample: " + ", ".join("%s=%s" % (k, list(v.values())[0]) for k, v in sorted(it.items()) if k in ("repo-name","software-name","name","version","revision","branch","filename","s3_uri","utc")))'
 
+cmd_tables() { # only-list
+  local only="$1" i t tsv keys count
+  local -a names
+  state_dir
+  tsv="$STATE_SUBDIR/tables.tsv"
+  : >"$tsv"; chmod "$STATE_FILE_MODE" "$tsv"
+  printf '%-24s %-14s %-48s %-10s %s\n' PROFILE ACCOUNT TABLE ITEMS KEYS
+  for i in "${!P_NAME[@]}"; do
+    profile_selected "${P_NAME[$i]}" "$only" || continue
+    if ! aws_run aws dynamodb list-tables --profile "${P_NAME[$i]}" --query 'TableNames[]' --output text; then
+      printf '%-24s %-14s %s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "denied or not logged in"; continue
+    fi
+    if [ -z "$AWS_OUT" ] || [ "$AWS_OUT" = "None" ]; then printf '%-24s %-14s %s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "(no tables)"; continue; fi
+    read -r -d '' -a names <<<"$AWS_OUT" || true
+    for t in "${names[@]}"; do
+      keys="-"; count="-"
+      if aws_run aws dynamodb describe-table --profile "${P_NAME[$i]}" --table-name "$t" --output json; then
+        IFS=$'\t' read -r count keys < <(python3 -I -c 'import json,sys; t=json.load(sys.stdin)["Table"]; print(t.get("ItemCount"), ", ".join("%s(%s)" % (k["AttributeName"],k["KeyType"]) for k in t["KeySchema"]), sep="\t")' <<<"$AWS_OUT")
+      fi
+      printf '%-24s %-14s %-48s %-10s %s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "$t" "$count" "$keys"
+      printf '%s\t%s\t%s\t%s\t%s\n' "${P_NAME[$i]}" "${P_ACCT[$i]}" "$t" "$count" "$keys" >>"$tsv"
+    done
+  done
+  log "saved: $tsv"
+}
+
 cmd_dynamo() {
   local profile="$1" t keys rcount hist
   state_dir
   log "dynamodb tables (profile $profile)"
-  local -a tables; IFS=',' read -r -a tables <<<"$DYNAMO_TABLES"
+  local -a tables; IFS=',' read -r -a tables <<<"${2:-$DYNAMO_TABLES}"
   for t in "${tables[@]}"; do
     [[ "$t" =~ ^[A-Za-z0-9_.-]{3,255}$ ]] || { error "bad table name in config: $t"; FAILED=1; continue; }
     log "table $t"
@@ -344,7 +373,7 @@ cmd_dynamo() {
       *) hist="HASH key only: one record per key value, so no history, only the latest record per name" ;;
     esac
     echo "  history: $hist"
-    if aws_run aws dynamodb scan --profile "$profile" --table-name "$t" --limit "$DYNAMO_MAX_ITEMS" --output json; then
+    if aws_run aws dynamodb scan --profile "$profile" --table-name "$t" --limit "${3:-$DYNAMO_MAX_ITEMS}" --output json; then
       printf '%s\n' "$AWS_OUT" >"$STATE_SUBDIR/dynamo-$t.scan.json"; chmod "$STATE_FILE_MODE" "$STATE_SUBDIR/dynamo-$t.scan.json"
       printf '%s' "$AWS_OUT" | python3 -I -c "$SUMMARIZE_ITEMS_PY"
       echo "  saved: $STATE_SUBDIR/dynamo-$t.describe.json and dynamo-$t.scan.json"
@@ -547,10 +576,11 @@ main() {
   load_settings
   local -a list_prefixes_arg=() keys_arg=()
   local file="" bundle_name=""
-  local only="" profile="" bucket="" prefix="" name="" depth=1 max="" delim=0 have_prefix=0 nofetch=0
+  local only="" profile="" table="" bucket="" prefix="" name="" depth=1 max="" delim=0 have_prefix=0 nofetch=0
   local -a robots=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --table) [ "$#" -ge 2 ] || { error "--table needs a name"; exit 2; }; table="$2"; shift 2 ;;
       --only) [ "$#" -ge 2 ] || { error "--only needs a list"; exit 2; }; only="$2"; shift 2 ;;
       --profile) [ "$#" -ge 2 ] || { error "--profile needs a name"; exit 2; }; profile="$2"; shift 2 ;;
       --bucket) [ "$#" -ge 2 ] || { error "--bucket needs a name"; exit 2; }; bucket="$2"; shift 2 ;;
@@ -604,7 +634,10 @@ main() {
       [ -z "$bucket" ] || [[ "$bucket" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { error "bad bucket name"; exit 2; }
       cmd_inventory "$only" "$profile" "$bucket" "$nofetch" || rc=1 ;;
     catalog-check) cmd_catalog_check "$only" || rc=1 ;;
-    dynamo) cmd_dynamo "${profile:-$DYNAMO_PROFILE}" ;;
+    tables) cmd_tables "$only" ;;
+    dynamo)
+      [[ "${max:-1}" =~ ^[1-9][0-9]*$ ]] || { error "--max must be a positive number"; exit 2; }
+      cmd_dynamo "${profile:-$DYNAMO_PROFILE}" "$table" "$max" ;;
     *) error "unknown subcommand: $sub"; usage >&2; exit 2 ;;
   esac
   [ "$FAILED" -eq 0 ] && [ "$rc" -eq 0 ]

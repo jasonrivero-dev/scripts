@@ -247,6 +247,8 @@ limit. For the `list` commands, a status line `complete: ...` or `TRUNCATED: ...
 ./s3-discover.sh dynamo
 ```
 
+To see which tables an account has, without reading an item: `./s3-discover.sh tables --only ota3-releases-unstable,ota3-releases-stable`.
+
 Tables, profile and sample size come from `s3-discovery.conf` (`DYNAMO_TABLES`,
 `DYNAMO_PROFILE`, `DYNAMO_MAX_ITEMS`). The region is the profile's region. For each table
 it prints:

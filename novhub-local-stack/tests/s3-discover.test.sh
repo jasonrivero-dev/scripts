@@ -67,6 +67,7 @@ case "$args" in
     sz="$(content_of "$key" | wc -c)"; [ "$sz" -gt 0 ] || { echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254; }
     echo "{\"ContentLength\":$sz,\"ETag\":$(etag_of "$key" | sed 's/"/\\"/g; s/^/"/; s/$/"/')}" ;;
   "s3api get-object"*) content_of "$key" >"$out" || exit 254; echo '{}' ;;
+  "dynamodb list-tables"*) case "$prof" in p-two) echo "Token expired" >&2; exit 255 ;; *) printf 'tab-hash\ttab-range\n' ;; esac ;;
   "dynamodb describe-table"*)
     case "$args" in
       *tab-hash*) echo '{"Table":{"KeySchema":[{"AttributeName":"repo-name","KeyType":"HASH"}],"ItemCount":42,"TableStatus":"ACTIVE"}}' ;;
@@ -147,6 +148,15 @@ check "list: needs prefix exit 2" test "$RC" -eq 2
 run list --profile p-one --bucket acme-data-prod --prefix x --max 0
 check "list: bad max exit 2" test "$RC" -eq 2
 
+D="$TMP/repo/novhub-local-stack/.state/s3-discovery"
+run tables --only p-one
+check "tables: exit 0" test "$RC" -eq 0
+check "tables: both tables saved with their count" bash -c "[ \"\$(cut -f3,4 '$D/tables.tsv' | tr '\\t\\n' '  ')\" = 'tab-hash 42 tab-range 7 ' ]"
+check "tables: keys shown" has "repo-name(HASH)" "$D/tables.tsv"
+check "tables: saved file mode 600" test "$(stat -c %a "$D/tables.tsv")" = 600
+check "tables: reads no item" hasnt "dynamodb scan" "$FAKE/calls.log"
+run tables
+check "tables: a profile without login fails, the other is still listed" bash -c "[ '$RC' -ne 0 ] && grep -q tab-hash '$D/tables.tsv'"
 run dynamo
 check "dynamo: exit 0" test "$RC" -eq 0
 check "dynamo: key schema" has "key schema: repo-name(HASH)" "$TMP/out"
@@ -154,8 +164,13 @@ check "dynamo: hash-only says no history" has "HASH key only: one record per key
 check "dynamo: range says history possible" has "a RANGE key exists" "$TMP/out"
 check "dynamo: item count" has "42 items, status ACTIVE" "$TMP/out"
 check "dynamo: attributes seen" has "attributes seen: commit_sha, repo-name, s3_uri, version" "$TMP/out"
-D="$TMP/repo/novhub-local-stack/.state/s3-discovery"
 check "dynamo: scan file mode 600" test "$(stat -c %a "$D/dynamo-tab-hash.scan.json")" = 600
+run dynamo --profile p-one --table tab-one
+check "dynamo --table: only that table is read" bash -c "[ '$RC' -eq 0 ] && grep -q 'table tab-one' '$TMP/out' && ! grep -q 'table tab-hash' '$TMP/out'"
+run dynamo --table tab-one --max 77
+check "dynamo --max: sets the scan limit" has "--limit 77" "$FAKE/calls.log"
+run dynamo --max 0
+check "dynamo --max 0: refused" test "$RC" -eq 2
 check "dynamo: scan uses limit" has "--limit 2" "$FAKE/calls.log"
 G="$TMP/repo/novhub-local-stack/.state/s3-discovery/get/acme-data-prod"
 run get --profile p-one --bucket acme-data-prod --key a.json
