@@ -214,10 +214,11 @@ reset() {
   sed -i "s#^INSTALLER=.*#INSTALLER=$H/catalog-install#; s#^CTL=.*#CTL=$BIN/catalog-ctl#" "$C"; cp "$BIN/catalog-install" "$H/catalog-install"
   sed -i "s#^CATALOG_REPO=.*#CATALOG_REPO=$TMP/catalog#" "$BC"
   cp "$BIN/aws.keep" "$BIN/aws"; chmod +x "$BIN/aws"
-  cp "$SRC/web-test/package/package.conf" "$WEBC"; sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=none#" "$C"
+  cp "$SRC/web-test/package/package.conf" "$WEBC"; sed -i "s#^WEB_TEST_ENVS=.*#WEB_TEST_ENVS=none#; /^ROBOT_DATA=/d" "$C"
   wipe "$WEBDEBS"; wipe "$FAKE_CONTENT"; rm -f "$TMP/state/"*-token.jwt; cp "$TMP/tools/curl" "$BIN/curl"
 }
 BUCKET_KEYS="swr-test novai-test novai-prod cat-prod"
+PROFILES="$(grep -c '^PROFILE=dev|' "$HERE/../catalog-host.conf")"
 host_installed() { # a host with everything in place and a healthy sync
   local k
   echo 1.0.0 >"$H/pkg"; touch "$H/aws-config"; echo enabled >"$H/timer.enabled"; echo active >"$H/timer.active"
@@ -452,7 +453,7 @@ inst_host; run install
 check "install on a bare host: exit 0" rc_is 0
 check "install: both packages installed with one dpkg -i" bash -c "grep -c '^dpkg -i' '$FAKE/dpkg.log' | grep -q 1 && grep -q 'novarc-catalog-sync_1.0.0_amd64.deb' '$FAKE/dpkg.log' && grep -q 'novarc-catalog-server_1.0.0-1_amd64.deb' '$FAKE/dpkg.log'"
 check "install: package lines say installed (created)" bash -c "grep -qF 'package novarc-catalog-sync: installed 1.0.0 (created)' '$TMP/out' && grep -qF 'package novarc-catalog-server: installed 1.0.0-1 (created)' '$TMP/out'"
-check "install: the profile file holds every profile, mode 600" bash -c "[ \$(grep -c '^\[profile ' '$H/aws-config') -eq 6 ] && grep -q 'role_arn = arn:aws:iam::000000000000:role/test' '$H/aws-config' && grep -q 'credential_source = Ec2InstanceMetadata' '$H/aws-config' && grep -q 'region = us-west-2' '$H/aws-config' && [ \$(stat -c %a '$H/aws-config') = 600 ]"
+check "install: the profile file holds every profile, mode 600" bash -c "[ \$(grep -c '^\[profile ' '$H/aws-config') -eq $PROFILES ] && grep -q 'role_arn = arn:aws:iam::000000000000:role/test' '$H/aws-config' && grep -q 'credential_source = Ec2InstanceMetadata' '$H/aws-config' && grep -q 'region = us-west-2' '$H/aws-config' && [ \$(stat -c %a '$H/aws-config') = 600 ]"
 check "install: the installer ran with the uploaded key and got the key text" bash -c "grep -q 'catalog-install --token-public-key .*token.pub' '$FAKE/installer.log' && grep -q TESTKEYTEXT '$FAKE/installer.key'"
 check "install: the installer output is shown" has "created: fake installer ran" "$TMP/out"
 check "install: no work directory is left on the host" bash -c "! ls /tmp | grep -q '^catalog-host\\.'"
@@ -496,6 +497,18 @@ check "sync config: the installer found the lines already in place" has "config_
 check "sync config: the profile lines come after the packages and before the installer" bash -c "[ \$(grep -n 'package novarc-catalog-sync: installed' '$TMP/out' | cut -d: -f1) -lt \$(grep -n 'sync config:' '$TMP/out' | cut -d: -f1) ] && [ \$(grep -n 'sync config:' '$TMP/out' | cut -d: -f1) -lt \$(grep -n 'created: fake installer ran' '$TMP/out' | cut -d: -f1) ]"
 run install
 check "sync config: the second install says already and adds no backup" bash -c "grep -qF 'sync config: already has the aws_profile lines $H/catalog-sync.toml' '$TMP/out' && [ \$(ls '$H' | grep -c '^catalog-sync.toml.bak-') -eq 1 ] && [ \$(grep -c '^aws_profile' '$H/catalog-sync.toml') -eq 9 ]"
+robot_rows() { printf 'ROBOT_DATA=dev|swr-dev|acme-data-dev|swr-test\nROBOT_DATA=prod|prod-only|acme-data-prod|swr-test\n' >>"$C"; }
+inst_host; robot_rows; run install
+check "robot buckets: the row of the env is added with its profile, the row of another env is not" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -A2 '^\[robot_data.swr-dev\]' '$H/catalog-sync.toml' | tr '\n' ' ' | grep -qF '[robot_data.swr-dev] bucket = \"acme-data-dev\" aws_profile = \"swr-test\"' && ! grep -q prod-only '$H/catalog-sync.toml' && grep -qF 'sync config: 1 robot data bucket(s) added' '$TMP/out' && grep -qF 'sync config: 9 aws_profile line(s) added' '$TMP/out'"
+check "robot buckets: one backup for both changes" bash -c "[ \$(ls '$H' | grep -c '^catalog-sync.toml.bak-') -eq 1 ]"
+run install
+check "robot buckets: the second install says already and writes nothing" bash -c "grep -qF 'sync config: already has the robot data buckets of dev' '$TMP/out' && [ \$(grep -c '^\[robot_data.swr-dev\]' '$H/catalog-sync.toml') -eq 1 ] && [ \$(ls '$H' | grep -c '^catalog-sync.toml.bak-') -eq 1 ]"
+inst_host; run install; rm -f "$H"/catalog-sync.toml.bak-*; robot_rows; run install
+check "robot buckets: added to a host that is already installed" bash -c "grep -qF 'sync config: 1 robot data bucket(s) added' '$TMP/out' && grep -qF 'sync config: already has the aws_profile lines' '$TMP/out' && [ \$(grep -c '^aws_profile' '$H/catalog-sync.toml') -eq 10 ]"
+inst_host; printf 'ROBOT_DATA=dev|again|novarc-data-us-west-2-swr-test|swr-test\n' >>"$C"; run install
+check "robot buckets: a bucket that has a table under another key is not added twice" bash -c "! grep -q 'robot_data.again' '$H/catalog-sync.toml' && grep -qF 'already has the robot data buckets' '$TMP/out'"
+inst_host; printf 'ROBOT_DATA=dev|swr-dev|acme-data-dev|mystery\n' >>"$C"; run install
+check "robot buckets: a profile that is no PROFILE row stops before any remote call" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'profile mystery of ROBOT_DATA swr-dev is not a PROFILE row of dev' '$TMP/out' && [ ! -e '$FAKE/calls.log' ]"
 inst_host; sed -i '/^\[artifacts.dev\]/,/^$/ s/^bucket = .*/&\naws_profile = "other"/' "$H/catalog-sync.toml"; run install
 check "sync config: a profile that differs is left as it is, with a warning" bash -c "grep -qF 'artifacts:dev other ota3-dev' '$TMP/out' && grep -qF 'left as it is' '$TMP/out' && grep -q 'aws_profile = \"other\"' '$H/catalog-sync.toml' && [ \$(grep -c '^aws_profile' '$H/catalog-sync.toml') -eq 9 ]"
 inst_host; sed -i 's/aws_profile = "ota3-prod"/aws_profile = "mystery"/' "$TMP/catalog/config/catalog-sync.toml"; run install
@@ -589,16 +602,16 @@ check "--help lists logs" bash -c "PATH='$BIN' '$S' --help | grep -q 'logs  '"
 
 # config: profile file and credentials check
 inst_host; run config
-check "config on a bare host: profile file created, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -qF 'profile file: created' '$TMP/out' && [ \$(grep -c '^\[profile ' '$H/aws-config') -eq 6 ] && [ \$(stat -c %a '$H/aws-config') = 600 ]"
-check "config: every profile is checked as the service user with the profile file" bash -c "[ \$(grep -c 'sts get-caller-identity' '$FAKE/aws.log') -eq 6 ] && grep -q 'AWS_CONFIG_FILE=$H/aws-config sts get-caller-identity --profile ota3-dev --region us-west-2' '$FAKE/aws.log' && grep -q 'sudo env HOME=$(dirname "$H") AWS_CONFIG_FILE=$H/aws-config aws sts' '$FAKE/sudo.log'"
-check "config: one ok line per profile" bash -c "[ \$(grep -c 'ok profile .* gives credentials' '$TMP/out') -eq 6 ]"
+check "config on a bare host: profile file created, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -qF 'profile file: created' '$TMP/out' && [ \$(grep -c '^\[profile ' '$H/aws-config') -eq $PROFILES ] && [ \$(stat -c %a '$H/aws-config') = 600 ]"
+check "config: every profile is checked as the service user with the profile file" bash -c "[ \$(grep -c 'sts get-caller-identity' '$FAKE/aws.log') -eq $PROFILES ] && grep -q 'AWS_CONFIG_FILE=$H/aws-config sts get-caller-identity --profile ota3-dev --region us-west-2' '$FAKE/aws.log' && grep -q 'sudo env HOME=$(dirname "$H") AWS_CONFIG_FILE=$H/aws-config aws sts' '$FAKE/sudo.log'"
+check "config: one ok line per profile" bash -c "[ \$(grep -c 'ok profile .* gives credentials' '$TMP/out') -eq $PROFILES ]"
 check "config: no work directory is left on the host" bash -c "! ls /tmp | grep -q '^catalog-host\\.'"
 run config
-check "config again: already, same checks, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -qF 'profile file: already' '$TMP/out' && [ \$(grep -c 'sts get-caller-identity' '$FAKE/aws.log') -eq 12 ]"
+check "config again: already, same checks, exit 0" bash -c "[ \"\$(cat '$TMP/rc')\" = 0 ] && grep -qF 'profile file: already' '$TMP/out' && [ \$(grep -c 'sts get-caller-identity' '$FAKE/aws.log') -eq $((2 * PROFILES)) ]"
 sed -i 's#^PROFILE=dev|ota3-dev|.*#PROFILE=dev|ota3-dev|arn:aws:iam::000000000000:role/changed#' "$C"; run config
 check "config: a changed ARN rewrites the file and keeps a backup" bash -c "grep -q 'role/changed' '$H/aws-config' && ls '$H' | grep -q '^aws-config.bak-' && grep -qF 'profile file: created' '$TMP/out'"
 inst_host; printf 'swr-test\ncat-prod\n' >"$H/nocreds"; run config
-check "config: profiles without credentials exit 1, all are named, all are checked" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'fail profile swr-test gives no credentials: aws: [ERROR]: AccessDenied for swr-test' '$TMP/out' && grep -qF 'fail profile cat-prod gives no credentials' '$TMP/out' && [ \$(grep -c 'ok profile' '$TMP/out') -eq 4 ]"
+check "config: profiles without credentials exit 1, all are named, all are checked" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'fail profile swr-test gives no credentials: aws: [ERROR]: AccessDenied for swr-test' '$TMP/out' && grep -qF 'fail profile cat-prod gives no credentials' '$TMP/out' && [ \$(grep -c 'ok profile' '$TMP/out') -eq $((PROFILES - 2)) ]"
 reset; dev_ready; run config
 check "config with an empty ARN stops before any remote call" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'has no role ARN' '$TMP/out' && [ ! -e '$FAKE/calls.log' ]"
 inst_host; : >"$FAKE/scp.fail"; run config
@@ -614,7 +627,7 @@ source "$HERE/catalog-host-web.cases.sh"
 
 DOC="$SRC/docs/CATALOG-HOST.md"
 doc_state() {
-  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg; web_on
+  reset; dev_ready; fill_arns dev; repo_cfg; packaged_cfg; web_on; grep '^ROBOT_DATA=dev|' "$SRC/catalog-host.conf" >>"$C"
   case "$1" in
     healthy) run --env dev install; host_installed ;;
     F1) reset; dev_ready ;;

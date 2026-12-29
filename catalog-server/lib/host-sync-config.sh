@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# install of catalog-host.sh, sync config part: adds the aws_profile lines of the repository config to the config on the host.
+# install of catalog-host.sh, sync config part: adds the ROBOT_DATA buckets of the environment and the aws_profile lines of the repository config
+# to the config on the host.
 
 SYNC_WANT=""
 
@@ -22,11 +23,31 @@ check_sync_inputs() { # local checks before the first remote call; sets SYNC_WAN
   [ -f "$CATALOG_REPO/$SYNC_CONFIG" ] || { error "install: $CATALOG_REPO/$SYNC_CONFIG not found"; return 1; }
   SYNC_WANT="$(sync_profile_want)"
   [ -n "$SYNC_WANT" ] || { error "install: no aws_profile lines in $CATALOG_REPO/$SYNC_CONFIG"; return 1; }
-  check_wanted_profiles "$SYNC_WANT"
+  check_wanted_profiles "$SYNC_WANT" && check_robot_rows
 }
 
-write_sync_profiles() { # $1 = remote work dir; adds the missing aws_profile lines, backup first, every other line stays
-  local want="$SYNC_WANT" current plan differs line add local_file stamp backup
+check_robot_rows() { # every ROBOT_DATA row of the selected env is complete and names one of its profiles
+  local row env key bucket p
+  for row in ${ROBOT_ROWS[@]+"${ROBOT_ROWS[@]}"}; do
+    IFS='|' read -r env key bucket p <<<"$row"
+    [ "$env" = "$ENV_NAME" ] || continue
+    [[ "$key" =~ ^[A-Za-z0-9_-]+$ && "$bucket" =~ ^[a-z0-9][a-z0-9.-]+$ && -n "$p" ]] || { error "install: ROBOT_DATA row $row is not env|key|bucket|profile in $CONF_NAME"; return 1; }
+    [[ " ${PROFILE_NAMES[*]} " == *" $p "* ]] || { error "install: profile $p of ROBOT_DATA $key is not a PROFILE row of $ENV_NAME in $CONF_NAME"; return 1; }
+  done
+}
+
+robot_tables_missing() { # $1 = config text; prints the tables of the ROBOT_DATA rows whose key and bucket are not in it
+  local row env key bucket p
+  for row in ${ROBOT_ROWS[@]+"${ROBOT_ROWS[@]}"}; do
+    IFS='|' read -r env key bucket p <<<"$row"
+    [ "$env" = "$ENV_NAME" ] || continue
+    ! grep -qE "^\[robot_data\.$key\]|^bucket[[:space:]]*=[[:space:]]*\"${bucket//./\\.}\"" <<<"$1" || continue
+    printf '\n[robot_data.%s]\nbucket = "%s"\naws_profile = "%s"\n' "$key" "$bucket" "$p"
+  done
+}
+
+write_sync_config() { # $1 = remote work dir; adds the missing bucket tables and aws_profile lines, backup first, every other line stays
+  local want="$SYNC_WANT" current tables buckets plan differs line add local_file stamp backup
   current="$(rq sudo -n cat "$INSTALLED_CONFIG")" && [ -n "$current" ] || { error "install: cannot read $INSTALLED_CONFIG on the host"; return 1; }
   plan="$(awk -v mode=plan -v want="$want" -f "$SCRIPT_DIR/sync-profiles.awk" <<<"$current")"
   grep -q '^seen ' <<<"$plan" || { error "install: $INSTALLED_CONFIG has no source, artifacts or robot_data table"; return 1; }
@@ -35,14 +56,21 @@ write_sync_profiles() { # $1 = remote work dir; adds the missing aws_profile lin
     [ -n "$line" ] && warn "sync config: ${line#differs } (profile on the host, profile in the repository): left as it is"
   done <<<"$differs"
   add="$(printf '%s\n' "$plan" | grep -c '^add ')"
-  if [ "$add" -eq 0 ]; then log "sync config: already has the aws_profile lines $INSTALLED_CONFIG"; return 0; fi
+  tables="$(robot_tables_missing "$current")"
+  buckets="$(grep -c '^bucket' <<<"$tables")"
+  if [ "$buckets" -eq 0 ] && printf '%s\n' ${ROBOT_ROWS[@]+"${ROBOT_ROWS[@]}"} | grep "^$ENV_NAME|" >/dev/null; then log "sync config: already has the robot data buckets of $ENV_NAME"; fi
+  if [ "$add" -eq 0 ] && [ "$buckets" -eq 0 ]; then log "sync config: already has the aws_profile lines $INSTALLED_CONFIG"; return 0; fi
   local_file="$(mktemp)"; TMPLOCAL+=("$local_file")
   awk -v mode=apply -v want="$want" -f "$SCRIPT_DIR/sync-profiles.awk" <<<"$current" >"$local_file"
+  [ "$buckets" -eq 0 ] || printf '%s\n' "$tables" >>"$local_file"
   host_transport put "$local_file" "$1/sync-config.toml" || { error "install: upload of the sync config failed"; return 1; }
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"; backup="$INSTALLED_CONFIG.bak-$stamp"
   rq sudo -n cp -p "$INSTALLED_CONFIG" "$backup" || { error "install: backup of $INSTALLED_CONFIG failed"; return 1; }
   rq sudo -n install -o root -g "$SERVICE_GROUP" -m "$INSTALLED_CONFIG_MODE" "$1/sync-config.toml" "$INSTALLED_CONFIG" || { error "install: cannot write $INSTALLED_CONFIG"; return 1; }
   current="$(rq sudo -n cat "$INSTALLED_CONFIG")"
   [ "$(sync_profile_missing "$want" "$current")" -eq 0 ] || { error "install: aws_profile lines still missing in $INSTALLED_CONFIG after the write"; return 1; }
+  [ -z "$(robot_tables_missing "$current")" ] || { error "install: robot data buckets still missing in $INSTALLED_CONFIG after the write"; return 1; }
+  [ "$buckets" -eq 0 ] || log "sync config: $buckets robot data bucket(s) added to $INSTALLED_CONFIG (created; backup $backup)"
+  [ "$add" -gt 0 ] || { log "sync config: already has the aws_profile lines $INSTALLED_CONFIG"; return 0; }
   log "sync config: $add aws_profile line(s) added to $INSTALLED_CONFIG (created; backup $backup)"
 }

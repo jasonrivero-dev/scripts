@@ -16,7 +16,7 @@
 ## Before you start
 
 - [ ] The host exists and `connect_server catalog-dev` works ([TEST-EC2-CATALOG.md](../guides/TEST-EC2-CATALOG.md)).
-- [ ] The six role ARNs are filled in `catalog-host.conf` (HOST-5). Without them the installer stops with exit 11 and the case "first install" cannot pass.
+- [ ] The role ARNs are filled in `catalog-host.conf` (HOST-5). Without them the installer stops with exit 11 and the case "first install" cannot pass.
 - [ ] `./cat-ctl.sh build --deb` has built both packages.
 - [ ] `./api-keys.sh` and `./api-token.sh` have created the key pair and the test token.
 

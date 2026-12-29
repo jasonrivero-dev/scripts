@@ -1,6 +1,6 @@
 # The AWS roles of the catalog host
 
-One-time setup of the seven roles that let the host `catalog-dev` read the S3 buckets: one for the host itself, one per AWS profile. No bucket is changed.
+One-time setup of the roles that let the catalog server on the host `catalog-dev` read its sources: one role for the host itself, one per AWS profile. Steps 1 to 14 set up the first six profiles; steps 15 to 20 add two buckets and the release notes. Every role only reads.
 
 - Do the steps in order. "Step 5" always means the section with that title; the numbered lines inside a section are called items. Run the commands on the laptop, in `~/dev/scripts/catalog-server`.
 - Every text to paste is complete: nothing to save, fill in or replace.
@@ -34,7 +34,7 @@ aws --no-cli-pager iam get-role --role-name catalog-dev-host --profile novai-dev
 4. The page **Select trusted entity** opens. Trusted entity type: **AWS service**.
 5. Use case: **EC2**, then the first option, also called **EC2**. Click **Next**.
 6. The page **Add permissions** opens. Tick nothing. Click **Next**.
-7. The page **Name, review, and create** opens. Role name: `catalog-dev-host`
+7. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-host` in it. Leave **Description** and the tags empty.
 8. Click **Create role**.
 
 - **Expected:** the command of step 2 prints the ARN shown there.
@@ -101,7 +101,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-ota3-dev-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-ota3-dev-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -123,7 +123,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-ota3-dev-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-ota3-dev`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-ota3-dev` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-ota3-dev` is listed, with the policy `catalog-dev-ota3-dev-read` attached.
@@ -172,7 +172,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-ota3-prod-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-ota3-prod-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -194,7 +194,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-ota3-prod-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-ota3-prod`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-ota3-prod` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-ota3-prod` is listed, with the policy `catalog-dev-ota3-prod-read` attached.
@@ -229,7 +229,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-swr-test-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-swr-test-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -251,7 +251,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-swr-test-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-swr-test`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-swr-test` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-swr-test` is listed, with the policy `catalog-dev-swr-test-read` attached.
@@ -286,7 +286,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-novai-test-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-novai-test-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -308,7 +308,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-novai-test-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-novai-test`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-novai-test` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-novai-test` is listed, with the policy `catalog-dev-novai-test-read` attached.
@@ -343,7 +343,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-novai-prod-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-novai-prod-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -365,7 +365,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-novai-prod-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-novai-prod`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-novai-prod` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-novai-prod` is listed, with the policy `catalog-dev-novai-prod-read` attached.
@@ -400,7 +400,7 @@ First the policy (what may be read), then the role (who may use it).
    ```
 
 6. Click **Next**.
-7. The page **Review and create** opens. Policy name: `catalog-dev-cat-prod-read`
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-cat-prod-read` in it. Leave every other field as it is.
 8. Click **Create policy**.
 9. Click **Roles** on the left, then **Create role**.
 10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
@@ -422,7 +422,7 @@ First the policy (what may be read), then the role (who may use it).
 
 13. Click **Next**.
 14. The page **Add permissions** opens. Search for `catalog-dev-cat-prod-read`, tick it, click **Next**.
-15. The page **Name, review, and create** opens. Role name: `catalog-dev-cat-prod`
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-cat-prod` in it. Leave **Description** and the tags empty.
 16. Click **Create role**.
 
 - **Expected:** the role `catalog-dev-cat-prod` is listed, with the policy `catalog-dev-cat-prod-read` attached.
@@ -481,7 +481,7 @@ The role `catalog-dev-host` exists since step 3. This step opens it and adds one
    ```
 
 9. Click **Next**.
-10. The page **Review and create** opens. Policy name: `assume-catalog-roles`
+10. The page **Review and create** opens. The field **Policy name** is empty: type `assume-catalog-roles` in it. Leave every other field as it is.
 11. Click **Create policy**.
 
 - **Expected:** the page of the role opens again and `assume-catalog-roles` is listed under **Permissions policies**.
@@ -489,7 +489,7 @@ The role `catalog-dev-host` exists since step 3. This step opens it and adds one
 
 ## Step 13: put the six roles in the settings
 
-On the laptop, open the file `~/dev/scripts/catalog-server/catalog-host.conf` in your editor. Delete the six rows that start with `PROFILE=dev`, paste these six in their place, and save. Leave the rows that start with `PROFILE=prod` as they are.
+On the laptop, open the file `~/dev/scripts/catalog-server/catalog-host.conf` in your editor. Replace the `PROFILE=dev` rows of these six names with the rows below, and save. Leave every other row as it is.
 
 ```text
 PROFILE=dev|ota3-dev|arn:aws:iam::778068857739:role/catalog-dev-ota3-dev
@@ -506,7 +506,7 @@ Check:
 grep -c '^PROFILE=dev.*arn:' catalog-host.conf
 ```
 
-- **Expected:** `6`
+- **Expected:** `6` or more
 - **If it differs:** a row is missing its ARN: paste the six rows again.
 
 ## Step 14: account novai-dev (905418409424), give the host its role
@@ -524,6 +524,271 @@ The host is the EC2 instance `catalog-dev`. This step connects the role `catalog
 
 - **Expected:** click the instance `catalog-dev`: on the tab **Security**, **IAM Role** shows `catalog-dev-host`.
 - **If it differs:** the role is not offered: step 2.
+
+## More sources: two dev buckets and the release notes
+
+Steps 15 to 20 add three roles to the six above. Steps 1 to 14 must be done.
+
+| Step | Source | Account |
+|---|---|---|
+| 16 | bucket `novarc-data-us-west-2-dev`: software reports of robots | swr-dev |
+| 17 | bucket `novarc-data-us-west-2-cat-dev`: software reports of robots | novai-dev |
+| 18 | table `unstable-changelogs`: release notes, by bundle name and version | ota3-releases-unstable |
+
+The account ota3-releases-stable holds no bucket and no table. Its step is added here when its table exists.
+
+## Step 15: log in and check the three accounts
+
+```bash
+../novhub-local-stack/aws-profiles-setup.sh --only novarc-artifacts,novai-dev,ota3-releases-unstable
+```
+
+- **Expected:** the last line is `all 3 profile(s) ok`, and the table above it shows:
+
+  | PROFILE | ACCOUNT | STATUS |
+  |---|---|---|
+  | novarc-artifacts (the account swr-dev) | 059112178074 | ok |
+  | novai-dev | 905418409424 | ok |
+  | ota3-releases-unstable | 630584541354 | ok |
+
+- **If it differs:** a login has expired: run the command that the script prints, then this step again. `wrong account`: stop, the texts below name another account.
+
+## Step 16: account swr-dev (059112178074), create the role `catalog-dev-novarc-artifacts`
+
+The names to type contain `novarc-artifacts`, not `swr-dev`: type them exactly as written.
+
+First the policy (what may be read), then the role (who may use it).
+
+1. In the AWS access portal open the account **swr-dev**, then `AdministratorAccess`. The top right of the AWS page must show `059112178074`: with another number, stop and open the right account.
+2. Search for `IAM` and open it.
+3. Click **Policies** on the left, then **Create policy**.
+4. The page **Specify permissions** opens. On the line **Policy editor**, at the right, click **JSON** (next to **Visual**). Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+5. Paste this text:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::novarc-data-us-west-2-dev"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:GetObject",
+         "Resource": "arn:aws:s3:::novarc-data-us-west-2-dev/*/NovHealth/software_version.json"
+       }
+     ]
+   }
+   ```
+
+6. Click **Next**.
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-novarc-artifacts-read` in it. Leave every other field as it is.
+8. Click **Create policy**.
+9. Click **Roles** on the left, then **Create role**.
+10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
+11. Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+12. Paste this text:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "AWS": "arn:aws:iam::905418409424:role/catalog-dev-host"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    }
+    ```
+
+13. Click **Next**.
+14. The page **Add permissions** opens. Search for `catalog-dev-novarc-artifacts-read`, tick it, click **Next**.
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-novarc-artifacts` in it. Leave **Description** and the tags empty.
+16. Click **Create role**.
+
+- **Expected:** the role `catalog-dev-novarc-artifacts` is listed, with the policy `catalog-dev-novarc-artifacts-read` attached.
+- **If it differs:** created in another account: in that account, under **Roles**, delete `catalog-dev-novarc-artifacts`, then under **Policies** delete `catalog-dev-novarc-artifacts-read`, and do this step again. The editor shows an error: empty it and paste again, the text was not copied whole.
+
+## Step 17: account novai-dev (905418409424), create the role `catalog-dev-novai-dev`
+
+The host role `catalog-dev-host` is in this account too. This step makes a second role; it does not change that one.
+
+First the policy (what may be read), then the role (who may use it).
+
+1. In the AWS access portal open the account **novai-dev**, then `AdministratorAccess`. The top right of the AWS page must show `905418409424`: with another number, stop and open the right account.
+2. Search for `IAM` and open it.
+3. Click **Policies** on the left, then **Create policy**.
+4. The page **Specify permissions** opens. On the line **Policy editor**, at the right, click **JSON** (next to **Visual**). Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+5. Paste this text:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::novarc-data-us-west-2-cat-dev"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:GetObject",
+         "Resource": "arn:aws:s3:::novarc-data-us-west-2-cat-dev/*/NovHealth/software_version.json"
+       }
+     ]
+   }
+   ```
+
+6. Click **Next**.
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-novai-dev-read` in it. Leave every other field as it is.
+8. Click **Create policy**.
+9. Click **Roles** on the left, then **Create role**.
+10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
+11. Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+12. Paste this text:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "AWS": "arn:aws:iam::905418409424:role/catalog-dev-host"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    }
+    ```
+
+13. Click **Next**.
+14. The page **Add permissions** opens. Search for `catalog-dev-novai-dev-read`, tick it, click **Next**.
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-novai-dev` in it. Leave **Description** and the tags empty.
+16. Click **Create role**.
+
+- **Expected:** the role `catalog-dev-novai-dev` is listed, with the policy `catalog-dev-novai-dev-read` attached.
+- **If it differs:** created in another account: in that account, under **Roles**, delete `catalog-dev-novai-dev`, then under **Policies** delete `catalog-dev-novai-dev-read`, and do this step again. The editor shows an error: empty it and paste again, the text was not copied whole.
+
+## Step 18: account ota3-releases-unstable (630584541354), create the role `catalog-dev-ota3-releases-unstable`
+
+Do this step when the owners of the account have agreed. Without it, steps 19 and 20 work for the two buckets.
+
+First the policy (what may be read), then the role (who may use it).
+
+1. In the AWS access portal open the account **ota3-releases-unstable**, then `AdministratorAccess`. The top right of the AWS page must show `630584541354`: with another number, stop and open the right account.
+2. Search for `IAM` and open it.
+3. Click **Policies** on the left, then **Create policy**.
+4. The page **Specify permissions** opens. On the line **Policy editor**, at the right, click **JSON** (next to **Visual**). Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+5. Paste this text:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "dynamodb:DescribeTable",
+           "dynamodb:GetItem",
+           "dynamodb:BatchGetItem",
+           "dynamodb:Query",
+           "dynamodb:Scan"
+         ],
+         "Resource": "arn:aws:dynamodb:us-west-2:630584541354:table/unstable-changelogs"
+       }
+     ]
+   }
+   ```
+
+6. Click **Next**.
+7. The page **Review and create** opens. The field **Policy name** is empty: type `catalog-dev-ota3-releases-unstable-read` in it. Leave every other field as it is.
+8. Click **Create policy**.
+9. Click **Roles** on the left, then **Create role**.
+10. The page **Select trusted entity** opens. Trusted entity type: **Custom trust policy**. An editor opens below.
+11. Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+12. Paste this text:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "AWS": "arn:aws:iam::905418409424:role/catalog-dev-host"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    }
+    ```
+
+13. Click **Next**.
+14. The page **Add permissions** opens. Search for `catalog-dev-ota3-releases-unstable-read`, tick it, click **Next**.
+15. The page **Name, review, and create** opens. The field **Role name** is empty: type `catalog-dev-ota3-releases-unstable` in it. Leave **Description** and the tags empty.
+16. Click **Create role**.
+17. On the laptop, open the file `~/dev/scripts/catalog-server/catalog-host.conf` in your editor. Paste this row under the last row that starts with `PROFILE=dev`, and save:
+
+    ```text
+    PROFILE=dev|ota3-releases-unstable|arn:aws:iam::630584541354:role/catalog-dev-ota3-releases-unstable
+    ```
+
+- **Expected:** the role `catalog-dev-ota3-releases-unstable` is listed, with the policy `catalog-dev-ota3-releases-unstable-read` attached.
+- **If it differs:** created in another account: in that account, under **Roles**, delete `catalog-dev-ota3-releases-unstable`, then under **Policies** delete `catalog-dev-ota3-releases-unstable-read`, and do this step again. The editor shows an error: empty it and paste again, the text was not copied whole.
+
+## Step 19: account novai-dev (905418409424), let the host role use the nine roles
+
+This step changes the permission `assume-catalog-roles` of step 12. The text already names the role of step 18; it may be made later.
+
+1. In the AWS access portal open the account **novai-dev**, number `905418409424`, as `AdministratorAccess`.
+2. Search for `IAM` and open it.
+3. Click **Roles** on the left. In the search box above the list type `catalog-dev-host`, then click the name `catalog-dev-host`.
+4. On the tab **Permissions**, under **Permissions policies**, click the name `assume-catalog-roles`, then **Edit**.
+5. Click **JSON**. Click inside the editor, press Ctrl+A, then Delete: the editor is empty.
+6. Paste this text:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "sts:AssumeRole",
+         "Resource": [
+           "arn:aws:iam::778068857739:role/catalog-dev-ota3-dev",
+           "arn:aws:iam::130361465534:role/catalog-dev-ota3-prod",
+           "arn:aws:iam::443429878714:role/catalog-dev-swr-test",
+           "arn:aws:iam::978364618948:role/catalog-dev-novai-test",
+           "arn:aws:iam::120569605614:role/catalog-dev-novai-prod",
+           "arn:aws:iam::061051237461:role/catalog-dev-cat-prod",
+           "arn:aws:iam::059112178074:role/catalog-dev-novarc-artifacts",
+           "arn:aws:iam::905418409424:role/catalog-dev-novai-dev",
+           "arn:aws:iam::630584541354:role/catalog-dev-ota3-releases-unstable"
+         ]
+       }
+     ]
+   }
+   ```
+
+7. Click **Next**, then **Save changes**.
+
+- **Expected:** the page of the role opens again and `assume-catalog-roles` is listed under **Permissions policies**.
+- **If it differs:** no `assume-catalog-roles` in the list: do step 12, then this step. The editor shows an error: empty it and paste again, the text was not copied whole.
+
+## Step 20: check the roles from the server
+
+```bash
+./catalog-host.sh --env dev config
+```
+
+- **Expected:** one line `profile ... gives credentials` for each role: eight, or nine with step 18. `novarc-artifacts` and `novai-dev` are among them.
+- **If it differs:** `profile ... gives no credentials`: the line names the role. `novarc-artifacts`: step 16. `novai-dev`: step 17. `ota3-releases-unstable`: step 18. All three roles exist: step 19. A role made less than a minute ago: wait a minute, then this step again.
 
 ## Remove the role of step 5 from the account ota-dev
 
@@ -544,7 +809,7 @@ Check that nothing uses the role:
    - **Expected:** `-`: it was never used.
    - **If it differs:** a time is shown: stop, something used the role; find out what before deleting.
 4. Click the name `catalog-dev-ota3-dev`. Look at the tab **Permissions**, then the tab **Trust relationships**.
-   - **Expected:** one policy, `catalog-dev-ota3-dev-read`; the trust text names only `arn:aws:iam::905418409424:role/catalog-dev-host`. That host role may use the six roles of step 12 only, and none of them is in **ota-dev**, so it cannot use this one.
+   - **Expected:** one policy, `catalog-dev-ota3-dev-read`; the trust text names only `arn:aws:iam::905418409424:role/catalog-dev-host`. That host role may use the roles of steps 12 and 19 only, and none of them is in **ota-dev**, so it cannot use this one.
    - **If it differs:** another policy or another name: stop, somebody changed the role.
 
 Delete the role:

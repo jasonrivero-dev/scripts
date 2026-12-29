@@ -28,7 +28,7 @@ AWS_CLI_URL=""; AWS_CLI_MIN_VERSION=""; AWS_CLI_KEY_FINGERPRINT=""; AWS_CLI_KEY_
 WEB_TEST_ENVS=""; HOST_TOKEN_TTL_SECONDS=""; WEB_LOG_LINES=""; PROBE_TIMEOUT_SECONDS=""; NEW_TOKEN=0
 CATALOG_REPO=""; PACKAGE_NAME=""; DEB_DIR=""; UNIT=""; TIMER=""; SYNC_CONFIG=""
 MISSING=0; FAILED=0
-HOST_ROWS=(); PROFILE_ROWS=()
+HOST_ROWS=(); PROFILE_ROWS=(); ROBOT_ROWS=()
 ENV_NAME=""; H_ALIAS=""; H_TRANSPORT=""; H_USER=""; H_REGION=""
 PROFILE_NAMES=(); PROFILE_ARNS=()
 
@@ -91,6 +91,7 @@ load_conf() {
     case "$key" in
       HOST) HOST_ROWS+=("$val") ;;
       PROFILE) PROFILE_ROWS+=("$val") ;;
+      ROBOT_DATA) ROBOT_ROWS+=("$val") ;;
       *) is_setting "$key" || { error "$CONF_NAME: unknown key $key"; exit "$EXIT_FAIL"; }; printf -v "$key" '%s' "$val" ;;
     esac
   done <"$HOST_CONF"

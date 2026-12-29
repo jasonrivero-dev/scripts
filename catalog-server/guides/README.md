@@ -17,3 +17,4 @@ Every guide to follow is listed here. Reference documents are in [catalog-server
 |---|---|---|
 | [TEST-EC2-CATALOG](TEST-EC2-CATALOG.md) | creation of the server and the first connection from the laptop | once per new server |
 | [TEST-EC2-WEB-APP](TEST-EC2-WEB-APP.md) | the catalog and the web test app installed on `catalog-dev`, opened at `http://catalog-dev` | after TEST-LAPTOP-CATALOG |
+| [TEST-EC2-DEV-BUCKETS](TEST-EC2-DEV-BUCKETS.md) | the catalog on `catalog-dev` reads the two dev buckets of robot data | after steps 15 to 20 of [CATALOG-HOST-ROLES](../docs/CATALOG-HOST-ROLES.md) |

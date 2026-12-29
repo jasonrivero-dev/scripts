@@ -26,7 +26,7 @@ The scenarios below are the spec of the script. Every Expected text in a scenari
 ## Before you start
 
 - [ ] The host exists and `connect_server catalog-dev` works ([TEST-EC2-CATALOG.md](../guides/TEST-EC2-CATALOG.md), sections 2 and 3).
-- [ ] The six role ARNs (HOST-5) are filled in the `PROFILE` rows of `catalog-host.conf` for the environment; an empty one stops `install` and `config` before any remote call.
+- [ ] The role ARNs (HOST-5) are filled in the `PROFILE` rows of `catalog-host.conf` for the environment; an empty one stops `install` and `config` before any remote call.
 - [ ] The packages are built: `./cat-ctl.sh build --deb` (the output directories are `CATALOG_REPO/target/debian` and, for the web test app, `local/deb`).
 - [ ] For the web test app: the AWS firewall of the host allows HTTP port 80 from your own address ([TEST-EC2-WEB-APP.md](../guides/TEST-EC2-WEB-APP.md), part A).
 - [ ] The token public key exists in `STATE_DIR` (`api.conf`); a file holding a private key is refused.
@@ -39,7 +39,7 @@ The scenarios below are the spec of the script. Every Expected text in a scenari
 |------|-----|--------|---------|----------|---------------|
 | 1 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" check; echo "exit $?"` | `missing profile file`, `exit 1` | `cannot reach`: the host or the ssh alias is wrong ([TEST-EC2-CATALOG.md](../guides/TEST-EC2-CATALOG.md), section 3) |
 | 2 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" aws-cli; echo "exit $?"` | `aws-cli: signature of awscli-exe-linux-x86_64.zip verified with key FB5DB77FD5C118B80511ADA8A6310ACC4672475C`, `(created)`, `exit 0` | `does not verify with the pinned key` or `key fingerprint`: nothing was installed; stop and report the line |
-| 3 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" install; echo "exit $?"` | `package novarc-catalog-sync: installed`, `package novarc-catalog-server: installed`, `profile file: created`, `sync config: 9 aws_profile line(s) added`, `package novarc-catalog-web-test: installed`, `host token: created`, `web test app: started`, `exit 0` | see section 7 |
+| 3 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" install; echo "exit $?"` | `package novarc-catalog-sync: installed`, `package novarc-catalog-server: installed`, `profile file: created`, `sync config: 2 robot data bucket(s) added`, `sync config: 9 aws_profile line(s) added`, `package novarc-catalog-web-test: installed`, `host token: created`, `web test app: started`, `exit 0` | see section 7 |
 | 4 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" config; echo "exit $?"` | `profile file: already`, `ok profile ota3-dev gives credentials`, `ok profile ota3-prod gives credentials`, `ok profile swr-test gives credentials`, `ok profile novai-test gives credentials`, `ok profile novai-prod gives credentials`, `ok profile cat-prod gives credentials`, `exit 0` | `fail profile NAME gives no credentials:` and AWS's reason. `AccessDenied`: the role ARN of that profile or the instance role is wrong; every profile is still checked |
 
 ## 2. The same again
@@ -51,7 +51,7 @@ Nothing changes on the second run.
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
 | 1 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" aws-cli; echo "exit $?"` | `aws-cli: already installed`, `exit 0` | a download line: report it as a defect |
-| 2 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" install; echo "exit $?"` | `package novarc-catalog-sync: already installed`, `package novarc-catalog-server: already installed`, `profile file: already`, `sync config: already has the aws_profile lines`, `package novarc-catalog-web-test: already installed`, `host token: already`, `web test app: already running`, `exit 0` | `created` for a package: the package built locally differs from the host's, in its version or its content; that is an upgrade, not a defect |
+| 2 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" install; echo "exit $?"` | `package novarc-catalog-sync: already installed`, `package novarc-catalog-server: already installed`, `profile file: already`, `sync config: already has the robot data buckets of dev`, `sync config: already has the aws_profile lines`, `package novarc-catalog-web-test: already installed`, `host token: already`, `web test app: already running`, `exit 0` | `created` for a package: the package built locally differs from the host's, in its version or its content; that is an upgrade, not a defect |
 | 3 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" config; echo "exit $?"` | `profile file: already`, `exit 0` | a changed ARN rewrites the file and keeps the old one as `<file>.bak-<UTC time>` |
 
 ## 3. Status of a healthy host
@@ -117,6 +117,7 @@ Each row starts from the state its **Step** names, not from the previous row.
 |----------------------------|---------|
 | `HOST=env\|alias\|transport\|user\|region` | One row per environment; `transport` is `ssh`. |
 | `PROFILE=env\|name\|role ARN` | One row per AWS profile the sync config uses; written to the profile file on the host. `install` also adds the matching `aws_profile` lines to `/etc/novarc/catalog/catalog-sync.toml` (mapping of the repository config). |
+| `ROBOT_DATA=env\|key\|bucket\|profile` | One row per robot data bucket that only this environment reads, besides those in the config of the package. `install` adds each missing one to `/etc/novarc/catalog/catalog-sync.toml` as `[robot_data.<key>]`; a bucket that is there already, under any key, stays as it is. Removing a row does not remove the table on the host. |
 | `AWS_CLI_*` | Download URL, minimum version, pinned signing-key fingerprint and key file, tools and their packages. |
 | `WEB_TEST_ENVS` | Environments whose host also gets the HTTPS front and the web test app. Its package settings are in `web-test/package/package.conf`. |
 | `HOST_TOKEN_TTL_SECONDS` | Life of the token the laptop signs for the app. |

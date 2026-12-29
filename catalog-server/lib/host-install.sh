@@ -67,7 +67,7 @@ install_steps() { # $1 = remote work dir; returns the installer's exit code when
   host_transport put "$TOKEN_KEY" "$1/token.pub" || { error "install: upload of the token public key failed"; return "$EXIT_FAIL"; }
   install_packages "$1" "$PACKAGE_NAME:$SYNC_DEB" "$SERVER_PACKAGE_NAME:$SERVER_DEB" || return "$EXIT_FAIL"
   write_profile_file "$1" || return "$EXIT_FAIL"
-  write_sync_profiles "$1" || return "$EXIT_FAIL"
+  write_sync_config "$1" || return "$EXIT_FAIL"
   rq sudo -n "$INSTALLER" "${args[@]}" || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   ! web_enabled || install_web "$1" || return "$EXIT_FAIL"
