@@ -57,6 +57,28 @@ void main() {
       }
     });
 
+    test('the token and unreachable sentences for the host', () {
+      const host = EndpointInfo(
+        name: 'catalog-dev',
+        address: 'https://localhost',
+        kind: 'host',
+      );
+      expect(
+        describeFailure(
+          failure(ApiFailureKind.tokenRefused, status: 401),
+          host,
+        ),
+        'Endpoint catalog-dev: the token was refused; run catalog-host.sh token on the laptop.',
+      );
+      expect(
+        describeFailure(
+          failure(ApiFailureKind.apiUnreachable, status: 502),
+          host,
+        ),
+        'Endpoint catalog-dev: the API server cannot be reached; check it with catalog-host.sh status on the laptop.',
+      );
+    });
+
     test('the token and unreachable sentences for local', () {
       expect(
         describeFailure(

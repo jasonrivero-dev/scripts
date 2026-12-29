@@ -5,14 +5,21 @@ import 'models.dart';
 String describeFailure(ApiFailure failure, EndpointInfo? endpoint) {
   final name = endpoint?.name ?? 'unknown';
   final remote = endpoint?.remote ?? false;
+  final onHost = endpoint?.onHost ?? false;
   switch (failure.kind) {
     case ApiFailureKind.apiError:
       return 'HTTP ${failure.status} ${failure.code}: ${failure.message}';
     case ApiFailureKind.tokenRefused:
+      if (onHost) {
+        return 'Endpoint $name: the token was refused; run catalog-host.sh token on the laptop.';
+      }
       return remote
           ? 'Endpoint $name: the token was refused; renew the file named for $name in web-test.conf.'
           : 'Endpoint $name: the token was refused; run api-token.sh.';
     case ApiFailureKind.apiUnreachable:
+      if (onHost) {
+        return 'Endpoint $name: the API server cannot be reached; check it with catalog-host.sh status on the laptop.';
+      }
       return remote
           ? 'Endpoint $name: the API server cannot be reached; check the address in web-test.conf and the network.'
           : 'Endpoint $name: the API server cannot be reached; check it with cat-ctl.sh status all.';

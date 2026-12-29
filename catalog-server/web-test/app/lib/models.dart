@@ -11,7 +11,9 @@ class EndpointInfo {
   final String address;
   final String kind;
 
+  bool get local => kind == 'local';
   bool get remote => kind == 'remote';
+  bool get onHost => kind == 'host';
 
   static EndpointInfo? tryParse(String body) {
     try {

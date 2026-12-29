@@ -24,7 +24,9 @@ Future<void> main(List<String> args) async {
   );
   final server = await io.serve(
     handler,
-    InternetAddress.loopbackIPv4,
+    config.pageHosts.isEmpty
+        ? InternetAddress.loopbackIPv4
+        : InternetAddress(config.bind.host),
     config.bind.port,
   );
   stdout.writeln(

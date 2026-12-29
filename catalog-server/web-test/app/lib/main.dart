@@ -108,7 +108,7 @@ class EndpointBanner extends StatelessWidget {
       key: const Key('banner'),
       width: double.infinity,
       padding: const EdgeInsets.all(8),
-      color: endpoint != null && endpoint.remote
+      color: endpoint != null && !endpoint.local
           ? Colors.orange.shade200
           : Colors.green.shade100,
       child: Text(text),

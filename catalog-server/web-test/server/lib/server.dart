@@ -12,8 +12,10 @@ import 'notes.dart';
 import 'proxy.dart';
 import 'token.dart';
 
-String endpointKind(Uri address) =>
-    loopbackHosts.contains(address.host) ? 'local' : 'remote';
+String endpointKind(Config config) {
+  if (config.pageHosts.isNotEmpty) return 'host';
+  return loopbackHosts.contains(config.apiUrl.host) ? 'local' : 'remote';
+}
 
 const staticMethods = 'GET, HEAD';
 
@@ -79,7 +81,7 @@ Handler buildHandler(
         jsonEncode({
           'name': config.endpointName,
           'address': config.apiUrl.toString(),
-          'kind': endpointKind(config.apiUrl),
+          'kind': endpointKind(config),
         }),
         headers: {'content-type': 'application/json'},
       );
@@ -95,6 +97,6 @@ Handler buildHandler(
 
   return const Pipeline()
       .addMiddleware(requestLog(log, clock: clock))
-      .addMiddleware(hostGuard(config.bind.port))
+      .addMiddleware(hostGuard(config.bind.port, pageHosts: config.pageHosts))
       .addHandler(route);
 }

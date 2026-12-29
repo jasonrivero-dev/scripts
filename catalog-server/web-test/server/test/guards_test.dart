@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 import 'package:web_test_server/config.dart';
 import 'package:web_test_server/guards.dart';
+import 'package:web_test_server/server.dart';
 import 'package:web_test_server/token.dart';
 
 List<String> validArgs({
@@ -265,6 +266,92 @@ void main() {
         }
       },
     );
+  });
+
+  group('page hosts', () {
+    Request withHost(String? host) => Request(
+      'GET',
+      Uri.parse('http://127.0.0.1/x'),
+      headers: host == null ? {} : {'host': host},
+    );
+
+    test(
+      'port 80: the name and an IP address pass, with or without the port',
+      () async {
+        final handler = hostGuard(80, pageHosts: {'catalog-dev'})(
+          (request) => Response.ok('ok'),
+        );
+        for (final host in [
+          'catalog-dev',
+          'Catalog-Dev:80',
+          '184.36.98.115',
+          '184.36.98.115:80',
+          'localhost:80',
+        ]) {
+          expect((await handler(withHost(host))).statusCode, 200, reason: host);
+        }
+        for (final host in [
+          'evil.example.com',
+          'catalog-dev.evil.com',
+          'catalog-dev:81',
+          '184.36.98.115:81',
+          '',
+          null,
+        ]) {
+          expect(
+            (await handler(withHost(host))).statusCode,
+            403,
+            reason: '$host',
+          );
+        }
+      },
+    );
+
+    test('another port must be named', () async {
+      final handler = hostGuard(8490, pageHosts: {'catalog-dev'})(
+        (request) => Response.ok('ok'),
+      );
+      expect((await handler(withHost('catalog-dev:8490'))).statusCode, 200);
+      expect((await handler(withHost('catalog-dev'))).statusCode, 403);
+    });
+
+    test('without page hosts an IP address is refused', () async {
+      final handler = hostGuard(80)((request) => Response.ok('ok'));
+      expect((await handler(withHost('184.36.98.115'))).statusCode, 403);
+    });
+
+    test('an outside address needs page hosts', () {
+      expect(
+        () => Config.fromArgs(validArgs(override: {'bind': '0.0.0.0:80'})),
+        throwsA(
+          isA<ConfigError>().having((e) => e.message, 'message', msgBindHost),
+        ),
+      );
+      final config = Config.fromArgs([
+        ...validArgs(override: {'bind': '0.0.0.0:80'}),
+        '--page-hosts',
+        'catalog-dev,Other.example',
+      ]);
+      expect(config.bind.host, '0.0.0.0');
+      expect(config.pageHosts, {'catalog-dev', 'other.example'});
+      expect(endpointKind(config), 'host');
+    });
+
+    test('bad page hosts are refused', () {
+      for (final raw in ['', 'a,,b', '*', 'a b', 'http://x']) {
+        expect(
+          () => Config.fromArgs([...validArgs(), '--page-hosts', raw]),
+          throwsA(
+            isA<ConfigError>().having(
+              (e) => e.message,
+              'message',
+              msgPageHosts,
+            ),
+          ),
+          reason: raw,
+        );
+      }
+    });
   });
 
   test(

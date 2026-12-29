@@ -8,9 +8,14 @@ const msgAddressUserInfo =
 const msgAddressPath = 'endpoint address must have no path other than /';
 const msgAddressQuery = 'endpoint address must have no query or fragment';
 const msgBindHost = 'bind host must be 127.0.0.1 or localhost';
+const msgPageHosts =
+    'page hosts must be names separated by commas (letters, digits, dots and dashes)';
 const msgBindFormat = 'bind must be host:port with a port from 1 to 65535';
 
 const _maxPort = 65535;
+const _pageHostsOption = 'page-hosts';
+const _outsideBindHost = '0.0.0.0';
+final _pageHost = RegExp(r'^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$');
 
 class ConfigError implements Exception {
   ConfigError(this.message);
@@ -42,20 +47,28 @@ Uri validateEndpointAddress(String raw) {
   return uri;
 }
 
-Bind parseBind(String raw) {
+Set<String> parsePageHosts(String raw) {
+  final names = raw.split(',').map((n) => n.trim().toLowerCase()).toSet();
+  if (!names.every(_pageHost.hasMatch)) throw ConfigError(msgPageHosts);
+  return names;
+}
+
+Bind parseBind(String raw, {bool outside = false}) {
   final colon = raw.lastIndexOf(':');
   if (colon <= 0) throw ConfigError(msgBindFormat);
   final host = raw.substring(0, colon);
   final port = int.tryParse(raw.substring(colon + 1));
   if (port == null || port < 1 || port > _maxPort)
     throw ConfigError(msgBindFormat);
-  if (!loopbackHosts.contains(host)) throw ConfigError(msgBindHost);
+  if (!loopbackHosts.contains(host) && !(outside && host == _outsideBindHost))
+    throw ConfigError(msgBindHost);
   return Bind(host, port);
 }
 
 class Config {
   Config._({
     required this.bind,
+    required this.pageHosts,
     required this.endpointName,
     required this.apiUrl,
     required this.tokenFile,
@@ -69,6 +82,9 @@ class Config {
   });
 
   final Bind bind;
+
+  /// Names the page is opened under from other machines; empty: this machine only.
+  final Set<String> pageHosts;
   final String endpointName;
   final Uri apiUrl;
   final String tokenFile;
@@ -99,11 +115,12 @@ class Config {
     var i = 0;
     while (i < args.length) {
       final arg = args[i];
-      if (!arg.startsWith('--') || !_options.contains(arg.substring(2))) {
+      final option = arg.startsWith('--') ? arg.substring(2) : '';
+      if (!_options.contains(option) && option != _pageHostsOption) {
         throw ConfigError('unknown option: $arg');
       }
       if (i + 1 >= args.length) throw ConfigError('missing value for $arg');
-      values[arg.substring(2)] = args[i + 1];
+      values[option] = args[i + 1];
       i += 2;
     }
     for (final option in _options) {
@@ -112,8 +129,13 @@ class Config {
     }
     final name = values['endpoint-name']!;
     if (name.isEmpty) throw ConfigError('endpoint name is empty');
+    final pageHosts =
+        values.containsKey(_pageHostsOption)
+            ? parsePageHosts(values[_pageHostsOption]!)
+            : const <String>{};
     return Config._(
-      bind: parseBind(values['bind']!),
+      bind: parseBind(values['bind']!, outside: pageHosts.isNotEmpty),
+      pageHosts: pageHosts,
       endpointName: name,
       apiUrl: validateEndpointAddress(values['api-url']!),
       tokenFile: _nonEmpty(values, 'token-file'),
