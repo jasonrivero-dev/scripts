@@ -95,7 +95,7 @@ The script stages whole files, so the implementation steps 1 to 4 cannot be comm
 
 ## 5. Other streams (finished)
 
-- Web test server (HUB-130): done and committed; owner ran the manual test (`catalog-server/web-test/docs/MANUAL-TEST.md`) and reported success. Formal `/validate` summary was never printed.
+- Web test server (HUB-130): done and committed; owner ran the manual test (`catalog-server/guides/TEST-LAPTOP-WEB-APP.md`) and reported success. Formal `/validate` summary was never printed.
 - `catalog-report.sh` sections 9 and 10: done and committed by the owner with `./commit-catalog-report.sh`.
 - Open items not owned by this session: `purge-catalog.sh` does not remove the role `catalog_api`; the API does not resolve bucket keys and has no route for SBOM or release-note content (catalog-server `docs/API.md` line about keys belongs to CATALOG).
 

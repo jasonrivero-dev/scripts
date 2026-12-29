@@ -1,4 +1,4 @@
-# Check the robot data against S3
+# Test on the laptop: robot data against S3
 
 `./robot-verify.sh` reads each robot's software report from S3 and compares every program in it with what the catalog stored. It proves whether the robot data is correct. It changes nothing on S3 or in the catalog.
 

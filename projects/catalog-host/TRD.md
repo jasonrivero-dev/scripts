@@ -202,9 +202,9 @@ Failures and the empty-value message: one `[error]` line naming the conf entry, 
 
 ### Step 4D: laptop server control and uninstall
 
-- **Files:** new `catalog-server/lib/local-service.sh`; changed `cat-ctl.sh`, `local-test-db.sh` (`--drop`), `lib/common.sh`, `lib/host-service.sh`, `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`, `tests/catalog-host.test.sh`; new `docs/TEST-GUIDE.md` (the only test guide) and `docs/CATALOG-HOST-ROLES.md`, replacing `docs/INSTALLER-TEST.md`
+- **Files:** new `catalog-server/lib/local-service.sh`; changed `cat-ctl.sh`, `local-test-db.sh` (`--drop`), `lib/common.sh`, `lib/host-service.sh`, `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`, `tests/catalog-host.test.sh`; new `guides/TEST-LAPTOP-CATALOG.md` (the only test guide) and `docs/CATALOG-HOST-ROLES.md`, replacing `docs/INSTALLER-TEST.md`
 - **What:** `start|stop|restart|status|logs server|all` run the packaged `catalog-ctl` with sudo and return its exit code; `purge` removes both packages, `purge --database` first drops `catalog_test`, then runs `catalog-install --drop-data --yes`. On laptop and host, `purge --database` without the installer exits 1 while `DB.secrets` exists (Clarifications #40).
-- **Verify:** the fake tests; the owner runs `docs/TEST-GUIDE.md`.
+- **Verify:** the fake tests; the owner runs `guides/TEST-LAPTOP-CATALOG.md`.
 
 ### Step 5: Documents
 
@@ -239,7 +239,7 @@ Failures and the empty-value message: one `[error]` line naming the conf entry, 
 | `purge` keeps the data; `purge --database` drops first; second purge only `already` | `tests/catalog-host.test.sh` | purge |
 | `start`, `stop`, `restart` pass the target to `catalog-ctl`; an unknown target exits 2 | `tests/catalog-host.test.sh` | start/stop/restart |
 | for `install`, `start`, `stop`, `restart` and `purge` no host command except `dpkg`, `catalog-install`, `catalog-ctl` (and `dpkg-query`, `mktemp`, `rm`, `uname`) appears in the fake `ssh` log; no repository script is ever uploaded | `tests/catalog-host.test.sh` | no repository script on the host |
-| laptop: server start, stop, restart, status, logs; `purge` keeps the data, `purge --database` removes it, second run `already removed` | Step 4D | `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`; owner run of `docs/TEST-GUIDE.md` |
+| laptop: server start, stop, restart, status, logs; `purge` keeps the data, `purge --database` removes it, second run `already removed` | Step 4D | `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`; owner run of `guides/TEST-LAPTOP-CATALOG.md` |
 | `cat-ctl.sh deploy` builds and calls `catalog-host.sh install` | `tests/cat-ctl.test.sh` | deploy |
 | `config` with valid ARNs writes the profile file, checks credentials, second run `already` | `tests/catalog-host.test.sh` | config success |
 | `logs` passes target and options to `catalog-ctl logs` and its exit code; unknown target exits 2 with no remote call | `tests/catalog-host.test.sh` | logs |
@@ -354,6 +354,6 @@ Failures and the empty-value message: one `[error]` line naming the conf entry, 
 | `./e2e.sh --only installer` passes on the catalog host | Step 4B | owner run; `tests/installer-e2e.test.sh` |
 | `local-install.sh` runs the installer (`--check` reports), `local-test-db.sh` creates `catalog_test`; second run `already` | Step 4C | `tests/local-install.test.sh`, `tests/local-test-db.test.sh`; owner run |
 | replaced scripts removed, test scripts still pass, no reference left | Step 4C | `bash tests/*.test.sh`; reference grep in `tests/e2e.test.sh` |
-| laptop: server start, stop, restart, status, logs; `purge` keeps the data, `purge --database` removes it, second run `already removed` | Step 4D | `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`; owner run of `docs/TEST-GUIDE.md` |
+| laptop: server start, stop, restart, status, logs; `purge` keeps the data, `purge --database` removes it, second run `already removed` | Step 4D | `tests/cat-ctl.test.sh`, `tests/local-test-db.test.sh`; owner run of `guides/TEST-LAPTOP-CATALOG.md` |
 | `cat-ctl.sh deploy` builds and calls `install` | Step 3E | deploy test |
 | no real host, every criterion holds in the test script | Steps 1 to 4, 3B to 3E | whole test file |

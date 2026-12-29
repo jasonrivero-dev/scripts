@@ -18,7 +18,7 @@ No check compares the stored robot data with its source. Release 4.2.0 depends o
 ## Files
 - `catalog-server/robot-verify.sh`, `catalog-server/robot-verify.conf`, `catalog-server/lib/robot_verify.py`
 - `catalog-server/tests/robot-verify.test.sh`
-- `catalog-server/docs/ROBOT-VERIFY.md`, `catalog-server/README.md`
+- `catalog-server/guides/TEST-LAPTOP-ROBOT-DATA.md`, `catalog-server/README.md`
 
 ## Clarifications
 

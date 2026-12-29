@@ -130,9 +130,14 @@ that mistake again. This file compounds over time.
   installer script (as PHIL's `package/install.sh` runs `apt` and then `dpkg -i`). `catalog-host.sh` uploads the package, runs that
   installer and checks the result. Never propose installing a tool on a host, or copying a repository script to it, as a step.
 - **Test guides have one fixed form.** Copy boxes for every value, no prose, a checkbox per step: `~/.claude/CLAUDE.md`,
-  "Instructions given to the owner". Model: `catalog-server/web-test/docs/MANUAL-TEST.md`.
+  "Instructions given to the owner". Model: `catalog-server/guides/TEST-LAPTOP-WEB-APP.md`.
+- **Catalog guides live in one folder.** Every guide the owner follows is in `catalog-server/guides/`, named
+  `TEST-<LAPTOP or EC2>-<SUBJECT>.md`, with the same words in its title, and is listed in `guides/README.md`, the one page
+  the owner bookmarks. Reference documents stay in `docs/`.
 - **No garbage left behind.** Code, options, tests, docs, conf keys and files that nothing uses are deleted in the same
   change that makes them unused (for example an option added for a plan that was dropped), and named in the report.
+- **Web pages only for documents the owner follows** (guides, runbooks, test guides). Never build one for a PRD, TRD or
+  other internal document; point the owner to its `.md` file (owner, 2026-12-28).
 
 ---
 

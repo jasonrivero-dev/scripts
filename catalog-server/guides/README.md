@@ -1,0 +1,19 @@
+# Catalog guides
+
+Every guide to follow is listed here. Reference documents are in [catalog-server/README.md](../README.md).
+
+## On the laptop
+
+| Guide | What it tests | When |
+|---|---|---|
+| [TEST-LAPTOP-CATALOG](TEST-LAPTOP-CATALOG.md) | build, install, control, HTTPS, tests and removal of the catalog; steps 51 to 75 do the same on EC2 | first, and after a change in the catalog |
+| [TEST-LAPTOP-WEB-APP](TEST-LAPTOP-WEB-APP.md) | the web test app, with the catalog of the laptop | after a change in the app |
+| [TEST-LAPTOP-ROBOT-DATA](TEST-LAPTOP-ROBOT-DATA.md) | the stored robot data against the reports on S3 | after a sync |
+| [TEST-LAPTOP-MOCK-ROBOTS](TEST-LAPTOP-MOCK-ROBOTS.md) | the generator of mock robots | after a change in the generator |
+
+## On EC2
+
+| Guide | What it tests | When |
+|---|---|---|
+| [TEST-EC2-CATALOG](TEST-EC2-CATALOG.md) | creation of the server and the first connection from the laptop | once per new server |
+| [TEST-EC2-WEB-APP](TEST-EC2-WEB-APP.md) | the catalog and the web test app installed on `catalog-dev`, opened at `http://catalog-dev` | after TEST-LAPTOP-CATALOG |

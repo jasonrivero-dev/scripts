@@ -1,4 +1,4 @@
-# Manual test: web test server (HUB-130)
+# Test on the laptop: web test app
 
 - Tick a step when it matches. If not, send its number and what you saw.
 - One tab at a time, left to right.

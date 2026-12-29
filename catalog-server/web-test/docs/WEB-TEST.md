@@ -23,7 +23,7 @@ Notes go to `projects/web-test-server/API-GAPS.md` (created by the first note).
 
 ## 2. First time on the local endpoint: from nothing to a result on screen
 
-The local endpoint is the installed catalog at `https://localhost` ([TEST-GUIDE.md](../../docs/TEST-GUIDE.md)). Its address is `HTTPS_URL` in `cat-ctl.conf`. Every endpoint address is `https://`, and its certificate must be trusted by this machine.
+The local endpoint is the installed catalog at `https://localhost` ([TEST-LAPTOP-CATALOG.md](../../guides/TEST-LAPTOP-CATALOG.md)). Its address is `HTTPS_URL` in `cat-ctl.conf`. Every endpoint address is `https://`, and its certificate must be trusted by this machine.
 
 | Step | Who | Status | Directory | Command | Expected | If it differs |
 |------|-----|--------|-----------|---------|----------|---------------|

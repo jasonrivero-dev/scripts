@@ -1,8 +1,8 @@
-# Live test: `catalog-host.sh`
+# Test on EC2: catalog
 
 This live test creates the catalog host, makes the laptop reach it, and runs `check`, `status` and `aws-cli`
 on it. The scenarios for `install`, `config`, `status`, `start`, `stop`, `restart`, `logs` and `purge` are in
-[CATALOG-HOST.md](CATALOG-HOST.md).
+[CATALOG-HOST.md](../docs/CATALOG-HOST.md).
 
 ## Test scope and rules
 
@@ -43,7 +43,7 @@ Use these exact values for this run. The catalog is one global server in its own
 | AMI / OS | Ubuntu 24.04 | The `.deb` packages need libc6 >= 2.38, and `status` runs `dpkg-query`; a Red Hat or Amazon Linux AMI does not work. |
 | Disk | 30 GB gp3 | Room for the database, the package files and the logs. |
 | SSH user | `ubuntu` | The default user of the Ubuntu AMI. **Flag:** the `dev` row of `catalog-host.conf` has `ec2-user`; section 3 sets the user to `ubuntu`, or `ssh` fails at the first `check`. |
-| Security group | Inbound TCP 22 only, from your own IP; no other inbound rule | The server listens on `127.0.0.1:8480` only (HOST-17); TLS and Caddy come later. Never `0.0.0.0/0`. |
+| Security group | Inbound TCP 22 from your own IP; for the web test app also HTTP 80 from your own IP ([TEST-EC2-WEB-APP.md](TEST-EC2-WEB-APP.md), part A); no other inbound rule | The server listens on `127.0.0.1:8480` only (HOST-17), the HTTPS front on `127.0.0.1:443`. Never `0.0.0.0/0`. |
 | Key pair | A new key pair `DEV-Catalog-Server`, used only for this host | Other keys (`cat-dev-bastion`, `novapi-ssh`) open other hosts; reusing one widens access to this host. |
 | VPC, subnet | Your account's own choices; the security group is created in the same VPC as the instance | Not scripted. |
 | IAM instance role | Skip for the test of `check` and `status`; needed once `config` exists | `config` writes the AWS profile file; the 6 role ARNs it needs are in HOST-5 and are not created yet. |

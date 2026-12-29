@@ -305,8 +305,8 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 
 ### Step 18: Documents and the owner's test
 
-- **Files:** `web-test/docs/WEB-TEST.md`, `web-test/docs/MANUAL-TEST.md`, `catalog-server/README.md`
-- **What:** both documents start from the installed catalog (`cat-ctl.sh status all`) instead of `api-run.sh`; the search tab is in the tables of screens and inputs; the failure steps use `cat-ctl.sh stop server`, `stop https` and the matching `start`. The robot search is tested with the mock robots: `robot-mock.sh generate` and `load` before, `remove` after, because no real robot reports a bundle until it runs ghost 6.1.6 build 207 or later. `MANUAL-TEST.md` is the owner's run; `WEB-TEST.md` is the reference.
+- **Files:** `web-test/docs/WEB-TEST.md`, `guides/TEST-LAPTOP-WEB-APP.md`, `catalog-server/README.md`
+- **What:** both documents start from the installed catalog (`cat-ctl.sh status all`) instead of `api-run.sh`; the search tab is in the tables of screens and inputs; the failure steps use `cat-ctl.sh stop server`, `stop https` and the matching `start`. The robot search is tested with the mock robots: `robot-mock.sh generate` and `load` before, `remove` after, because no real robot reports a bundle until it runs ghost 6.1.6 build 207 or later. `TEST-LAPTOP-WEB-APP.md` is the owner's run; `WEB-TEST.md` is the reference.
 - **Verify:** every command exists; every expected line matches the real output; the owner's run passes against the installed catalog.
 
 ## Test Plan
@@ -337,14 +337,14 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 |----------|------|---------------|
 | Launcher checks, build idempotency, server arguments without the token | `tests/web-test.test.sh` (fake dart, flutter, curl, api-token.sh) | token not on a command line |
 | Server against a stub API in one process, full request through the proxy | `server/test/proxy_test.dart` | all four lookups reach the API with the token |
-| Real API, real token, real browser by the owner: four lookups (the robot search with the mock robots), the filters, 2-second timing read from the Diagnostics panel, the browser's network tab holds no token, API stopped, token expired | Manual, `docs/MANUAL-TEST.md` | timing, token in no browser request, unreachable, token refused, live lookups |
+| Real API, real token, real browser by the owner: four lookups (the robot search with the mock robots), the filters, 2-second timing read from the Diagnostics panel, the browser's network tab holds no token, API stopped, token expired | Manual, `docs/TEST-LAPTOP-WEB-APP.md` | timing, token in no browser request, unreachable, token refused, live lookups |
 
 Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run is the end-to-end test.
 
 ## Rollout
 
 - [x] Owner runs `./web-test.sh build` (downloads packages, builds the page)
-- [x] Owner runs `./web-test.sh run` (`local` endpoint) and follows `docs/MANUAL-TEST.md`
+- [x] Owner runs `./web-test.sh run` (`local` endpoint) and follows `docs/TEST-LAPTOP-WEB-APP.md`
 - [x] Smoke test: open the page, run one lookup per screen
 - [ ] Rollback plan: stop the server (Ctrl-C); delete `catalog-server/web-test/`; nothing else was installed or changed
 

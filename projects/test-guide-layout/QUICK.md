@@ -6,7 +6,7 @@
 **Tickets:**
 
 ## What changes
-Redesign the layout of `catalog-server/docs/TEST-GUIDE.md` so the test steps use available page width efficiently.
+Redesign the layout of `catalog-server/guides/TEST-LAPTOP-CATALOG.md` so the test steps use available page width efficiently.
 
 ## Why
 The current eight-column table makes the usable text too narrow and allows important commands and troubleshooting text to be cut off or difficult to read.
@@ -18,7 +18,7 @@ The current eight-column table makes the usable text too narrow and allows impor
 - Run `bash -n` is not applicable because this is Markdown-only.
 
 ## Files
-- `catalog-server/docs/TEST-GUIDE.md`
+- `catalog-server/guides/TEST-LAPTOP-CATALOG.md`
 - `projects/test-guide-layout/QUICK.md`
 
 ## Clarifications

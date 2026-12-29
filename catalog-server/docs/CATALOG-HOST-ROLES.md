@@ -6,7 +6,7 @@ One-time setup of the seven roles that let the host `catalog-dev` read the S3 bu
 - Every text to paste is complete: nothing to save, fill in or replace.
 - Before each step in the browser, compare the account number at the top right of the AWS page with the number in the step. Several accounts have similar names.
 
-Each bucket sits in the account named in its step, and its default encryption (`AES256`) needs no extra permission. Reading the files through the roles is proven by the host `status` row of [TEST-GUIDE.md](TEST-GUIDE.md).
+Each bucket sits in the account named in its step, and its default encryption (`AES256`) needs no extra permission. Reading the files through the roles is proven by the host `status` row of [TEST-LAPTOP-CATALOG.md](../guides/TEST-LAPTOP-CATALOG.md).
 
 ## Step 1: log in
 

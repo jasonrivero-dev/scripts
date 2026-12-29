@@ -12,10 +12,10 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `./local-install.sh` | Installs the catalog on this machine with the packaged installer (database, read-only role, secrets, config); `--check` reports. | [docs/DATABASE.md](docs/DATABASE.md), section 2 |
 | `./local-test-db.sh` | Creates the test database `catalog_test` the integration tests use (the installer does not). | [docs/DATABASE.md](docs/DATABASE.md), section 2 |
 | `./cat-ctl.sh` | Builds, tests, packages, installs, runs and controls `catalog-sync` on this machine; applies the migrations; AWS login of the service user; the denied-bucket test (`deny`, `allow`). | [docs/CAT-CTL.md](docs/CAT-CTL.md) |
-| `./catalog-host.sh` | Installs the packaged catalog on the catalog host over ssh and checks it: `check`, `aws-cli`, `install`, `config`, `status`, `start`, `stop`, `restart`, `logs`, `purge`. | [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md) |
+| `./catalog-host.sh` | Installs the packaged catalog on the catalog host over ssh and checks it: `check`, `aws-cli`, `install`, `config`, `token`, `status`, `start`, `stop`, `restart`, `logs`, `purge`. | [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md) |
 | `./installer-e2e.sh`, `./installer-preflight.sh` | Runs the packaged installer through its cases on the catalog host over ssh and removes the catalog from it (wipes the host; `./e2e.sh --only installer`); the pre-flight checks first that it can start. | [docs/INSTALLER-E2E.md](docs/INSTALLER-E2E.md) |
 | `./catalog-report.sh` | Read-only report of the catalog database; `--robot` prints one robot or the robots of a bucket. | [docs/DATABASE.md](docs/DATABASE.md), section 4 |
-| `./robot-verify.sh` | Compares every robot's report on S3 with what the catalog stored for it; reads only. | [docs/ROBOT-VERIFY.md](docs/ROBOT-VERIFY.md) |
+| `./robot-verify.sh` | Compares every robot's report on S3 with what the catalog stored for it; reads only. | [guides/TEST-LAPTOP-ROBOT-DATA.md](guides/TEST-LAPTOP-ROBOT-DATA.md) |
 | `./api-e2e.sh` | Restarts the packaged read API service, reads the synthetic robot through `POST /robots/batch` and removes the robot. | [docs/E2E-RUN.md](docs/E2E-RUN.md), phase 16 |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the bundle mapping on the robot views, removes it. | [docs/DATABASE.md](docs/DATABASE.md), section 5 |
 | `./robot-mock.sh` | Generates mock robot reports of every kind (one bundle, three bundles, no bundle, distro only) and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
@@ -38,6 +38,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `installer-e2e.conf` | `./installer-e2e.sh`, `./installer-preflight.sh` (also read `catalog-host.conf`, `cat-ctl.conf`, `api.conf`) |
 | `prerequisites.conf` | `./install-prerequisites.sh`, `./purge-catalog.sh` |
 | `api.conf` | `./api-keys.sh`, `./api-token.sh`, `./api-client.sh`, `./api-run.sh`, `./local-install.sh`, `./cat-ctl.sh` (role name and secrets file) |
+| `web-test/package/package.conf` | `./cat-ctl.sh build --deb`, `./catalog-host.sh` (the web test app on the host) |
 | `web-test/web-test.conf` | `./web-test/web-test.sh` (also reads `api.conf` and `cat-ctl.conf`) |
 | `report.conf` | `./catalog-report.sh` |
 | `robot-verify.conf` | `./robot-verify.sh` |
@@ -52,8 +53,8 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | Build, test, run, control the service | [docs/CAT-CTL.md](docs/CAT-CTL.md) |
 | Test the robot mapping | [docs/CAT-CTL.md](docs/CAT-CTL.md), *Robot Mapping Verification Procedure* |
 | See what the database holds, understand the robot views | [docs/DATABASE.md](docs/DATABASE.md) |
-| Install and control the catalog on its host | [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md); creating the host: [docs/CATALOG-HOST-LIVE-TEST.md](docs/CATALOG-HOST-LIVE-TEST.md) |
-| Test everything step by step: build, install, control, tests, uninstall, laptop then host | [docs/TEST-GUIDE.md](docs/TEST-GUIDE.md) |
+| Install and control the catalog on its host | [docs/CATALOG-HOST.md](docs/CATALOG-HOST.md); creating the host: [guides/TEST-EC2-CATALOG.md](guides/TEST-EC2-CATALOG.md) |
+| Follow a test guide, on the laptop or on EC2 | [guides/README.md](guides/README.md), the start page of all guides |
 | Create the AWS roles of the host (once) | [docs/CATALOG-HOST-ROLES.md](docs/CATALOG-HOST-ROLES.md) |
 | Run the read API locally and call it | [docs/API.md](docs/API.md) |
 | Look at the read API results in a browser | [web-test/docs/WEB-TEST.md](web-test/docs/WEB-TEST.md) |
