@@ -29,11 +29,12 @@
 | B2 | tab Bundle batch, Diagnostics | read the newest lookup | `browser ... ms; token ..., api ..., total ... ms`<br>`sent: POST /bundle-versions/batch ... auth=present; reply: 200 ...` | [ ] |
 | B3 | tab Bundle batch | click the found bundle, then Close | every field of the bundle | [ ] |
 | B4 | tab Bundle batch | turn Raw JSON on, then off | the raw reply shows, then hides | [ ] |
-| B5 | tab Bundle batch | open the MOCK SBOM and release notes panel | content marked MOCK | [ ] |
-| B6 | tab Bundle batch | empty the box<br>press Look up | `HTTP 400 bad_request: the list must hold at least one entry` | [ ] |
-| B7 | terminal 1 | `seq -f 'novarc-bundle-3rd:1.1.%g' 201 \| xclip -selection clipboard` | no output; 201 lines are copied | [ ] |
-| B8 | tab Bundle batch | click in the box, Ctrl+V<br>press Look up | `HTTP 400 bad_request: the list holds too many distinct pairs` | [ ] |
-| B9 | tab Bundle batch, note field | `test note batch`<br>press Add note | `Note saved.` | [ ] |
+| B5 | tab Bundle batch | `novarc-bundle-infrastructure:1.6.0-rc1`<br>press Look up<br>open SBOM and release notes | `No release notes.`<br>`SBOM, 1427 parts` and a list that scrolls | [ ] |
+| B6 | tab Bundle batch | `novarc-bundle-3rd:1.1.1`<br>press Look up<br>open SBOM and release notes | author, date and a text that starts with `Latest release of 3rd-party software for Novarc IPCs.`<br>`No SBOM.` | [ ] |
+| B7 | tab Bundle batch | empty the box<br>press Look up | `HTTP 400 bad_request: the list must hold at least one entry` | [ ] |
+| B8 | terminal 1 | `seq -f 'novarc-bundle-3rd:1.1.%g' 201 \| xclip -selection clipboard` | no output; 201 lines are copied | [ ] |
+| B9 | tab Bundle batch | click in the box, Ctrl+V<br>press Look up | `HTTP 400 bad_request: the list holds too many distinct pairs` | [ ] |
+| B10 | tab Bundle batch, note field | `test note batch`<br>press Add note | `Note saved.` | [ ] |
 
 ## C. Tab Bundle list
 
