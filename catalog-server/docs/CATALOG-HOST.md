@@ -60,7 +60,7 @@ Nothing changes on the second run.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" status; echo "exit $?"` | `ok catalog-ctl status all`, `ok package novarc-catalog-sync 1.0.0 equals the local .deb`, `ok bucket cat-prod`, `ok bucket novai-prod`, `ok bucket novai-test`, `ok bucket swr-test`, `ok timer novarc-catalog-sync.timer enabled and active`, `ok sync run exited 0`, `ok robot data 'swr-test' reported, 0 failed`, `ok web test app is running`, `ok https://localhost answers on the host with a trusted certificate`, `opens from this laptop`, `ok host token valid until`, `exit 0` | any `fail` line names the item; the command exits 1 |
+| 1 | Owner | [ ] | `./catalog-host.sh --env "$CLOUD_ENV" status; echo "exit $?"` | `ok catalog-ctl status all`, `ok package novarc-catalog-sync 1.0.0 equals the local .deb`, `ok novarc-catalog-server.service runs as novarc-catalog-server`, `ok novarc-catalog-server cannot read` twice, `ok novarc-catalog-server.service cannot reach the AWS credentials of the host`, `ok bucket cat-prod`, `ok bucket novai-prod`, `ok bucket novai-test`, `ok bucket swr-test`, `ok timer novarc-catalog-sync.timer enabled and active`, `ok sync run exited 0`, `ok robot data 'swr-test' reported, 0 failed`, `ok web test app is running`, `ok https://localhost answers on the host with a trusted certificate`, `opens from this laptop`, `ok host token valid until`, `exit 0` | any `fail` line names the item; the command exits 1 |
 
 ## 4. Start, stop, restart and logs
 
@@ -122,6 +122,7 @@ Each row starts from the state its **Step** names, not from the previous row.
 | `AWS_CLI_*` | Download URL, minimum version, pinned signing-key fingerprint and key file, tools and their packages. |
 | `WEB_TEST_ENVS` | Environments whose host also gets the HTTPS front and the web test app. Its package settings are in `web-test/package/package.conf`. |
 | `HOST_TOKEN_TTL_SECONDS` | Life of the token the laptop signs for the app. |
+| `AWS_CREDENTIALS_URL` | Address on every EC2 host that hands out its AWS credentials; `status` checks that the server cannot reach it. |
 | `WEB_LOG_LINES`, `PROBE_TIMEOUT_SECONDS` | Lines `logs web` prints without `--lines`; time limit of one request of `status`. |
 | `INSTALLER`, `CTL` | Paths of `catalog-install` and `catalog-ctl` on the host. |
 | `DEFAULT_ENV` | The environment used without `--env`. |

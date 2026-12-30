@@ -43,8 +43,9 @@ X
 cat >"$BIN/sudo" <<'X'
 #!/bin/bash
 [ -e "$H/nosudo" ] && exit 1
-while [ $# -gt 0 ]; do case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac; done
+u=""; while [ $# -gt 0 ]; do case "$1" in -n) shift ;; -u) u="$2"; shift 2 ;; *) break ;; esac; done
 echo "sudo $*" >>"$FAKE/sudo.log"
+[ "$u" != novarc-catalog-server ] || { grep -qxF -- "${*: -1}" "$H/server.reads" 2>/dev/null; exit $?; }
 exec "$@"
 X
 cat >"$BIN/dpkg-query" <<'X'
@@ -109,6 +110,10 @@ if [ "$u" = novarc-catalog-web-test.service ]; then
   esac
   exit 0
 fi
+case "$*" in
+  "show -p MainPID --value novarc-catalog-server.service") cat "$H/server.pid" 2>/dev/null || echo 0; exit 0 ;;
+  "show -p ControlGroup --value novarc-catalog-server.service") echo "/../../..$H/cgroup"; exit 0 ;;
+esac
 case "$1" in
   is-enabled) [ "$(cat "$H/timer.enabled" 2>/dev/null)" = enabled ]; exit $? ;;
   is-active) [ "$(cat "$H/timer.active" 2>/dev/null)" = active ]; exit $? ;;
@@ -134,6 +139,10 @@ cat >"$BIN/stat" <<'X'
 #!/bin/bash
 cat "$H/stat.out" 2>/dev/null || exit 1
 X
+cat >"$BIN/ps" <<'X'
+#!/bin/bash
+[ "${*: -1}" = 4242 ] && cat "$H/server.user"
+X
 for t in python3 pg_isready; do printf '#!/bin/bash\nexit 0\n' >"$BIN/$t"; done
 cp "$BIN/aws" "$BIN/aws.keep"
 export DEBVER_FILE="$DEBVER"
@@ -143,7 +152,7 @@ echo "scp $*" >>"$FAKE/calls.log"
 [ -e "$FAKE/scp.fail" ] && exit 1
 dst="${*: -1}"; cp "${*: -2:1}" "${dst#*:}"
 X
-chmod +x "$BIN/catalog-ctl" "$BIN/dpkg" "$BIN/install" "$BIN/catalog-install" "$BIN/ssh" "$BIN/scp" "$BIN/sudo" "$BIN/dpkg-query" "$BIN/dpkg-deb" "$BIN/systemctl" "$BIN/journalctl" "$BIN/aws" "$BIN/stat" "$BIN/python3" "$BIN/pg_isready"
+chmod +x "$BIN/catalog-ctl" "$BIN/dpkg" "$BIN/install" "$BIN/catalog-install" "$BIN/ssh" "$BIN/scp" "$BIN/sudo" "$BIN/dpkg-query" "$BIN/dpkg-deb" "$BIN/systemctl" "$BIN/journalctl" "$BIN/aws" "$BIN/stat" "$BIN/ps" "$BIN/python3" "$BIN/pg_isready"
 
 mkdir -p "$TMP/tools"
 cat >"$TMP/tools/uname" <<'X'
@@ -154,6 +163,8 @@ cat >"$TMP/tools/curl" <<'X'
 #!/bin/bash
 echo "curl $*" >>"$FAKE/curl.log"
 [ -e "$H/curl.fail" ] && exit 22
+case "$*" in *169.254.169.254*)
+  if [ "$(cat "$H/cgroup/cgroup.procs" 2>/dev/null)" = "$$" ]; then cat "$H/inside.code" 2>/dev/null || { printf 000; exit 7; }; else cat "$H/outside.code" 2>/dev/null || printf 401; fi; exit 0 ;; esac
 case "$*" in *http_code*) case "$*" in *https://localhost*) cat "$H/https.code" 2>/dev/null || echo 401 ;; *) cat "$H/page.code" 2>/dev/null || echo 200 ;; esac; exit 0 ;; esac
 out=""; url=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
 echo "payload of $url" >"$out"
@@ -223,6 +234,7 @@ host_installed() { # a host with everything in place and a healthy sync
   local k
   echo 1.0.0 >"$H/pkg"; touch "$H/aws-config"; echo enabled >"$H/timer.enabled"; echo active >"$H/timer.active"
   echo "640 root:novarc" >"$H/stat.out"
+  echo 4242 >"$H/server.pid"; echo novarc-catalog-server >"$H/server.user"; mkdir -p "$H/cgroup"
   printf '[[sources]]\nbucket = "novarc-repo-x"\naws_profile = "ota3-dev"\n' >"$H/catalog-sync.toml"
   : >"$H/journal"
   for k in $BUCKET_KEYS; do
@@ -355,6 +367,7 @@ check "status on a healthy host exits 0" rc_is 0
 check "status: package equals the local .deb" has "ok package novarc-catalog-sync 1.0.0 equals the local .deb" "$TMP/out"
 check "status: config mode and owner" has "ok config $H/catalog-sync.toml is 640 root:novarc" "$TMP/out"
 check "status: one readable line per bucket" bash -c "[ \"\$(grep -c 'readable with profile' '$TMP/out')\" = 4 ]"
+check "status: the server has its own account, reads no secrets and gets no AWS credentials" bash -c "grep -qF 'ok novarc-catalog-server.service runs as novarc-catalog-server' '$TMP/out' && [ \"\$(grep -c 'ok novarc-catalog-server cannot read ' '$TMP/out')\" = 2 ] && grep -qF 'ok novarc-catalog-server.service cannot reach the AWS credentials of the host' '$TMP/out'"
 check "status: timer enabled and active" has "ok timer novarc-catalog-sync.timer enabled and active" "$TMP/out"
 check "status: sync exit 0" has "ok sync run exited 0" "$TMP/out"
 check "status: one robot data line per bucket" bash -c "[ \"\$(grep -c 'reported, 0 failed' '$TMP/out')\" = 4 ]"
@@ -384,6 +397,16 @@ reset; dev_ready; host_installed; echo 0.9.0 >"$H/pkg"; run status
 check "a version different from the local .deb fails" has "fail package novarc-catalog-sync 0.9.0, local .deb 1.0.0" "$TMP/out"
 reset; dev_ready; host_installed; echo "644 root:root" >"$H/stat.out"; run status
 check "a wrong config mode fails" has "fail config $H/catalog-sync.toml is '644 root:root', expected 640 root:novarc" "$TMP/out"
+reset; dev_ready; host_installed; echo novarc >"$H/server.user"; run status
+check "a server under the account of the sync fails" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF \"fail novarc-catalog-server.service runs as 'novarc', expected novarc-catalog-server\" '$TMP/out'"
+reset; dev_ready; host_installed; rm -f "$H/server.pid"; run status
+check "a stopped server fails" has "fail novarc-catalog-server.service runs as 'nothing'" "$TMP/out"
+reset; dev_ready; host_installed; echo "$TMP/DB.secrets" >"$H/server.reads"; run status
+check "a server that reads the database password fails" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF 'fail novarc-catalog-server can read $TMP/DB.secrets' '$TMP/out'"
+reset; dev_ready; host_installed; printf 401 >"$H/inside.code"; run status
+check "a server that reaches the AWS credentials fails" bash -c "[ \"\$(cat '$TMP/rc')\" = 1 ] && grep -qF \"fail AWS credentials of the host: the server gets '401' (expected 000)\" '$TMP/out'"
+reset; dev_ready; host_installed; printf 000 >"$H/outside.code"; run status
+check "no answer on the host itself proves nothing: fails" has "the host itself '000' (expected an answer)" "$TMP/out"
 reset; dev_ready; host_installed; echo inactive >"$H/timer.active"; run status
 check "an inactive timer fails" has "fail timer novarc-catalog-sync.timer is not enabled and active" "$TMP/out"
 reset; dev_ready; host_installed; : >"$H/catalog-sync.toml"; run status

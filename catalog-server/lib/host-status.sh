@@ -18,6 +18,26 @@ status_config() {
   if [ "$got" = "$want" ]; then item_ok "config $INSTALLED_CONFIG is $got"; else item_fail "config $INSTALLED_CONFIG is '${got:-missing}', expected $want"; fi
 }
 
+server_probe() { # $1 = path; HTTP status of AWS_CREDENTIALS_URL (000: no answer) from inside the control group $1, or from the host when it is empty
+  printf '%s\n' "[ -z '$1' ] || echo \$\$ >'/sys/fs/cgroup$1/cgroup.procs' || exit 1" \
+    "exec curl -s -m $PROBE_TIMEOUT_SECONDS -o /dev/null -w '%{http_code}' '$AWS_CREDENTIALS_URL'" | host_transport run sudo -n bash -s 2>/dev/null
+}
+
+status_server_account() { # the server has its own account, reads no file of the sync and gets no AWS credentials
+  local user group f inside outside
+  user="$(rq ps -o user:32= -p "$(rq systemctl show -p MainPID --value "$SERVER_UNIT" 2>/dev/null)" 2>/dev/null | tr -d ' ')"
+  if [ "$user" != "$SERVER_USER" ]; then item_fail "$SERVER_UNIT runs as '${user:-nothing}', expected $SERVER_USER"; return; fi
+  item_ok "$SERVER_UNIT runs as $SERVER_USER"
+  for f in "$SECRETS_FILE" "$ENV_FILE"; do
+    if rq_ok sudo -n -u "$SERVER_USER" test -r "$f"; then item_fail "$SERVER_USER can read $f"; else item_ok "$SERVER_USER cannot read $f"; fi
+  done
+  group="$(rq systemctl show -p ControlGroup --value "$SERVER_UNIT" 2>/dev/null)"
+  [ -n "$group" ] || { item_fail "$SERVER_UNIT has no control group"; return; }
+  inside="$(server_probe "$group")"; outside="$(server_probe "")"
+  if [ "$inside" = 000 ] && [ "${outside:-000}" != 000 ]; then item_ok "$SERVER_UNIT cannot reach the AWS credentials of the host"
+  else item_fail "AWS credentials of the host: the server gets '${inside:-no test}' (expected 000), the host itself '${outside:-no test}' (expected an answer)"; fi
+}
+
 status_buckets() { # one line per robot_data bucket: can the service user list it with its profile
   local key bucket profile why
   while read -r key bucket profile; do
@@ -63,6 +83,7 @@ cmd_status() {
   status_ctl
   status_package "$PACKAGE_NAME" "$(local_deb "$PACKAGE_NAME")"
   status_config
+  status_server_account
   [ -n "$TABLES" ] || item_fail "no [robot_data.*] tables in $INSTALLED_CONFIG"
   status_buckets
   status_timer
