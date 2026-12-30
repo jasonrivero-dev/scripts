@@ -95,6 +95,12 @@ If any `[STEP n/6]` fails, its own error output names exactly which piece to fix
 for what each environment's connectivity check is expected to report, including the `test`-only
 `opensearch_sigv4` quirk.
 
+**`[STEP 5/6]` ends with no `[DONE 5/6]` and no error at all:** dev and prod both forward
+OpenSearch to `127.0.0.1:443` (test uses `127.0.0.2:443` instead - see `cloud-tunnel-ports.env`),
+so this step refuses to start if anything else already holds that address:port - including other
+local work unrelated to this repo. Check with `ss -ltn | grep ':443 '`; if something is listening,
+stop that other process (or its tunnel) first, then re-run `./ingest-env.sh up --env "$CLOUD_ENV"`.
+
 *(Note: `ingest-env.sh` and `cloud-check.sh` automatically create `.venv` and run
 `pip install -q -r requirements.txt` if missing. It also prints a "NEXT COMMANDS" block for
 synthetic-data ingestion at the end — ignore that unless you're also doing ingest work; see

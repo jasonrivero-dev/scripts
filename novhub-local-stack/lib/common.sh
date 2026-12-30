@@ -39,8 +39,12 @@ listening_on_address() {
 listener_pid_info() {
   local addr="$1" port="$2"
   local addr_re="${addr//./\\.}"
+  # `|| true` on the grep: a port held by a process we can't see the pid of (root's, e.g. a
+  # sudo'd tunnel) makes grep find no "pid=" and exit 1, which under pipefail+set -e (every
+  # cloud-*.sh caller) kills the whole script silently before refuse_if_port_taken's own error
+  # ever prints - confirmed live for the dev OpenSearch forward vs. a port 443 conflict.
   ss -ltnp 2>/dev/null | awk -v re="^(\\*|0\\.0\\.0\\.0|${addr_re}):${port}\$" '$4 ~ re' \
-    | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2
+    | { grep -oE 'pid=[0-9]+' || true; } | head -1 | cut -d= -f2
 }
 
 # Refuses with one line if addr:port is already bound to something other than our own tracked
