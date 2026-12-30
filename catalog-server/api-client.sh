@@ -24,7 +24,7 @@ answer, 2 for a wrong command or option.
 
   batch   POST /bundle-versions/batch. PAIR is BUNDLE:VERSION; a bundle without the $BUNDLE_PREFIX prefix gets it. The version is everything
           after the first colon.
-  list    GET /bundle-versions with the paging and filter options above.
+  list    GET /bundle-versions with the paging and filter options above; %XX in a value is sent as it is.
   robots  POST /robots/batch. REF is ROBOT_ID, or BUCKET:ROBOT_ID. BUCKET is a full bucket name or the key of a [robot_data.<key>]
           section of the sync config (cat-ctl.conf), which is mapped to its full bucket name.
 
@@ -113,7 +113,7 @@ main() {
       --no-token) NO_TOKEN=1; shift ;;
       --page|--per-page|--bundle|--released|--stage)
         [ "$cmd" = list ] && [ "$#" -ge 2 ] || { error "$1 needs a value and belongs to list"; exit 2; }
-        json_ok "$2" && [[ "$2" =~ ^[A-Za-z0-9._+~:-]*$ ]] || { error "$1: unsupported characters in the value"; exit 2; }
+        json_ok "$2" && [[ "$2" =~ ^[A-Za-z0-9._+~:%-]*$ ]] || { error "$1: unsupported characters in the value"; exit 2; }
         case "$1" in --page) page="$2" ;; --per-page) per="$2" ;; --bundle) bundle="$2" ;; --released) released="$2" ;; --stage) stage="$2" ;; esac
         shift 2 ;;
       -*) error "unknown option: $1"; exit 2 ;;

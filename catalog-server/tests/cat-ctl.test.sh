@@ -251,7 +251,7 @@ world() {
   mkdir -p "$C/.git" "$C/migrations" "$C/config" "$C/logs" "$ETC" "$FAKE/meta" "$FAKE/facl"
   printf '# c\nCATALOG_SYNC_DATABASE__URL=postgres://catalog:Pw-Secret_9@127.0.0.1:5432/catalog\n' >"$ETC/catalog.env"
   echo x >"$ETC/DB.secrets"
-  printf '750 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC" | tr / _)"
+  printf '751 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC" | tr / _)"
   printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/catalog.env" | tr / _)"
   printf '640 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC/DB.secrets" | tr / _)"
   touch "$FAKE/group" "$FAKE/user"; echo owner >"$FAKE/members"
@@ -549,7 +549,7 @@ check "status without the user: says so, exit 0" bash -c "[ '$RC' -eq 0 ] && gre
 world; run init
 check "access: group and user reported" bash -c "grep -q 'group novarc: already exists' '$TMP/out' && grep -q 'user novarc: already exists' '$TMP/out'"
 check "access: member of the group, active in the session" bash -c "grep -q 'owner: already a member of novarc' '$TMP/out' && grep -q 'novarc is active in this session' '$TMP/out'"
-check "access: directory, secrets and env checked, no ACL" bash -c "grep -c 'no extended ACL' '$TMP/out' | grep -qx 5 && grep -q 'directory: already root:novarc mode 750' '$TMP/out'"
+check "access: directory, secrets and env checked, no ACL" bash -c "grep -c 'no extended ACL' '$TMP/out' | grep -qx 5 && grep -q 'directory: already root:novarc mode 751' '$TMP/out'"
 check "access: nothing changed when all is right" bash -c "! test -e '$FAKE/usermod.log'"
 check "access: runs before the migrations" bash -c "grep -n 'install-prerequisites\|getfacl\|sqlx' '$CALLS' | head -3 | cut -d: -f2 | head -3 | tr '\n' '|' | grep -q '^install-prerequisites'"
 world; : >"$FAKE/members"; run init

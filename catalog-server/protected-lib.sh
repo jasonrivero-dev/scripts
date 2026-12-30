@@ -1,5 +1,5 @@
-# Access to /etc/catalog: files there are root:novarc 0640 in a 0750 directory, and a login that predates the owner's group
-# membership cannot read them. Direct access first, sudo when that is refused.
+# Files in /etc/novarc/catalog are 0640, readable by the group novarc or, for the two server files, by the server account only.
+# Direct access first, sudo when that is refused.
 
 prv() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 prv_read() { cat "$1" 2>/dev/null || prv cat "$1" 2>/dev/null; }

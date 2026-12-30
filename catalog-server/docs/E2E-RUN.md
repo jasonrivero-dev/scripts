@@ -175,7 +175,7 @@ The test to follow, with a checkbox per step, is [TEST-LAPTOP-END-TO-END](../gui
 | `robot-seed` phase FAIL with `no bundle version with components` | The run in phase 15 stored no bundle version with components. | `./cat-ctl.sh ingest --force`, then `./e2e.sh --from robot-seed`. |
 | `robot-seed` phase FAIL with `verify: FAIL ...` | A robot view does not give the expected answer. The synthetic robot is already removed. | Send the output of `./robot-seed.sh all` to the catalog-server session. |
 | `member, new login needed` in the access phase | Group membership applies after a new login. | Files in `/etc/novarc/catalog` are read through sudo until then. |
-| `not installed: ...` in phase 15 or 17 | The package did not install the user `novarc`, the binary or the config. | The message names what is missing. |
+| `not installed: ...` in phase 15 or 17 | The package did not install the users `novarc` and `novarc-catalog-server`, the binary or the config. | The message names what is missing. |
 
 ## Requirements outside the scripts
 

@@ -21,7 +21,7 @@ cp "$SRC"/{api-lib.sh,api-keys.sh,api-token.sh,api-client.sh,api-run.sh,api.conf
 D="$R/catalog-server"
 sed -i "s|^CONF_DIR=.*|CONF_DIR=$ETC|; s|^SECRETS_FILE=.*|SECRETS_FILE=$ETC/DB.secrets|; s|^ENV_FILE=.*|ENV_FILE=$ETC/catalog.env|" "$D/database.conf"
 sed -i "s|^API_SECRETS_FILE=.*|API_SECRETS_FILE=$ETC/API-DB.secrets|; s|^API_BIND=.*|API_BIND=127.0.0.1:1|; s|^API_INSTALL_BINARY=.*|API_INSTALL_BINARY=$TMP/opt/catalog-server|" "$D/api.conf"
-sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$CR|; s|^NOVARC_HOME=.*|NOVARC_HOME=$TMP/nhome|; s|^RUN_PATH=.*|RUN_PATH=$BIN|" "$D/cat-ctl.conf"
+sed -i "s|^CATALOG_REPO=.*|CATALOG_REPO=$CR|; s|^RUN_PATH=.*|RUN_PATH=$BIN|" "$D/cat-ctl.conf"
 printf '[robot_data.novai-test]\nbucket = "novarc-data-us-west-2-novai-test"\naws_profile = "novai-test"\n' >"$CR/config/catalog-sync.toml"
 for t in bash sh env id grep sed awk sort head tail tr cut printf cat dirname readlink mkdir rm mktemp date touch cp chmod mv stat basename ls wc install diff cmp openssl python3 test sleep base64 tee sha256sum find; do
   ln -s "$(command -v "$t")" "$BIN/$t"
@@ -47,7 +47,7 @@ esac
 X
 fake getent <<'X'
 #!/bin/sh
-[ "$1" = passwd ] && [ -f "$FAKE/novarc_user" ] && [ "$2" = novarc ]
+[ "$1" = passwd ] && [ -f "$FAKE/server_user" ] && [ "$2" = novarc-catalog-server ]
 X
 fake pg_isready <<'X'
 #!/bin/sh
@@ -110,7 +110,7 @@ run() { local s="$1"; shift; bash "$D/$s" "$@" >"$TMP/out" 2>&1; RC=$?; }
 world() {
   rm -rf "${TMP:?}/etc" "${HOME:?}/.config" "${FAKE:?}"/*; mkdir -p "$FAKE/meta" "$FAKE/dbs" "$ETC"
   touch "$FAKE/pg_up" "$FAKE/dbs/catalog" "$FAKE/dbs/catalog_test"
-  printf '750 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC" | tr / _)"
+  printf '751 root:novarc\n' >"$FAKE/meta/$(printf '%s' "$ETC" | tr / _)"
 }
 metaof() { cat "$FAKE/meta/$(printf '%s' "$1" | tr / _)"; }
 mode_of() { stat -c %a "$1"; }
@@ -193,6 +193,7 @@ check "client: the token is in the curl config file, not in a command line" bash
 check "client: no curl config file left behind" bash -c "shopt -s nullglob dotglob; f=('$TMP/mk'/*); [ \${#f[@]} -eq 0 ]"
 run api-client.sh list --page 2 --per-page 10 --bundle novarc-bundle-luna-7 --released true --stage prod --raw
 check "client list: GET with the query" bash -c "[ $RC -eq 0 ] && grep -q 'http://127.0.0.1:1/bundle-versions?page=2&per_page=10&bundle=novarc-bundle-luna-7&released=true&stage=prod' '$FAKE/curl.url' && ! grep -q '^data-binary' '$FAKE/curl.cfg'"
+run api-client.sh list --bundle novarc-bundle-%00 --raw; check "client list: an encoded character is sent as it is" has "/bundle-versions?bundle=novarc-bundle-%00" "$FAKE/curl.url"
 run api-client.sh list --raw; check "client list: no options, no query" has "http://127.0.0.1:1/bundle-versions" "$FAKE/curl.url"
 run api-client.sh robots NovAI-1113 novai-test:SWR-8101 novarc-data-us-west-2-cat-prod:1555 synthetic-e2e:SYNTHETIC-1 --raw
 check "client robots: no bucket, key mapped to its bucket, full bucket kept, unknown bucket kept" bash -c "[ \"\$(cat '$FAKE/body.json')\" = '{\"robots\":[{\"robot_id\":\"NovAI-1113\"},{\"robot_id\":\"SWR-8101\",\"bucket\":\"novarc-data-us-west-2-novai-test\"},{\"robot_id\":\"1555\",\"bucket\":\"novarc-data-us-west-2-cat-prod\"},{\"robot_id\":\"SYNTHETIC-1\",\"bucket\":\"synthetic-e2e\"}]}' ]"
@@ -221,7 +222,7 @@ exit 0
 X
 sed -i "s|\$FAKE|$FAKE|" "$SRVBIN"; chmod +x "$SRVBIN"
 package_files() { # what the server package and the installer leave on the machine
-  cp "$SRVBIN" "$INSTBIN"; touch "$FAKE/novarc_user"
+  cp "$SRVBIN" "$INSTBIN"; touch "$FAKE/server_user"
   printf '[server]\n' >"$ETC/catalog-server.toml"; cp "$ST/jwt-public.pem" "$ETC/jwt-public.pem"
   printf 'CATALOG_SERVER_DATABASE__URL=postgres://catalog_api:apiPw0123456789@127.0.0.1:5432/catalog\n' >"$ETC/catalog-server.env"
 }
@@ -230,14 +231,14 @@ touch -d '2 days ago' "$SRVBIN"; touch "$CR/src.rs"; touch -d '2 days ago' "$INS
 printf '# changed\n' >>"$INSTBIN"
 run api-run.sh --check; check "run --check: warns that the installed binary differs from the build, exit 0, names the commands" bash -c "[ $RC -eq 0 ] && grep -q 'binary: differs from the build' '$TMP/out' && grep -q './cat-ctl.sh build --deb, then ./cat-ctl.sh install' '$TMP/out'"
 rm -f "$CR/src.rs"; cp "$SRVBIN" "$INSTBIN"
-rm -f "$FAKE/novarc_user"; run api-run.sh --check
-check "run --check without the service user: exit 1 and says so" bash -c "[ $RC -eq 1 ] && grep -q 'user novarc: missing' '$TMP/out'"
-touch "$FAKE/novarc_user"; run api-run.sh --check
+rm -f "$FAKE/server_user"; run api-run.sh --check
+check "run --check without the server account: exit 1 and says so" bash -c "[ $RC -eq 1 ] && grep -q 'user novarc-catalog-server: missing' '$TMP/out'"
+touch "$FAKE/server_user"; run api-run.sh --check
 check "run --check with everything in place: exit 0, server not started" bash -c "[ $RC -eq 0 ] && grep -q 'checks: binary' '$TMP/out' && [ ! -e '$FAKE/server.log' ]"
 SHELL_LEAK=leaked run api-run.sh
-check "run: starts the server as the service user with the config" bash -c "[ $RC -eq 0 ] && grep -q 'sudo -u novarc env -i' '$FAKE/calls.log' && grep -q \"ARGS --config $ETC/catalog-server.toml\" '$FAKE/server.log'"
+check "run: starts the server as its own account with the config" bash -c "[ $RC -eq 0 ] && grep -q 'sudo -u novarc-catalog-server env -i' '$FAKE/calls.log' && grep -q \"ARGS --config $ETC/catalog-server.toml\" '$FAKE/server.log'"
 check "run: the database URL reaches the server through its environment only" bash -c "grep -q '^URL=set' '$FAKE/server.log' && ! grep -q apiPw0123456789 '$FAKE/calls.log' && ! grep -q apiPw0123456789 '$TMP/out'"
-check "run: nothing of the shell environment is passed on, HOME is the service home" bash -c "grep -q '^LEAK=unset' '$FAKE/server.log' && grep -q '^HOME=$TMP/nhome' '$FAKE/server.log'"
+check "run: nothing of the shell environment is passed on, no HOME" bash -c "grep -q '^LEAK=unset' '$FAKE/server.log' && grep -qx 'HOME=' '$FAKE/server.log'"
 rm -f "$ETC/catalog-server.env"; rm -f "$FAKE/server.log"; run api-run.sh
 check "run: a missing env file: exit 1, the command to run, server not started" bash -c "[ $RC -eq 1 ] && grep -q 'env file: missing' '$TMP/out' && grep -q 'run ./local-install.sh' '$TMP/out' && [ ! -e '$FAKE/server.log' ]"
 package_files; rm -f "$INSTBIN"; run api-run.sh
