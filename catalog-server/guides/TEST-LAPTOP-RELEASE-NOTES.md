@@ -13,7 +13,7 @@
 | A3 | terminal 1, takes minutes | `./cat-ctl.sh build --deb` | `package content: files and modes match (20 files)` | [ ] |
 | A4 | terminal 1, asks for sudo | `./cat-ctl.sh install` | two lines `package: installed ... (created)` | [ ] |
 | A5 | terminal 1 | `./cat-ctl.sh aws; echo "exit $?"`<br>a code is shown: confirm it in the browser | `release_notes: 1 table(s) added`<br>`aws ota3-releases-unstable: logged in as novarc` or `already logged in as novarc`<br>`exit 0` | [ ] |
-| A6 | terminal 1 | `./local-install.sh; echo "exit $?"` | `created: migrations (1 applied)`<br>`exit 0` | [ ] |
+| A6 | terminal 1 | `./local-install.sh; echo "exit $?"` | `created: migrations` or `already: migrations`<br>`exit 0` | [ ] |
 | A7 | terminal 1 | `./cat-ctl.sh config; echo "exit $?"` | `already has the release_notes tables`<br>`exit 0` | [ ] |
 
 ## B. Tests

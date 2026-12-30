@@ -18,7 +18,7 @@
 | # | Where | Action | Expected | Status |
 |---|-------|--------|----------|--------|
 | B1 | terminal | `cd ~/dev/scripts/catalog-server` | no output | [ ] |
-| B2 | terminal, takes minutes | `./cat-ctl.sh deploy --env dev; echo "exit $?"` | `sync config: 1 release notes table(s) added`<br>`created: migrations (1 applied)`<br>`exit 0` | [ ] |
+| B2 | terminal, takes minutes | `./cat-ctl.sh deploy --env dev; echo "exit $?"` | `sync config: 1 release notes table(s) added`<br>`created: migrations` or `already: migrations`<br>`exit 0` | [ ] |
 | B3 | terminal | `./catalog-host.sh --env dev install; echo "exit $?"` | `sync config: already has the release notes tables of dev`<br>`exit 0` | [ ] |
 | B4 | terminal, takes minutes: runs a sync | `./catalog-host.sh --env dev status; echo "exit $?"` | `ok release notes 'unstable': 12 entries read`, then `8 stored` or `8 unchanged`<br>no line with `not read: `<br>`exit 0` | [ ] |
 
