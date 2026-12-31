@@ -1,0 +1,1 @@
+`catalog-sync` also reads the installed software that each robot reports to S3 and stores it with the history of every change. Database views map each robot to its bundles, their components and its other software, for the old and the new report content.

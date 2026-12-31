@@ -1,0 +1,1 @@
+`catalog-sync` reads release notes from DynamoDB and stores them per bundle version. `POST /bundle-versions/batch` returns the release notes and the SBOM when the request asks for them. A bucket or table that cannot be read no longer stops the rest of the run.

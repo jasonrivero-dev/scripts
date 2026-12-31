@@ -378,6 +378,19 @@ The words `BOARD`, `BACKLOG`, `ALL`, `SUBTASKS`, `NOSUBTASKS` and the project na
 
 Both scripts expect a token at `tools/jiracli/token` (resolved relative to the script's own location) and an installed, configured Jira CLI (`jira init`); `get-my-tickets.sh` also needs `curl` and `jq`. Its tests use a fake Jira: `./tools/jiracli/test-get-my-tickets.sh`.
 
+### Stacked pull requests
+
+Split one long branch into draft pull requests that build on each other, without changing a commit:
+
+```bash
+./tools/githubcli/stacked-prs.sh check    # what exists and what is missing on GitHub
+./tools/githubcli/stacked-prs.sh text     # the text of each pull request
+./tools/githubcli/stacked-prs.sh create   # shows the plan, asks once, then makes what is missing
+./tools/githubcli/stacked-prs.sh next     # after a merge: the next pull request points at the main branch
+```
+
+`tools/githubcli/stacked-prs.conf` holds the repository, commits, branches and titles; `tools/githubcli/stacked-prs/` holds the texts. The steps are in [`TEST-LAPTOP-STACKED-PRS`](catalog-server/guides/TEST-LAPTOP-STACKED-PRS.md). It needs `gh` and `jq`. Its tests never contact GitHub: `./tools/githubcli/test-stacked-prs.sh`.
+
 ### Markdown to a page for reading
 
 Make a local web page from one Markdown file and open it in Chrome. Works for any repository:

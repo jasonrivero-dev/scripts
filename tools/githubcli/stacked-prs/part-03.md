@@ -1,0 +1,1 @@
+`catalog-sync` writes one log file per day, named by date, and no longer rotates files by size. After a run it logs, per stage, how many bundle components declare `extends`, only when the numbers changed since the run before.

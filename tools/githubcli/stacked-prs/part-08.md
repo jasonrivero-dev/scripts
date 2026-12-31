@@ -1,0 +1,1 @@
+The installer can put Caddy in front of the server, so that `https://localhost` answers on the same machine with a certificate that the machine trusts. This works on a laptop and on a host without a browser. The server still accepts requests only from its own machine.

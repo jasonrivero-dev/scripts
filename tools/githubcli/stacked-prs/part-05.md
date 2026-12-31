@@ -1,0 +1,1 @@
+Turns `catalog-server` into a read-only REST service. It returns up to 200 bundle versions or robots per request and lists all stored bundle versions page by page. Every one of these requests needs a valid service token.
