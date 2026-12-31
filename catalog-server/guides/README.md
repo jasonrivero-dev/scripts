@@ -13,6 +13,7 @@ Every guide to follow is listed here. Reference documents are in [catalog-server
 | [TEST-LAPTOP-ROBOT-DATA](TEST-LAPTOP-ROBOT-DATA.md) | the stored robot data against the reports on S3 | after a sync |
 | [TEST-LAPTOP-MOCK-ROBOTS](TEST-LAPTOP-MOCK-ROBOTS.md) | the generator of mock robots | after a change in the generator |
 | [TEST-LAPTOP-END-TO-END](TEST-LAPTOP-END-TO-END.md) | build, install, tests, sync and API in one command | after a change in the catalog, before a release |
+| [TEST-LAPTOP-STACKED-PRS](TEST-LAPTOP-STACKED-PRS.md) | pull request 1 of catalog-server split into ten draft pull requests | once, then after each merge |
 
 ## On EC2
 
