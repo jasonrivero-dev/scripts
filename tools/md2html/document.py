@@ -80,4 +80,5 @@ def build(text, to_html, name):
     body = TABLE.sub(table, body)
     heads = re.findall(rf'<h([{MENU_LEVELS}]) id="([^"]+)">(.*?)</h\1>', body, re.S)
     menu = "".join(f'<li class="level{level}"><a href="#{ref}">{html.escape(plain(label))}</a></li>' for level, ref, label in heads)
-    return plain(first[1]) if first else name, f"<ol>{menu}</ol>", f'<article class="prose">{body}</article>'
+    reset = '<button type="button" id="reset">Clear all ticks</button>' if 'class="tick"' in body else ""
+    return plain(first[1]) if first else name, f"<ol>{menu}</ol>{reset}", f'<article class="prose">{body}</article>'

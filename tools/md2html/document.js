@@ -26,3 +26,9 @@ ticks.forEach((tick, i) => {
     save();
   });
 });
+
+document.getElementById("reset")?.addEventListener("click", () => {
+  if (!confirm("Clear every tick in this guide?")) return;
+  ticks.forEach(t => { t.checked = false; });
+  save();
+});

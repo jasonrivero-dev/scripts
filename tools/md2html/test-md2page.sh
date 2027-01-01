@@ -47,6 +47,7 @@ check "a missing file is no link and is reported" bash -c "grep -q 'does not exi
 check "a web link stays" has 'href="https://example.com/x.md"' "$O"
 check "a script in a document cannot run: only the page's own is allowed" bash -c "grep -q \"script-src 'sha256-\" '$O' && ! grep -q \"script-src[^;]*unsafe\" '$O'"
 check "a table of steps becomes cards, ticks kept" bash -c "[ \$(grep -o '<article class=\"card\">' '$O' | wc -l) -eq 2 ] && [ \$(grep -o 'class=\"tick\"[^>]*checked' '$O' | wc -l) -eq 1 ]"
+check "a page with ticks has one clear button, a page without has none" bash -c "[ \$(grep -o 'id=\"reset\"' '$O' | wc -l) -eq 1 ] && ! grep -q 'id=\"reset\"' '$P/docs/sub/TWO.html'"
 check "where comes first, the tick stands before the expected result" bash -c "grep -q '<b class=\"number\">1</b><div><p class=\"where\">Where: terminal 1</p><div class=\"command\">' '$O' && grep -q 'done\"></div><div class=\"results\">' '$O'"
 check "values after a label share one copy box" bash -c "tr '\\n' '~' <'$O' | grep -q '<span class=\"label\">name</span><pre>a~b</pre><button'"
 check "a pipe in a command is kept" has '<pre>echo a | cat</pre>' "$O"
