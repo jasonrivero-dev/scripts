@@ -9,15 +9,16 @@ REPO_ROOT="$(cd "$CATALOG_DIR/.." && pwd)"
 source "$REPO_ROOT/lib/dev-log-lib"
 SCRIPT_DIR="$CATALOG_DIR" source "$CATALOG_DIR/api-lib.sh"
 WT_CONF="$SCRIPT_DIR/web-test.conf"
+PACKAGE_CONF="$SCRIPT_DIR/package/package.conf"
 SERVER_DIR="$SCRIPT_DIR/server"
 APP_DIR="$SCRIPT_DIR/app"
 SERVER_MAIN="bin/server.dart"
 BUILD_INDEX="build/web/index.html"
 TOKEN_MODE=600
 ENDPOINT_NAME=""; CHECK_ONLY=0; COMMAND=""
-WEB_BIND=""; NOTES_FILE=""; WEB_ROOT=""; NOTE_MAX_CHARS=""; NOTE_BODY_MAX_BYTES=""; PROXY_BODY_MAX_BYTES=""; PROXY_SEARCH_BODY_MAX_BYTES=""; API_TIMEOUT_SECONDS=""
+WEB_BIND=""; WEB_ROOT=""; PROXY_BODY_MAX_BYTES=""; PROXY_SEARCH_BODY_MAX_BYTES=""; API_TIMEOUT_SECONDS=""
 ENDPOINT_NAMES=""; DEFAULT_ENDPOINT=""
-HTTPS_URL=""; HTTPS_TIMEOUT_SECONDS=""
+APP_VERSION=""; HTTPS_URL=""; HTTPS_TIMEOUT_SECONDS=""
 PROBE_PATH="/bundle-versions"
 PROBE_STATUS=401
 declare -A ENDPOINT_URL ENDPOINT_TOKEN
@@ -54,16 +55,15 @@ load_wt_conf() {
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"; val="${line#*=}"; val="${val/#\$HOME/$HOME}"
     case "$key" in
-      WEB_BIND|NOTES_FILE|WEB_ROOT|NOTE_MAX_CHARS|NOTE_BODY_MAX_BYTES|PROXY_BODY_MAX_BYTES|PROXY_SEARCH_BODY_MAX_BYTES|API_TIMEOUT_SECONDS|ENDPOINT_NAMES|DEFAULT_ENDPOINT) printf -v "$key" '%s' "$val" ;;
+      WEB_BIND|WEB_ROOT|PROXY_BODY_MAX_BYTES|PROXY_SEARCH_BODY_MAX_BYTES|API_TIMEOUT_SECONDS|ENDPOINT_NAMES|DEFAULT_ENDPOINT) printf -v "$key" '%s' "$val" ;;
       ENDPOINT_*_URL) k="${key#ENDPOINT_}"; ENDPOINT_URL["${k%_URL}"]="$val" ;;
       ENDPOINT_*_TOKEN_FILE) k="${key#ENDPOINT_}"; ENDPOINT_TOKEN["${k%_TOKEN_FILE}"]="$val" ;;
       *) error "unknown key in $WT_CONF: $key"; exit 1 ;;
     esac
   done <"$WT_CONF"
-  for k in WEB_BIND NOTES_FILE WEB_ROOT NOTE_MAX_CHARS NOTE_BODY_MAX_BYTES PROXY_BODY_MAX_BYTES PROXY_SEARCH_BODY_MAX_BYTES API_TIMEOUT_SECONDS ENDPOINT_NAMES DEFAULT_ENDPOINT; do
+  for k in WEB_BIND WEB_ROOT PROXY_BODY_MAX_BYTES PROXY_SEARCH_BODY_MAX_BYTES API_TIMEOUT_SECONDS ENDPOINT_NAMES DEFAULT_ENDPOINT; do
     [ -n "${!k}" ] || { error "$k is missing from $WT_CONF"; exit 1; }
   done
-  case "$NOTES_FILE" in /*) ;; *) NOTES_FILE="$SCRIPT_DIR/$NOTES_FILE" ;; esac
   case "$WEB_ROOT" in /*) ;; *) WEB_ROOT="$SCRIPT_DIR/$WEB_ROOT" ;; esac
 }
 
@@ -77,6 +77,11 @@ load_https_conf() { # the address of the installed catalog and its time limit
 
 catalog_answers() { # without a token the catalog answers 401; that also proves the certificate and the HTTPS front
   [ "$(curl -s -o /dev/null -w '%{http_code}' --proto '=https' --max-time "$HTTPS_TIMEOUT_SECONDS" "${1%/}$PROBE_PATH" 2>/dev/null)" = "$PROBE_STATUS" ]
+}
+
+load_version() {
+  APP_VERSION="$(sed -n 's/^WEB_BASE_VERSION=//p' "$PACKAGE_CONF" 2>/dev/null)"
+  [ -n "$APP_VERSION" ] || { error "WEB_BASE_VERSION is missing from $PACKAGE_CONF"; exit 1; }
 }
 
 port_open() { (exec 3<>"/dev/tcp/${1%:*}/${1##*:}") 2>/dev/null; }
@@ -163,9 +168,9 @@ run() {
   checks
   [ "$FAILED" -eq 0 ] || exit 1
   log "run: endpoint $ENDPOINT_NAME ($EP_URL); open http://$WEB_BIND/ ; Ctrl-C stops it"
-  cd "$SERVER_DIR" && exec dart run "$SERVER_MAIN" --bind "$WEB_BIND" --endpoint-name "$ENDPOINT_NAME" --api-url "$EP_URL" \
-    --token-file "$EP_TOKEN" --notes-file "$NOTES_FILE" --web-root "$WEB_ROOT" --note-max-chars "$NOTE_MAX_CHARS" \
-    --note-body-max-bytes "$NOTE_BODY_MAX_BYTES" --proxy-body-max-bytes "$PROXY_BODY_MAX_BYTES" --proxy-search-body-max-bytes "$PROXY_SEARCH_BODY_MAX_BYTES" \
+  cd "$SERVER_DIR" && exec dart run "$SERVER_MAIN" --bind "$WEB_BIND" --app-version "$APP_VERSION" --endpoint-name "$ENDPOINT_NAME" --api-url "$EP_URL" \
+    --token-file "$EP_TOKEN" --web-root "$WEB_ROOT" \
+    --proxy-body-max-bytes "$PROXY_BODY_MAX_BYTES" --proxy-search-body-max-bytes "$PROXY_SEARCH_BODY_MAX_BYTES" \
     --api-timeout-seconds "$API_TIMEOUT_SECONDS"
 }
 
@@ -184,6 +189,7 @@ main() {
   load_api_conf
   load_https_conf
   load_wt_conf
+  load_version
   if [ "$CHECK_ONLY" -eq 1 ]; then
     resolve_endpoint
     checks

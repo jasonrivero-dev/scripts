@@ -20,7 +20,7 @@ Map<String, dynamic> bodyOf(http.Request r) =>
 
 Map<String, Object?> robot(int i) => {
   'bucket': 'synthetic-mock',
-  'robot_id': 'MOCK-$i',
+  'robot_id': i.isEven ? 'SWR-$i' : 'NovAI-$i',
   'package': 'novarc-bundle-3rd',
   'version': '1.1.0',
   'in_catalog': true,
@@ -199,7 +199,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('SBOM and release notes'), findsOneWidget);
-    await tester.tap(find.text('synthetic-mock:MOCK-0'));
+    await tester.tap(find.text('synthetic-mock:SWR-0'));
     await tester.pumpAndSettle();
     expect(find.text('novarc-bundle-3rd:1.1.0'), findsOneWidget);
     for (final e in robot(0).entries) {
@@ -243,13 +243,13 @@ void main() {
     await pumpScreen(tester, (r) => pageReply(r, 400));
     await type(tester, 'search-per-page', '200');
     await tapKey(tester, 'search-submit');
-    expect(find.text('synthetic-mock:MOCK-0'), findsOneWidget);
+    expect(find.text('synthetic-mock:SWR-0'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('synthetic-mock:MOCK-199'),
+      find.text('synthetic-mock:NovAI-199'),
       500,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('synthetic-mock:MOCK-199'), findsOneWidget);
+    expect(find.text('synthetic-mock:NovAI-199'), findsOneWidget);
   });
 
   testWidgets('the lookup is recorded with its route', (tester) async {

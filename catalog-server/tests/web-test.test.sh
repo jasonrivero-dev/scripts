@@ -51,7 +51,7 @@ listen() { python3 -c 'import socket,sys,time; s=socket.socket(); s.setsockopt(s
 setup() {
   rm -rf "$R/catalog-server" "$FAKE"/* "$ST"; mkdir -p "$CAT" "$WT/server/bin" "$WT/app/lib" "$WT/app/web" "$ST"
   cp "$SRC"/{api-lib.sh,api.conf,database.conf,cat-ctl.conf,protected-lib.sh} "$CAT/"
-  cp "$SRC/web-test/web-test.sh" "$SRC/web-test/web-test.conf" "$WT/"
+  cp "$SRC/web-test/web-test.sh" "$SRC/web-test/web-test.conf" "$WT/"; mkdir -p "$WT/package"; echo WEB_BASE_VERSION=2.3.4-rc5 >"$WT/package/package.conf"
   printf 'name: x\n' >"$WT/server/pubspec.yaml"; printf 'name: y\n' >"$WT/app/pubspec.yaml"
   sleep 0.05; touch "$WT/server/pubspec.lock" "$WT/app/pubspec.lock"
   cat >"$CAT/api-token.sh" <<'X'
@@ -142,7 +142,8 @@ check "run passes the endpoint name" has "--endpoint-name" "$A"
 check "run passes the local API address" has "https://localhost" "$A"
 check "run passes the token file path" has "$ST/test-token.jwt" "$A"
 check "run passes the bind" has "127.0.0.1:$WEB_PORT" "$A"
-check "run passes the limits" bash -c "grep -qx 500 '$A' && grep -qx 65536 '$A' && grep -qx 262144 '$A' && grep -qx 10 '$A'"
+check "run passes the version of package.conf" bash -c "grep -qx -- --app-version '$A' && grep -qx 2.3.4-rc5 '$A'"
+check "run passes the limits" bash -c "grep -qx 65536 '$A' && grep -qx 262144 '$A' && grep -qx 10 '$A'"
 check "no argument is the token" hasnt "$SECRET" "$A"
 check "the screen output has no token" hasnt "$SECRET" "$TMP/out"
 

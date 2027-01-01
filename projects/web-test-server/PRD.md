@@ -33,7 +33,7 @@ This is a test and prototype tool, not a product.
 4. The SBOM and the release notes that the API returns appear in the same screens as the other bundle data.
 5. A Diagnostics panel shows, for every lookup, how long it took and what request reached the API and what came back, and statistics over the session, so the owner can check that requests are served properly.
 6. The owner chooses by name which API the tool talks to when it starts, `local` or `cloud`, and every screen shows the active endpoint's name and address, so that the same tool tests the local API now and the API on the host later.
-7. The work ends with a written list of what the API lacked for the UI (API gaps), built from the owner's notes in `API-GAPS.md`.
+7. The work ends with a written list of what the API lacked for the UI (API gaps), given by the owner at the end of the test guide.
 8. The tool talks to the catalog over HTTPS on both endpoints, and accepts only a certificate the machine trusts.
 
 ## Non-Goals (Explicitly Out of Scope)
@@ -58,10 +58,14 @@ This is a test and prototype tool, not a product.
 - As the owner, I want to enter robot references (id, optional bucket) and see each robot's report outcome, bundles, components and other packages, so that I can see how the robot route answers.
 - As the owner, I want to search for the robots that run a bundle, or one version of it, narrowed by stage, buckets and a list of robots, and page through them, so that I can see how the search route answers and design the fleet screen.
 - As the owner, I want errors shown with a defined message, so that I can see how the UI must present failures.
-- As the owner, I want a notes field on every screen that adds my note to a gaps file in the feature folder, so that the list of what the API lacked comes from real use.
 - As the owner, I want the SBOM and release notes shown beside each bundle version, so that I can judge those screens with real content.
 - As the owner, I want to start the tool against a named endpoint (`local` or `cloud`) and see its name and address on every screen, so that I can test the local API and the one on the host without confusing them.
 - As the owner, I want a Diagnostics panel with a checkbox for each of: timing of every lookup, the request that reached the API and its reply, and statistics over the session, so that I can check that my GET and POST requests are served properly and see how long they take.
+
+- As the owner, I want a help bubble when the mouse is on a tab, so that I know what the tab is for and what I can enter.
+- As the owner, I want the version, the build time and, on the host, the install time at the bottom of the page, so that I know which build I am testing.
+
+- As a user of the test app, I want a page that lists the API's endpoints with their purpose, parameters, errors and an example, and a download for Postman, so that I understand the API without reading its code.
 
 ### Should Have (P1)
 
@@ -101,6 +105,10 @@ An API error (non-2xx reply) is shown as the HTTP status, the API's `error` code
 - GIVEN the active endpoint's token is missing or expired, WHEN the owner submits any lookup, THEN the page shows a sentence that names the endpoint and says its token was refused (401), with the hint of Error display for that endpoint (`api-token.sh` for `local`).
 - GIVEN the tool is started with `--endpoint cloud` or `--endpoint local` (default `local`), WHEN any screen is open, THEN it shows the endpoint's name and address.
 - GIVEN an endpoint whose address is not `https://`, or an address with a user name, a path other than `/`, a query or an empty value, WHEN the tool is started with it, THEN it refuses to start and says which rule the address breaks.
+- GIVEN the page is open, WHEN the mouse is anywhere on a tab, THEN a help text says what the tab is for and what to enter, and it goes away when the mouse leaves.
+- GIVEN the page is open, WHEN the link API is clicked, THEN the four endpoints are shown, each with its purpose, parameters (name, required, type, limits), errors and an example request and reply, and the same description can be downloaded as an OpenAPI file.
+- GIVEN the description is downloaded, THEN the API is no more reachable than before: it stays internal.
+- GIVEN the page is open, THEN its last line shows the version and the build time, and on the host also the install time.
 - GIVEN the page is open, THEN it has no way to change the endpoint, and no lookup reaches an address other than the active endpoint's.
 - GIVEN the tool runs against an endpoint, THEN it sends the token file of that endpoint only to that endpoint.
 - GIVEN a lookup was made, WHEN the Timing checkbox is on, THEN the lookup shows its browser time and the server's token, API and total times in milliseconds.
@@ -110,7 +118,6 @@ An API error (non-2xx reply) is shown as the HTTP status, the API's `error` code
 - GIVEN the page is open in the browser, WHEN its network requests and its served files are inspected, THEN no token appears in any of them.
 - GIVEN the prototype's server runs, THEN no token appears in its log output, on a command line, or in a file the prototype writes.
 - GIVEN the prototype runs, THEN the tool cannot create, change or delete any catalog data.
-- GIVEN any screen, WHEN the owner submits a note in its notes field, THEN the gaps file `API-GAPS.md` in the feature folder holds a new line with the note text, the screen name and the time, and the line contains no token and no reply body.
 
 ## Constraints
 

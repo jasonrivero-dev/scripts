@@ -69,13 +69,11 @@ class Config {
   Config._({
     required this.bind,
     required this.pageHosts,
+    required this.appVersion,
     required this.endpointName,
     required this.apiUrl,
     required this.tokenFile,
-    required this.notesFile,
     required this.webRoot,
-    required this.noteMaxChars,
-    required this.noteBodyMaxBytes,
     required this.proxyBodyMaxBytes,
     required this.proxySearchBodyMaxBytes,
     required this.apiTimeoutSeconds,
@@ -85,26 +83,22 @@ class Config {
 
   /// Names the page is opened under from other machines; empty: this machine only.
   final Set<String> pageHosts;
+  final String appVersion;
   final String endpointName;
   final Uri apiUrl;
   final String tokenFile;
-  final String notesFile;
   final String webRoot;
-  final int noteMaxChars;
-  final int noteBodyMaxBytes;
   final int proxyBodyMaxBytes;
   final int proxySearchBodyMaxBytes;
   final int apiTimeoutSeconds;
 
   static const _options = [
     'bind',
+    'app-version',
     'endpoint-name',
     'api-url',
     'token-file',
-    'notes-file',
     'web-root',
-    'note-max-chars',
-    'note-body-max-bytes',
     'proxy-body-max-bytes',
     'proxy-search-body-max-bytes',
     'api-timeout-seconds',
@@ -136,13 +130,11 @@ class Config {
     return Config._(
       bind: parseBind(values['bind']!, outside: pageHosts.isNotEmpty),
       pageHosts: pageHosts,
+      appVersion: _nonEmpty(values, 'app-version'),
       endpointName: name,
       apiUrl: validateEndpointAddress(values['api-url']!),
       tokenFile: _nonEmpty(values, 'token-file'),
-      notesFile: _nonEmpty(values, 'notes-file'),
       webRoot: _nonEmpty(values, 'web-root'),
-      noteMaxChars: _positive(values, 'note-max-chars'),
-      noteBodyMaxBytes: _positive(values, 'note-body-max-bytes'),
       proxyBodyMaxBytes: _positive(values, 'proxy-body-max-bytes'),
       proxySearchBodyMaxBytes: _positive(values, 'proxy-search-body-max-bytes'),
       apiTimeoutSeconds: _positive(values, 'api-timeout-seconds'),

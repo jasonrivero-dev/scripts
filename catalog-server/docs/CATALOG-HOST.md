@@ -82,7 +82,7 @@ Nothing changes on the second run.
 
 ## 5. Remove the catalog
 
-`purge` removes the packages, the web test app and its token first, and keeps the data and the notes. The server package's own removal takes the HTTPS front and the trust in its certificate away. `purge --database` first runs the installer with `--drop-data --yes`, so the database is gone too, and removes the notes of the web test app. After a plain `purge` the installer is gone while the data stays: `purge --database` then exits 1 and says to run `install` first.
+`purge` removes the packages, the web test app and its token first, and keeps the data. The server package's own removal takes the HTTPS front and the trust in its certificate away. `purge --database` first runs the installer with `--drop-data --yes`, so the database is gone too, and removes notes that earlier versions of the web test app saved. After a plain `purge` the installer is gone while the data stays: `purge --database` then exits 1 and says to run `install` first.
 
 <!-- scenario: healthy -->
 

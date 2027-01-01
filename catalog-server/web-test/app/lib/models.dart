@@ -5,11 +5,17 @@ class EndpointInfo {
     required this.name,
     required this.address,
     required this.kind,
+    this.version,
+    this.built,
+    this.installed,
   });
 
   final String name;
   final String address;
   final String kind;
+  final String? version;
+  final DateTime? built;
+  final DateTime? installed;
 
   bool get local => kind == 'local';
   bool get remote => kind == 'remote';
@@ -22,12 +28,23 @@ class EndpointInfo {
       final name = json['name'];
       final address = json['address'];
       final kind = json['kind'];
+      final version = json['version'];
       if (name is! String || address is! String || kind is! String) return null;
-      return EndpointInfo(name: name, address: address, kind: kind);
+      return EndpointInfo(
+        name: name,
+        address: address,
+        kind: kind,
+        version: version is String ? version : null,
+        built: _time(json['built']),
+        installed: _time(json['installed']),
+      );
     } on FormatException {
       return null;
     }
   }
+
+  static DateTime? _time(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
 }
 
 class ReplyFacts {

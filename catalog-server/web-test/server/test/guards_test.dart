@@ -13,13 +13,11 @@ List<String> validArgs({
 }) {
   final values = <String, String>{
     'bind': '127.0.0.1:8490',
+    'app-version': '1.1.0-rc1',
     'endpoint-name': 'local',
     'api-url': 'https://localhost',
     'token-file': '/tmp/token',
-    'notes-file': '/tmp/notes.md',
     'web-root': '/tmp/web',
-    'note-max-chars': '500',
-    'note-body-max-bytes': '4096',
     'proxy-body-max-bytes': '65536',
     'proxy-search-body-max-bytes': '262144',
     'api-timeout-seconds': '10',
@@ -40,22 +38,21 @@ void main() {
       final config = Config.fromArgs(validArgs());
       expect(config.bind.host, '127.0.0.1');
       expect(config.bind.port, 8490);
+      expect(config.appVersion, '1.1.0-rc1');
       expect(config.endpointName, 'local');
       expect(config.apiUrl.toString(), 'https://localhost');
       expect(config.proxySearchBodyMaxBytes, 262144);
-      expect(config.noteMaxChars, 500);
+      expect(config.proxyBodyMaxBytes, 65536);
       expect(config.apiTimeoutSeconds, 10);
     });
 
     for (final option in [
       'bind',
+      'app-version',
       'endpoint-name',
       'api-url',
       'token-file',
-      'notes-file',
       'web-root',
-      'note-max-chars',
-      'note-body-max-bytes',
       'proxy-body-max-bytes',
       'proxy-search-body-max-bytes',
       'api-timeout-seconds',
@@ -84,8 +81,12 @@ void main() {
 
     test('a limit that is not a whole number of 1 or more is refused', () {
       expect(
-        () => Config.fromArgs(validArgs(override: {'note-max-chars': 'abc'})),
-        configError('--note-max-chars must be a whole number of 1 or more'),
+        () => Config.fromArgs(
+          validArgs(override: {'proxy-body-max-bytes': 'abc'}),
+        ),
+        configError(
+          '--proxy-body-max-bytes must be a whole number of 1 or more',
+        ),
       );
       expect(
         () =>

@@ -6,13 +6,11 @@ import '../api_client.dart';
 import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
-import '../notes_field.dart';
 import '../widgets/content_panel.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
 
 const robotsPath = '/proxy/robots/batch';
-const robotsScreen = 'robots';
 const noneText = 'none';
 
 List<Map<String, String>> parseRobots(String input) {
@@ -107,12 +105,6 @@ class _RobotsScreenState extends State<RobotsScreen> {
           ),
           RawJson(body: result.body),
         ],
-        const SizedBox(height: 16),
-        NotesField(
-          client: widget.client,
-          screen: robotsScreen,
-          endpoint: widget.endpoint,
-        ),
       ],
     );
   }

@@ -17,23 +17,20 @@ void main() {
   late Handler handler;
   late List<String> logs;
 
-  Config configFor(String webRoot) => Config.fromArgs([
+  Config configFor(String webRoot, {bool onHost = false}) => Config.fromArgs([
+    if (onHost) ...['--page-hosts', 'catalog-dev'],
     '--bind',
     '127.0.0.1:$webPort',
+    '--app-version',
+    '1.1.0-rc1',
     '--endpoint-name',
     'local',
     '--api-url',
     'https://127.0.0.1:1',
     '--token-file',
     tokenFile,
-    '--notes-file',
-    '${dir.path}/notes.md',
     '--web-root',
     webRoot,
-    '--note-max-chars',
-    '500',
-    '--note-body-max-bytes',
-    '4096',
     '--proxy-body-max-bytes',
     '65536',
     '--proxy-search-body-max-bytes',
@@ -180,12 +177,38 @@ void main() {
 
     test('the routes still win over the web root', () async {
       File('${root.path}/endpoint').writeAsStringSync('shadow');
-      File('${root.path}/notes').writeAsStringSync('shadow');
       final endpoint = await handler(get('/endpoint'));
       expect(endpoint.statusCode, 200);
       expect(await endpoint.readAsString(), contains('"name":"local"'));
-      final notes = await handler(get('/notes'));
-      expect(notes.statusCode, 405);
+    });
+  });
+
+  group('page dates', () {
+    final built = DateTime.utc(2026, 1, 2, 3, 4);
+    setUp(
+      () => File('${root.path}/index.html').setLastModifiedSync(built),
+    );
+
+    test('on the laptop: the build date only', () {
+      expect(pageDates(configFor(root.path)), {
+        'built': '2026-01-02T03:04:00.000Z',
+      });
+    });
+
+    test('on the host: also when the file was put there', () {
+      final before = DateTime.now().subtract(const Duration(minutes: 1));
+      final dates = pageDates(configFor(root.path, onHost: true));
+      expect(dates['built'], '2026-01-02T03:04:00.000Z');
+      expect(DateTime.parse(dates['installed']!).isAfter(before), isTrue);
+    });
+
+    test('/endpoint carries the version and them; a missing page gives none', () async {
+      final reply = await handler(get('/endpoint'));
+      expect(
+        await reply.readAsString(),
+        contains('"version":"1.1.0-rc1","built":"2026-01-02T03:04:00.000Z"'),
+      );
+      expect(pageDates(configFor('${dir.path}/nothing')), isEmpty);
     });
   });
 

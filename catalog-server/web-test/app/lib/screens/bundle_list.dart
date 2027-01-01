@@ -4,14 +4,12 @@ import '../api_client.dart';
 import '../diagnostics/recorder.dart';
 import '../error_display.dart';
 import '../models.dart';
-import '../notes_field.dart';
 import '../widgets/content_panel.dart';
 import '../widgets/pager.dart';
 import '../widgets/raw_json.dart';
 import '../widgets/record_dialog.dart';
 
 const listPath = '/proxy/bundle-versions';
-const listScreen = 'bundle-list';
 const anyReleased = 'any';
 
 class BundleListScreen extends StatefulWidget {
@@ -148,17 +146,10 @@ class _BundleListScreenState extends State<BundleListScreen> {
     ];
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: header.length + items.length + 2,
+      itemCount: header.length + items.length,
       itemBuilder: (context, index) {
         if (index < header.length) return header[index];
-        final itemIndex = index - header.length;
-        if (itemIndex < items.length) return _item(context, items[itemIndex]);
-        if (itemIndex == items.length) return const SizedBox(height: 16);
-        return NotesField(
-          client: widget.client,
-          screen: listScreen,
-          endpoint: widget.endpoint,
-        );
+        return _item(context, items[index - header.length]);
       },
     );
   }

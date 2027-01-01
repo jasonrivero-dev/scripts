@@ -94,20 +94,16 @@ Config configFor(
 }) => Config.fromArgs([
   '--bind',
   '127.0.0.1:$webPort',
+  '--app-version',
+  '1.1.0-rc1',
   '--endpoint-name',
   name,
   '--api-url',
   api.toString(),
   '--token-file',
   tokenFile,
-  '--notes-file',
-  '/tmp/notes.md',
   '--web-root',
   '/tmp/web',
-  '--note-max-chars',
-  '500',
-  '--note-body-max-bytes',
-  '4096',
   '--proxy-body-max-bytes',
   '$maxBody',
   '--proxy-search-body-max-bytes',
@@ -562,7 +558,7 @@ void main() {
   });
 
   group('endpoint and other paths', () {
-    test('GET /endpoint gives name, address and kind, and no token', () async {
+    test('GET /endpoint gives name, address, kind and version, and no token', () async {
       final response = await handler()(front('GET', '/endpoint'));
       final body = await response.readAsString();
       expect(response.statusCode, 200);
@@ -570,6 +566,7 @@ void main() {
         'name': 'local',
         'address': stub.url.toString(),
         'kind': 'local',
+        'version': '1.1.0-rc1',
       });
       expectNoToken(response, body);
       expect(body, isNot(contains(tokenFile)));
@@ -584,6 +581,7 @@ void main() {
         'name': 'cloud',
         'address': 'https://catalog.example.com',
         'kind': 'remote',
+        'version': '1.1.0-rc1',
       });
     });
 

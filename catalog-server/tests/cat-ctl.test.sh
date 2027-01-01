@@ -315,11 +315,12 @@ run build --bogus; check "build bad option: exit 2" test "$RC" -eq 2
 
 # the web test app's package
 webdeb() { find "$WEBDEB" -name 'novarc-catalog-web-test_*.deb' 2>/dev/null; }
+sed -i "s/^WEB_BASE_VERSION=.*/WEB_BASE_VERSION=2.3.4-rc5/" "$W/package/package.conf"
 rm -rf "$WEBDEB"; world; run build --deb
-check "web package: built, path printed, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -qE 'package: .*novarc-catalog-web-test_1.0.0\+[0-9a-f]{12}_amd64.deb \(created\)' '$TMP/out'"
+check "web package: built, path printed, exit 0" bash -c "[ '$RC' -eq 0 ] && grep -qE 'package: .*novarc-catalog-web-test_2.3.4~rc5\+[0-9a-f]{12}_amd64.deb \(created\)' '$TMP/out'"
 UNITF="$TMP/webroot/usr/lib/systemd/system/novarc-catalog-web-test.service"
 check "web package: program, page and scripts are in it" bash -c "[ -x '$TMP/webroot/opt/novarc/catalog-web-test/server' ] && [ -f '$TMP/webroot/opt/novarc/catalog-web-test/web/index.html' ] && [ -x '$TMP/webroot/DEBIAN/postinst' ] && [ -x '$TMP/webroot/DEBIAN/prerm' ] && [ -x '$TMP/webroot/DEBIAN/postrm' ]"
-check "web package: the service runs as its own account on port 80 with the page name and the limits" bash -c "grep -qx 'User=novarc-web-test' '$UNITF' && grep -q -- '--bind 0.0.0.0:80 --page-hosts catalog-dev' '$UNITF' && grep -q -- '--api-url https://localhost' '$UNITF' && grep -q -- '--note-max-chars 500 ' '$UNITF' && grep -qx 'StateDirectory=novarc-catalog-web-test' '$UNITF'"
+check "web package: the service runs as its own account on port 80 with the page name and the limits" bash -c "grep -qx 'User=novarc-web-test' '$UNITF' && grep -q -- '--bind 0.0.0.0:80 --page-hosts catalog-dev' '$UNITF' && grep -q -- '--app-version 2.3.4-rc5 ' '$UNITF' && grep -q -- '--api-url https://localhost' '$UNITF' && grep -q -- '--proxy-body-max-bytes 65536 ' '$UNITF' && ! grep -qi 'note\|StateDirectory' '$UNITF'"
 check "web package: no setting name is left in a file" bash -c "! grep -rqE '@[A-Z_]+@' '$TMP/webroot'"
 FIRST="$(webdeb)"; : >"$CALLS"; run build --deb
 check "web package again: already built, nothing compiled" bash -c "[ '$RC' -eq 0 ] && grep -q 'package: already built' '$TMP/out' && ! grep -q '^dart' '$CALLS'"
@@ -333,6 +334,11 @@ world; mkdir -p "$W/app/build/web"; touch "$W/app/build/web/my-token.txt"; run b
 check "web package: a file named like a token is refused" bash -c "[ '$RC' -eq 1 ] && grep -q 'my-token.txt matches the denied pattern' '$TMP/out'"
 rm -f "$W/app/build/web/my-token.txt"; echo "WEB_BOGUS=1" >>"$W/package/package.conf"; run build --deb
 check "web package: an unknown setting is refused" bash -c "[ '$RC' -eq 1 ] && grep -q 'unknown key' '$TMP/out'"
+cp "$SRC/web-test/package/package.conf" "$W/package/"
+for v in 1.1 1.1.0-rc 1.1.0-beta1 1.1.0~rc1; do
+  sed -i "s/^WEB_BASE_VERSION=.*/WEB_BASE_VERSION=$v/" "$W/package/package.conf"; rm -rf "$WEBDEB"; run build --deb
+  check "web package: the version $v is refused" bash -c "[ '$RC' -eq 1 ] && [ -z '$(webdeb)' ] && grep -q 'WEB_BASE_VERSION' '$TMP/out'"
+done
 cp "$SRC/web-test/package/package.conf" "$W/package/"
 
 world; run test

@@ -1,0 +1,1285 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Novarc Catalog read API",
+    "version": "1.0.0",
+    "description": "Read-only and internal: the API answers only on the machine that runs the catalog, and is not open to other machines. Every request needs a service token in the header Authorization: Bearer. In this test app the server adds the token and it never reaches the browser; in Postman you set the token yourself. With a valid token an unknown path gives 404 and a wrong method 405 without a body; without one, both give 401."
+  },
+  "servers": [
+    {
+      "url": "https://localhost",
+      "description": "on the machine that runs the catalog"
+    }
+  ],
+  "security": [
+    {
+      "serviceToken": []
+    }
+  ],
+  "paths": {
+    "/bundle-versions/batch": {
+      "post": {
+        "operationId": "bundleVersionsBatch",
+        "x-tab": "Bundle batch",
+        "summary": "Check bundle versions you already know.",
+        "description": "Send a list of bundle versions. The reply says which ones the catalog has, with their components, and which ones it does not have. It is also the way to get the SBOM and the release notes. Unknown fields are ignored: with a misspelled include the reply comes without the extra content.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pairs"
+                ],
+                "properties": {
+                  "pairs": {
+                    "type": "array",
+                    "description": "the bundle versions to check, 1 to 200 different ones; at most 10 with sbom",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "bundle",
+                        "version"
+                      ],
+                      "properties": {
+                        "bundle": {
+                          "type": "string",
+                          "description": "full name, starts with novarc-bundle-"
+                        },
+                        "version": {
+                          "type": "string",
+                          "description": "printable ASCII text"
+                        }
+                      }
+                    },
+                    "minItems": 1
+                  },
+                  "include": {
+                    "type": "array",
+                    "description": "extra content for each record: release_notes, sbom or both; an SBOM can be several megabytes",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "release_notes",
+                        "sbom"
+                      ]
+                    }
+                  }
+                }
+              },
+              "example": {
+                "pairs": [
+                  {
+                    "bundle": "novarc-bundle-3rd",
+                    "version": "1.1.0"
+                  },
+                  {
+                    "bundle": "novarc-bundle-3rd",
+                    "version": "9.9.9"
+                  }
+                ],
+                "include": [
+                  "release_notes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleBatchReply"
+                },
+                "example": {
+                  "found": [
+                    {
+                      "bundle": "novarc-bundle-3rd",
+                      "version": "1.1.0",
+                      "display_name": null,
+                      "bundle_type": null,
+                      "platform": null,
+                      "arch": null,
+                      "released": true,
+                      "stage": "prod",
+                      "build_status": null,
+                      "build_commit": null,
+                      "build_run_url": null,
+                      "build_error": null,
+                      "has_sbom": false,
+                      "has_release_notes": true,
+                      "components": [
+                        {
+                          "package": "novarc-example",
+                          "pinned_version": "2.0.0",
+                          "extends": null
+                        }
+                      ],
+                      "release_notes": {
+                        "text": "First release.",
+                        "author": null,
+                        "date_added": null
+                      }
+                    }
+                  ],
+                  "not_found": [
+                    {
+                      "bundle": "novarc-bundle-3rd",
+                      "version": "9.9.9"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "a list that is empty or too long, more than 10 different pairs with sbom, a bundle without its prefix or with a control character, a version that is not printable ASCII, another value in include, a body without the expected fields, or a body that is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "the list must hold at least one entry"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "description": "the request body is over 64 KB (65536 bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "payload_too_large",
+                  "message": "the request body is larger than the limit"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerStopped"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/bundle-versions": {
+      "get": {
+        "operationId": "bundleVersionsList",
+        "x-tab": "Bundle list",
+        "summary": "Browse the bundle versions of the catalog.",
+        "description": "Lists bundle versions by name and version, one page at a time. Without parameters it lists them all. A page after the last one is empty.",
+        "parameters": [
+          {
+            "name": "bundle",
+            "in": "query",
+            "required": false,
+            "description": "only this bundle: full name, starts with novarc-bundle-",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "released",
+            "in": "query",
+            "required": false,
+            "description": "only released (true) or not released (false) versions",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "only this stage: unstable, staging or prod",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unstable",
+                "staging",
+                "prod"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "description": "rows on a page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "x-example-query": "bundle=novarc-bundle-3rd&released=true&stage=prod",
+        "responses": {
+          "200": {
+            "description": "the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundlePage"
+                },
+                "example": {
+                  "page": 1,
+                  "per_page": 50,
+                  "total": 1,
+                  "items": [
+                    {
+                      "bundle": "novarc-bundle-3rd",
+                      "version": "1.1.0",
+                      "display_name": null,
+                      "bundle_type": null,
+                      "platform": null,
+                      "arch": null,
+                      "released": true,
+                      "stage": "prod",
+                      "build_status": null,
+                      "build_commit": null,
+                      "build_run_url": null,
+                      "build_error": null,
+                      "has_sbom": false,
+                      "has_release_notes": true,
+                      "components": [
+                        {
+                          "package": "novarc-example",
+                          "pinned_version": "2.0.0",
+                          "extends": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "an unknown or repeated parameter, a value that is not allowed, or a control character in bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "stage must be unstable, staging or prod"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerStopped"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/robots/batch": {
+      "post": {
+        "operationId": "robotsBatch",
+        "x-tab": "Robots",
+        "summary": "See what is installed on robots you already know.",
+        "description": "Send a list of robots. The reply holds the last readable report of each one: its bundles with their components, and its other packages. It reads stored reports only; it never contacts a robot. Unknown fields are ignored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "robots"
+                ],
+                "properties": {
+                  "robots": {
+                    "type": "array",
+                    "description": "the robots to look up, 1 to 200 different ones",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "robot_id"
+                      ],
+                      "properties": {
+                        "robot_id": {
+                          "type": "string",
+                          "description": "name of the robot, up to 256 characters",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "bucket": {
+                          "type": "string",
+                          "description": "full name of the bucket that holds the report; without it, every bucket with that robot answers",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      }
+                    },
+                    "minItems": 1
+                  }
+                }
+              },
+              "example": {
+                "robots": [
+                  {
+                    "robot_id": "NovAI-1113",
+                    "bucket": "novarc-data-us-west-2-novai-test"
+                  },
+                  {
+                    "robot_id": "NO-SUCH-ROBOT"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RobotBatchReply"
+                },
+                "example": {
+                  "found": [
+                    {
+                      "bucket": "novarc-data-us-west-2-novai-test",
+                      "robot_id": "NovAI-1113",
+                      "report_outcome": "ok",
+                      "snapshot_at": "2026-12-09T17:43:13Z",
+                      "last_checked": "2026-12-09T17:43:22Z",
+                      "bundles": [
+                        {
+                          "package": "novarc-bundle-3rd",
+                          "version": "1.1.0",
+                          "in_catalog": true,
+                          "record": {
+                            "bundle": "novarc-bundle-3rd",
+                            "version": "1.1.0",
+                            "display_name": null,
+                            "bundle_type": null,
+                            "platform": null,
+                            "arch": null,
+                            "released": true,
+                            "stage": "prod",
+                            "build_status": null,
+                            "build_commit": null,
+                            "build_run_url": null,
+                            "build_error": null,
+                            "has_sbom": false,
+                            "has_release_notes": true
+                          },
+                          "components": [
+                            {
+                              "package": "novarc-example",
+                              "pinned_version": "2.0.0",
+                              "extends": null,
+                              "installed": true
+                            }
+                          ]
+                        }
+                      ],
+                      "other_packages": [
+                        {
+                          "name": "novarc-luna",
+                          "reported_name": "luna",
+                          "version": "1.5.1.20456",
+                          "publisher": "Novarc Technologies",
+                          "install_date": "20260727",
+                          "is_novarc": true
+                        }
+                      ]
+                    }
+                  ],
+                  "not_found": [
+                    {
+                      "robot_id": "NO-SUCH-ROBOT"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "a list that is empty or too long, a robot_id or bucket that is empty, too long or has a control character, a body without the expected fields, or a body that is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "the list must hold at least one entry"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "description": "the request body is over 64 KB (65536 bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "payload_too_large",
+                  "message": "the request body is larger than the limit"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerStopped"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/robots/search": {
+      "post": {
+        "operationId": "robotsSearch",
+        "x-tab": "Robot search",
+        "summary": "Find the robots that have a bundle.",
+        "description": "Send a bundle, and narrow it with the other fields. The reply has one row per robot and bundle version, from the last readable report of each robot, one page at a time; total counts rows, not robots. Unknown fields are refused. An empty list in buckets or robots matches nothing; leave the field out to search everywhere.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "bundle"
+                ],
+                "properties": {
+                  "bundle": {
+                    "type": "string",
+                    "description": "full name, starts with novarc-bundle-, up to 256 characters",
+                    "maxLength": 256
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "only this version, up to 256 characters",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "stage": {
+                    "type": "string",
+                    "description": "only versions of this stage: unstable, staging or prod; a version that is not in the catalog has no stage and never matches",
+                    "enum": [
+                      "unstable",
+                      "staging",
+                      "prod"
+                    ]
+                  },
+                  "buckets": {
+                    "type": "array",
+                    "description": "only these buckets, full names, up to 200 different ones",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "robots": {
+                    "type": "array",
+                    "description": "only these robots, up to 1000 different ones",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "bucket",
+                        "robot_id"
+                      ],
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "description": "full bucket name",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "robot_id": {
+                          "type": "string",
+                          "description": "name of the robot",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "page": {
+                    "type": "integer",
+                    "description": "page number, from 1",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "default": 1
+                  },
+                  "per_page": {
+                    "type": "integer",
+                    "description": "rows on a page, 1 to 200",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 50
+                  }
+                },
+                "additionalProperties": false
+              },
+              "example": {
+                "bundle": "novarc-bundle-3rd",
+                "version": "1.1.0",
+                "buckets": [
+                  "novarc-data-us-west-2-novai-test"
+                ],
+                "page": 1,
+                "per_page": 50
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                },
+                "example": {
+                  "page": 1,
+                  "per_page": 50,
+                  "total": 1,
+                  "items": [
+                    {
+                      "bucket": "novarc-data-us-west-2-novai-test",
+                      "robot_id": "NovAI-1113",
+                      "package": "novarc-bundle-3rd",
+                      "version": "1.1.0",
+                      "in_catalog": true,
+                      "released": true,
+                      "stage": "prod",
+                      "snapshot_at": "2026-12-09T17:43:13Z",
+                      "last_checked": "2026-12-09T17:43:22Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no bundle, a bundle without its prefix, a control character in a name, an unknown field, a value that is not allowed, a body without the expected fields, or a body that is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "bundle must be bundle-prefixed text of limited length without control characters"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "description": "the request body is over 256 KB (262144 bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "payload_too_large",
+                  "message": "the request body is larger than the limit"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerStopped"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "serviceToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "responses": {
+      "ServerStopped": {
+        "description": "the catalog server is stopped; the reply is not JSON"
+      },
+      "Unauthorized": {
+        "description": "the token is missing, wrong or expired; checked before everything else",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "unauthorized",
+              "message": "a valid bearer token is required"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "any other fault; the cause is in the log of the catalog server",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "internal_error",
+              "message": "the request could not be completed"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "the catalog cannot reach its database",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "service_unavailable",
+              "message": "the catalog database is not reachable"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "BundleFields": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "version",
+          "display_name",
+          "bundle_type",
+          "platform",
+          "arch",
+          "released",
+          "stage",
+          "build_status",
+          "build_commit",
+          "build_run_url",
+          "build_error",
+          "has_sbom",
+          "has_release_notes"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "bundle_type": {
+            "type": "string",
+            "nullable": true
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
+          },
+          "arch": {
+            "type": "string",
+            "nullable": true
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "unstable",
+              "staging",
+              "prod"
+            ]
+          },
+          "build_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_commit": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_run_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_error": {
+            "type": "string",
+            "nullable": true
+          },
+          "has_sbom": {
+            "type": "boolean"
+          },
+          "has_release_notes": {
+            "type": "boolean"
+          }
+        },
+        "nullable": true
+      },
+      "Component": {
+        "type": "object",
+        "required": [
+          "package",
+          "pinned_version",
+          "extends"
+        ],
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "pinned_version": {
+            "type": "string"
+          },
+          "extends": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ReleaseNote": {
+        "type": "object",
+        "required": [
+          "text",
+          "author",
+          "date_added"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "nullable": true
+          },
+          "date_added": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "nullable": true
+      },
+      "BundleRecord": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "version",
+          "display_name",
+          "bundle_type",
+          "platform",
+          "arch",
+          "released",
+          "stage",
+          "build_status",
+          "build_commit",
+          "build_run_url",
+          "build_error",
+          "has_sbom",
+          "has_release_notes",
+          "components"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "bundle_type": {
+            "type": "string",
+            "nullable": true
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
+          },
+          "arch": {
+            "type": "string",
+            "nullable": true
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "unstable",
+              "staging",
+              "prod"
+            ]
+          },
+          "build_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_commit": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_run_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "build_error": {
+            "type": "string",
+            "nullable": true
+          },
+          "has_sbom": {
+            "type": "boolean"
+          },
+          "has_release_notes": {
+            "type": "boolean"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            }
+          },
+          "release_notes": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseNote"
+              }
+            ],
+            "nullable": true,
+            "description": "only when asked for with include; null when none is stored"
+          },
+          "sbom": {
+            "type": "object",
+            "nullable": true,
+            "description": "the stored SBOM document, as it is; only when asked for with include; null when none is stored"
+          }
+        }
+      },
+      "BundlePair": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "version"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "BundleBatchReply": {
+        "type": "object",
+        "required": [
+          "found",
+          "not_found"
+        ],
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleRecord"
+            }
+          },
+          "not_found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundlePair"
+            }
+          }
+        }
+      },
+      "BundlePage": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "items"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "all matches, not only this page"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleRecord"
+            }
+          }
+        }
+      },
+      "RobotRef": {
+        "type": "object",
+        "required": [
+          "robot_id"
+        ],
+        "properties": {
+          "robot_id": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        }
+      },
+      "RobotComponent": {
+        "type": "object",
+        "required": [
+          "package",
+          "pinned_version",
+          "extends",
+          "installed"
+        ],
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "pinned_version": {
+            "type": "string"
+          },
+          "extends": {
+            "type": "string",
+            "nullable": true
+          },
+          "installed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RobotBundle": {
+        "type": "object",
+        "required": [
+          "package",
+          "version",
+          "in_catalog",
+          "record",
+          "components"
+        ],
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "in_catalog": {
+            "type": "boolean"
+          },
+          "record": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BundleFields"
+              }
+            ],
+            "nullable": true,
+            "description": "null, with no components, when in_catalog is false"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RobotComponent"
+            }
+          }
+        }
+      },
+      "OtherPackage": {
+        "type": "object",
+        "required": [
+          "name",
+          "reported_name",
+          "version",
+          "publisher",
+          "install_date",
+          "is_novarc"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reported_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string",
+            "nullable": true
+          },
+          "install_date": {
+            "nullable": true,
+            "description": "as the robot reported it"
+          },
+          "is_novarc": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RobotEntry": {
+        "type": "object",
+        "required": [
+          "bucket",
+          "robot_id",
+          "report_outcome",
+          "snapshot_at",
+          "last_checked",
+          "bundles",
+          "other_packages"
+        ],
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "robot_id": {
+            "type": "string"
+          },
+          "report_outcome": {
+            "type": "string",
+            "description": "ok; or malformed: the newest report could not be read, and the rest is from the last one that could",
+            "enum": [
+              "ok",
+              "malformed"
+            ]
+          },
+          "snapshot_at": {
+            "type": "string",
+            "description": "when the catalog first stored this content; null when no report could be read yet",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_checked": {
+            "type": "string",
+            "description": "the last time the catalog found the report",
+            "format": "date-time"
+          },
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RobotBundle"
+            }
+          },
+          "other_packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherPackage"
+            }
+          }
+        }
+      },
+      "RobotBatchReply": {
+        "type": "object",
+        "required": [
+          "found",
+          "not_found"
+        ],
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RobotEntry"
+            }
+          },
+          "not_found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RobotRef"
+            }
+          }
+        }
+      },
+      "SearchItem": {
+        "type": "object",
+        "required": [
+          "bucket",
+          "robot_id",
+          "package",
+          "version",
+          "in_catalog",
+          "released",
+          "stage",
+          "snapshot_at",
+          "last_checked"
+        ],
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "robot_id": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "in_catalog": {
+            "type": "boolean"
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "stage": {
+            "type": "string",
+            "description": "null when in_catalog is false; released is then false",
+            "enum": [
+              "unstable",
+              "staging",
+              "prod",
+              null
+            ],
+            "nullable": true
+          },
+          "snapshot_at": {
+            "type": "string",
+            "description": "when the catalog first stored this content",
+            "format": "date-time"
+          },
+          "last_checked": {
+            "type": "string",
+            "description": "the last time the catalog found the report",
+            "format": "date-time"
+          }
+        }
+      },
+      "SearchPage": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "items"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "all matches, not only this page"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchItem"
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "code"
+          },
+          "message": {
+            "type": "string",
+            "description": "fixed text"
+          }
+        }
+      }
+    }
+  }
+}

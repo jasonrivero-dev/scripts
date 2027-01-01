@@ -1,6 +1,6 @@
 # The web test server for the catalog read API
 
-A local page for looking at what the catalog read API returns: the four lookups (bundle batch, bundle list, robots, robot search), the SBOM and release notes of a version, a Diagnostics panel, and a notes field that records what the API lacks. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
+A local page for looking at what the catalog read API returns: the four lookups (bundle batch, bundle list, robots, robot search), the SBOM and release notes of a version, and a Diagnostics panel. It is a prototype to design the real UI, not a product. TRD: `projects/web-test-server/TRD.md`.
 
 Run all commands from `~/dev/scripts/catalog-server`.
 
@@ -12,12 +12,10 @@ Run all commands from `~/dev/scripts/catalog-server`.
 |------|-------|--------------|
 | `./web-test/web-test.sh` | this folder's parent | `build`, `run [--endpoint NAME]`, `--check`, `--help` |
 | `web-test/web-test.conf` | same | port, files, limits, the endpoints `local` and `cloud` and their token files |
-| web test server | `web-test/server/` (Dart) | serves the page, relays the four lookups to the chosen API over HTTPS and adds the token, appends notes to `API-GAPS.md` |
+| web test server | `web-test/server/` (Dart) | serves the page, relays the four lookups to the chosen API over HTTPS and adds the token |
 | page | `web-test/app/` (Flutter web) | the screens; it never sees the token |
 
-The endpoint (`local` or `cloud`) is chosen once when the server starts and cannot be changed from the page. Each endpoint has its own token file (owner only, mode 600). The token is read from that file on every request, goes only into the `Authorization` header of the request to the API, and is never on a command line, in a log line, in a reply, in a served file or in the notes file.
-
-Notes go to `projects/web-test-server/API-GAPS.md` (created by the first note).
+The endpoint (`local` or `cloud`) is chosen once when the server starts and cannot be changed from the page. Each endpoint has its own token file (owner only, mode 600). The token is read from that file on every request, goes only into the `Authorization` header of the request to the API, and is never on a command line, in a log line, in a reply or in a served file.
 
 ---
 
@@ -27,7 +25,7 @@ The local endpoint is the installed catalog at `https://localhost` ([TEST-LAPTOP
 
 | Step | Who | Status | Directory | Command | Expected | If it differs |
 |------|-----|--------|-----------|---------|----------|---------------|
-| 1 | You | Once | `catalog-server` | `bash tests/web-test.test.sh` | last line `passed 52, failed 0` | send the lines that start with `FAIL` |
+| 1 | You | Once | `catalog-server` | `bash tests/web-test.test.sh` | last line `passed 53, failed 0` | send the lines that start with `FAIL` |
 | 2 | You | Once | `catalog-server` | `./web-test/web-test.sh build` | `dart pub get`, `flutter pub get` and `flutter build web` each end in `created` or `already`; the first run downloads packages and compiles, and takes minutes | the failing tool prints its own error; run it in its folder (`web-test/server` or `web-test/app`) |
 | 3 | You | Each session | `catalog-server` | `./api-token.sh` | `token: already valid` or `token: created` | `no signing key pair`: run `./api-keys.sh` |
 | 4 | You | Each session | `catalog-server` | `./cat-ctl.sh status all` (asks for sudo) | `https://localhost: answers 401 without a token`; exit `0` | `./cat-ctl.sh start all` |
@@ -50,6 +48,27 @@ The robot search sends every filter as typed and leaves out the empty ones. A re
 
 Every `bundle:version` line, and every item of the robot search, opens its full record when tapped. Each result has a Raw JSON switch. Every bundle version has a closed panel `SBOM and release notes`. Opening it asks the API for that one version (`POST /bundle-versions/batch` with `include`) and shows the note as written, with author and date, and the parts of the SBOM with version and licence, a part inside another one indented. `No release notes.` and `No SBOM.` mean that the catalog holds none.
 
+Resting the mouse on a tab shows what the tab is for and what to enter.
+
+### Page API
+
+The link API, top right, opens `/#/api`: the four endpoints of the catalog with their parameters, errors and an example, and a button that downloads the same description for Postman (OpenAPI 3.0). Both come from one file, `app/web/openapi.json`; a change of the API is made there. Importing it in Postman shows the endpoints; the API itself stays internal and answers only on the machine that runs the catalog.
+
+### Version
+
+The last line of the page shows the version, when the page was built and, on the host, when its package was installed, in the time of the browser.
+
+`WEB_BASE_VERSION` in `package/package.conf` is the one place of the version:
+
+| When | Version | Example |
+|------|---------|---------|
+| a new feature starts | next minor, `-rc1` | `1.0.0` to `1.1.0-rc1` |
+| only a fix | next patch, `-rc1` | `1.1.0` to `1.1.1-rc1` |
+| another build is handed over for the same test | next rc | `1.1.0-rc1` to `1.1.0-rc2` |
+| the owner's test has passed | without `-rc` | `1.1.0-rc2` to `1.1.0` |
+
+The package is named `1.1.0~rc1+<hash of the sources>`: `~` makes Debian sort an rc before its final version, and the hash gives every changed build another name.
+
 ### After a change to the page
 
 The web test server reads the page files from disk on every request and sends `cache-control: no-store`, so it needs no restart.
@@ -71,7 +90,6 @@ The web test server reads the page files from disk on every request and sends `c
 | 4 | You | To do | `catalog-server` | `./cat-ctl.sh stop server`, then make a lookup; afterwards `./cat-ctl.sh start server` | `Endpoint local: the API server cannot be reached; check it with cat-ctl.sh status all.` | send what you see |
 | 5 | You | To do | `catalog-server` | `./api-token.sh --new --ttl 1`, wait 35 seconds (the API allows 30 seconds of clock leeway), then make a lookup | `Endpoint local: the token was refused; run api-token.sh.` | send what you see |
 | 6 | You | To do | `catalog-server` | `./api-token.sh --new`, then make a lookup | the result again, with no restart of the server | send what you see |
-| 7 | You | To do | page | type a note in the notes field of a tab and save | `Note saved.`; a new line `- <time> [<screen>] <text>` at the end of `projects/web-test-server/API-GAPS.md` | send what you see |
 
 ---
 
@@ -122,7 +140,7 @@ Messages on the page:
 
 ## 6. Limits of this prototype
 
-- It reads the catalog through the four API routes only and changes nothing in the catalog. The one file it writes is `API-GAPS.md`.
+- It reads the catalog through the four API routes only and changes nothing in the catalog. It writes no file.
 - The text of a release note is shown as plain text; Markdown is not turned into headings or lists.
 - The limit of 10 versions per request with SBOM is not reached from the page: a panel asks for one version.
 - `--check` reports whether `flutter build web` can run from Flutter's own settings; only a real `build` proves it.

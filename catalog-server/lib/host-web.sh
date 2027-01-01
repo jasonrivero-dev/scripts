@@ -90,7 +90,7 @@ status_web() {
   status_token
 }
 
-purge_web() { # removes the package and its token, and with --database the notes; runs before the catalog packages
+purge_web() { # removes the package and its token, and with --database the notes of earlier versions; runs before the catalog packages
   remove_package "$WEB_PACKAGE_NAME" || return 1
   [ "$DATABASE" -eq 1 ] || return 0
   if ! rq_ok sudo -n test -e "$WEB_STATE_DIR"; then log "web test notes: already removed"; return 0; fi

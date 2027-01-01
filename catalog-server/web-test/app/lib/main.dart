@@ -5,16 +5,39 @@ import 'api_client.dart';
 import 'error_display.dart';
 import 'diagnostics/panel.dart';
 import 'models.dart';
+import 'screens/api_page.dart';
 import 'screens/bundle_batch.dart';
 import 'screens/bundle_list.dart';
 import 'screens/robot_search.dart';
 import 'screens/robots.dart';
+import 'widgets/about_line.dart';
+import 'widgets/help_tab_bar.dart';
 
 const screens = [
-  ('bundle-batch', 'Bundle batch'),
-  ('bundle-list', 'Bundle list'),
-  ('robots', 'Robots'),
-  ('robot-search', 'Robot search'),
+  HelpTab(
+    'Bundle batch',
+    'Check bundle versions you already know.\n'
+        'Type one bundle:version per line, for example novarc-bundle-3rd:1.1.0.\n'
+        'Shows which ones the catalog has, with their components, SBOM and release notes.',
+  ),
+  HelpTab(
+    'Bundle list',
+    'Browse the bundle versions of the catalog.\n'
+        'Filter by bundle (full name, for example novarc-bundle-3rd), released, and stage (unstable, staging or prod).\n'
+        'Leave everything empty to list them all.',
+  ),
+  HelpTab(
+    'Robots',
+    'See what is installed on robots you already know.\n'
+        'Type one robot_id or bucket:robot_id per line, for example NovAI-1113.\n'
+        'Shows the bundles, components and other packages of each robot\'s last readable report.',
+  ),
+  HelpTab(
+    'Robot search',
+    'Find the robots that have a bundle.\n'
+        'Type the bundle (full name, for example novarc-bundle-3rd); it is required.\n'
+        'Narrow it by version, stage, buckets or robots.',
+  ),
 ];
 
 const diagnosticsMaxHeight = 240.0;
@@ -33,6 +56,7 @@ class WebTestApp extends StatelessWidget {
     title: 'Catalog API web test',
     theme: ThemeData(colorSchemeSeed: Colors.indigo),
     home: Shell(client: client),
+    routes: {apiPageRoute: (context) => ApiPage(client: client)},
   );
 }
 
@@ -59,7 +83,15 @@ class _ShellState extends State<Shell> {
         child: Scaffold(
           appBar: AppBar(
             title: const Text('Catalog API web test'),
-            bottom: TabBar(tabs: [for (final s in screens) Tab(text: s.$2)]),
+            actions: [
+              TextButton(
+                key: const Key('api-link'),
+                onPressed: () => Navigator.pushNamed(context, apiPageRoute),
+                child: const Text('API'),
+              ),
+              const SizedBox(width: 8),
+            ],
+            bottom: const HelpTabBar(tabs: screens),
           ),
           body: Column(
             children: [
@@ -82,6 +114,7 @@ class _ShellState extends State<Shell> {
                   child: DiagnosticsPanel(recorder: widget.client.recorder),
                 ),
               ),
+              AboutLine(info: info),
             ],
           ),
         ),

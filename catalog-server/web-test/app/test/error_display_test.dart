@@ -8,7 +8,6 @@ import 'package:web_test_app/api_client.dart';
 import 'package:web_test_app/error_display.dart';
 import 'package:web_test_app/main.dart';
 import 'package:web_test_app/models.dart';
-import 'package:web_test_app/notes_field.dart';
 
 final origin = Uri.parse('http://127.0.0.1:8490/');
 const local = EndpointInfo(
@@ -278,10 +277,13 @@ void main() {
         expect(find.widgetWithText(Tab, label), findsOneWidget);
       }
       expect(find.byKey(const Key('batch-input')), findsOneWidget);
-      await tester.tap(find.widgetWithText(Tab, 'Robots'));
+      await tester.tap(find.widgetWithText(Tab, 'Robots'), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('robots-input')), findsOneWidget);
-      await tester.tap(find.widgetWithText(Tab, 'Robot search'));
+      await tester.tap(
+        find.widgetWithText(Tab, 'Robot search'),
+        warnIfMissed: false,
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('search-bundle')), findsOneWidget);
     });
@@ -304,86 +306,5 @@ void main() {
         expect(find.byKey(const Key('batch-input')), findsOneWidget);
       },
     );
-  });
-
-  group('notes field', () {
-    late List<http.Request> seen;
-
-    ApiClient clientWith(http.Response Function() reply) {
-      seen = [];
-      return ApiClient(
-        MockClient((request) async {
-          seen.add(request);
-          return reply();
-        }),
-        origin,
-      );
-    }
-
-    testWidgets(
-      'a note is posted with the screen name, then the field is cleared',
-      (tester) async {
-        final client = clientWith(() => http.Response('{"saved":true}', 200));
-        await tester.pumpWidget(
-          host(
-            NotesField(client: client, screen: 'bundle-list', endpoint: local),
-          ),
-        );
-        await tester.enterText(
-          find.byKey(const Key('note-text')),
-          'no filter for build_status',
-        );
-        await tester.tap(find.byKey(const Key('note-submit')));
-        await tester.pumpAndSettle();
-        expect(seen.single.url.path, '/notes');
-        expect(jsonDecode(seen.single.body), {
-          'screen': 'bundle-list',
-          'text': 'no filter for build_status',
-        });
-        expect(find.text(noteSavedText), findsOneWidget);
-        expect(
-          tester
-              .widget<TextField>(find.byKey(const Key('note-text')))
-              .controller!
-              .text,
-          isEmpty,
-        );
-      },
-    );
-
-    testWidgets('a failure keeps the text and shows the error as defined', (
-      tester,
-    ) async {
-      final client = clientWith(
-        () => http.Response(
-          '{"error":"invalid_input","message":"The text is empty."}',
-          400,
-        ),
-      );
-      await tester.pumpWidget(
-        host(NotesField(client: client, screen: 'robots', endpoint: local)),
-      );
-      await tester.enterText(find.byKey(const Key('note-text')), 'kept text');
-      await tester.tap(find.byKey(const Key('note-submit')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('HTTP 400 invalid_input: The text is empty.'),
-        findsOneWidget,
-      );
-      expect(find.text(noteSavedText), findsNothing);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('note-text')))
-            .controller!
-            .text,
-        'kept text',
-      );
-      expect(
-        tester
-            .widget<FilledButton>(find.byKey(const Key('note-submit')))
-            .onPressed,
-        isNotNull,
-      );
-    });
   });
 }

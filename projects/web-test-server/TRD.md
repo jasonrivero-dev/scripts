@@ -23,7 +23,6 @@ web-test server (Dart, shelf)  ──reads on every request──▶  token file
    │   POST /proxy/robots/batch           │
    │   POST /proxy/robots/search         ─┘
    │   GET  /endpoint   name, address and kind of the active endpoint (for the banner)
-   │   POST /notes   ─▶ appends one line to projects/web-test-server/API-GAPS.md
    │   every proxy reply carries Server-Timing and X-Upstream-Request (page's Diagnostics panel reads them)
    ▼
 (no database, no other network)
@@ -56,7 +55,6 @@ The server re-reads the token file on every request, so a token renewed by `api-
 | SBOM and release notes | Asked for one version when its panel opens, through the batch route with `include` | A real SBOM is 1.7 to 2.4 MB: a list of versions never loads them all |
 | Configuration | `web-test.conf` (bash `KEY=value`), read by the launcher, passed to the server as command-line values that are not secret | Project rule: no values inline, no ambient environment |
 | Token | Read from the token file of the active endpoint (`local`: `STATE_DIR/TOKEN_FILE` of `api.conf`); never in an argument, a log, a response or a file the prototype writes | CLAUDE.md Security |
-| Notes file | `projects/web-test-server/API-GAPS.md` in the scripts repository | PRD: "gaps file in the feature folder" |
 | Lint | `dart analyze` and `flutter analyze`; `bash -n` for the launcher | Tools already installed; Dart code has a lint tool the bash repo does not |
 
 `dart pub get` and `flutter pub get` download `shelf`, `shelf_static`, `http` and their dependencies from pub.dev; the owner runs the first `web-test.sh build` (Clarifications #3).
@@ -65,15 +63,7 @@ The server re-reads the token file on every request, so a token renewed by `api-
 
 ## Data Model
 
-No database and no schema change. One file is written:
-
-`projects/web-test-server/API-GAPS.md`, created on the first note with the heading `# API gaps found with the web test server`, then one line per note:
-
-```
-- 2026-12-10T19:42:07Z [bundle-batch] the batch reply has no release date for a found bundle
-```
-
-Fields: UTC time (RFC 3339, seconds), screen name (one of `bundle-batch`, `bundle-list`, `robots`), note text. A note is one line: newlines and control characters become a space, length at most `NOTE_MAX_CHARS`.
+No database and no schema change. The tool writes no file.
 
 ### Limits (all in `web-test.conf`)
 
@@ -104,7 +94,7 @@ Address rules, checked by the launcher and again by the server at start: scheme 
 ### Migration Steps
 
 1. None.
-2. Rollback: delete `catalog-server/web-test/`; `API-GAPS.md` is the owner's notes and stays.
+2. Rollback: delete `catalog-server/web-test/`.
 
 ## API Contract
 
@@ -151,15 +141,7 @@ The page reads them for the Diagnostics panel. They hold no token, no header val
 
 ### `GET /endpoint`
 
-**Response (200):** `{"name":"cloud","address":"https://host","kind":"remote"}`; `kind` is `local` when the host is `127.0.0.1` or `localhost`, `remote` otherwise. It never holds a token or a token path.
-
-### `POST /notes`
-
-**Request** (`Content-Type: application/json`, body at most `NOTE_BODY_MAX_BYTES`):
-```json
-{"screen":"bundle-list","text":"no way to filter by build_status"}
-```
-**Response (200):** `{"saved":true}`
+**Response (200):** `{"name":"cloud","address":"https://host","kind":"remote","version":"1.1.0-rc1","built":"2026-12-31T23:23:00.000Z"}`; `version` is `--app-version`, `built` the modification time of the page's `index.html`; on the host `installed` is added, the time that file was put there (its ctime). Without the file there are no dates. `kind` is `local` when the host is `127.0.0.1` or `localhost`, `remote` otherwise. It never holds a token or a token path.
 
 ### Error replies of the prototype's own server
 
@@ -167,12 +149,11 @@ All use `{"error":"<code>","message":"<fixed text>"}`.
 
 | Code | Condition |
 |------|-----------|
-| 400 | `invalid_input`: notes body not JSON, screen not in the list, text empty or over `NOTE_MAX_CHARS`, or text contains the token |
 | 401 | `token_missing`: the token file is absent or empty (the API's own 401 for a bad or expired token is relayed unchanged) |
 | 403 | `host_refused`: the `Host` header is not the server's own address |
 | 404 | `not_found`: any other path |
 | 405 | `method_not_allowed`: wrong method on a known path |
-| 413 | `too_large`: request body over `PROXY_BODY_MAX_BYTES` or `PROXY_SEARCH_BODY_MAX_BYTES` (relayed bodies) or `NOTE_BODY_MAX_BYTES` |
+| 413 | `too_large`: request body over `PROXY_BODY_MAX_BYTES` or `PROXY_SEARCH_BODY_MAX_BYTES` |
 | 502 | `api_unreachable`: connection refused, timeout (`API_TIMEOUT_SECONDS`), reset, or TLS handshake or certificate failure (bad or expired certificate, name mismatch), or a 502 or 504 from the HTTPS front, which means the catalog behind it does not answer (the catalog itself never sends these) |
 | 500 | `internal`: anything else, fixed text, no detail |
 
@@ -181,14 +162,13 @@ The page maps these as the PRD's Error display: an API reply (any non-2xx relaye
 ## Security
 
 - **Sensitive data:** the service token (RS256 JWT, 3600 seconds). It is read from the owner-only token file (`STATE_DIR` mode 700, file mode 600, made by `api-token.sh`).
-- **Where it goes:** into the `Authorization` header of the outbound request only. It is not in a command-line argument, not in an environment variable of the prototype, not in a log line, not in a response, not in a static file and not in `API-GAPS.md`.
+- **Where it goes:** into the `Authorization` header of the outbound request only. It is not in a command-line argument, not in an environment variable of the prototype, not in a log line, not in a response and not in a static file.
 - **Logging:** one line per request: method, path, status, milliseconds. No query string, no body, no header. Exceptions are logged by type only.
 - **Responses never contain:** the token, the token's path, the API's request headers, a stack trace. Relayed API replies contain what the API returns (the API returns no secrets).
 - **Diagnostics:** the `Server-Timing` and `X-Upstream-Request` headers hold phase times, method, path, query key names, body size and whether a token was sent (`auth=present|none`); never a token, a header value or a body. The panel shows the token as `Bearer ****` or `none`.
-- **Notes:** the server refuses a note whose text contains the token value; the line holds only time, screen and text; it never holds a reply body.
 - **Endpoints:** the target is fixed at start from `web-test.conf`; no request can name another target; every endpoint must be `https://` and Dart's certificate checks stay on (no bad-certificate callback); the address may hold no user name or password; each endpoint has its own token file, owner-only mode 600, and a token is sent only to its own endpoint. The cloud token is read from a file the owner provides; creating it is outside this tool.
-- **Local only:** the prototype's own server binds `127.0.0.1`; the `Host` check blocks DNS-rebinding; `POST /notes` also requires `Content-Type: application/json` (a cross-site form cannot send it).
-- **Read-only:** the allow-list is four API routes with fixed methods (the robot search is a POST that only reads); there is no generic proxy path. The prototype can change one local file (`API-GAPS.md`) and nothing in the catalog.
+- **Local only:** the prototype's own server binds `127.0.0.1`; the `Host` check blocks DNS-rebinding.
+- **Read-only:** the allow-list is four API routes with fixed methods (the robot search is a POST that only reads); there is no generic proxy path. The prototype changes no file and nothing in the catalog.
 - **New environment variables:** none. New configuration: `web-test.conf` (no secrets), so no `.env.example` entry.
 - **External services:** only the active endpoint (the local catalog API, or the cloud one once it exists), with that endpoint's token. pub.dev is contacted by `pub get` at build time only.
 - **Dependency audit:** the package versions are pinned by `pubspec.lock`; `dart pub outdated` and `dart pub deps` are read at the first build and any advisory is documented, not suppressed.
@@ -204,7 +184,7 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 ### Step 1: Server skeleton, configuration, guards
 
 - **Files:** `server/pubspec.yaml`, `server/bin/server.dart`, `server/lib/config.dart`, `server/lib/token.dart`, `server/lib/guards.dart`, `server/lib/log.dart`, `server/test/guards_test.dart`, `server/test/log_test.dart`, `web-test.conf`, `.gitignore`
-- **What:** parse the command-line values (`--bind`, `--endpoint-name`, `--api-url`, `--token-file`, `--notes-file`, `--web-root`, limits); `TokenSource` reads and trims the file on each call; the endpoint address rules and the token-file mode check; the `Host` guard; the fixed error reply builder; the request log middleware (method, path, status, ms).
+- **What:** parse the command-line values (`--bind`, `--endpoint-name`, `--api-url`, `--token-file`, `--web-root`, limits); `TokenSource` reads and trims the file on each call; the endpoint address rules and the token-file mode check; the `Host` guard; the fixed error reply builder; the request log middleware (method, path, status, ms).
 - **Verify:** `dart analyze` clean; each address rule refusal prints its own message (https required, no user name, no path other than `/`, no query or fragment, not empty) and `guards_test.dart` asserts the text; unit tests of the config parser, the token reader (missing, empty, trimmed), the host guard and the address rules (https accepted; http accepted for 127.0.0.1 and localhost only; user name, path, query, fragment and empty value refused; token file with another mode refused) pass.
 
 ### Step 2: Proxy routes, endpoint route and error mapping
@@ -212,12 +192,6 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 - **Files:** `server/lib/proxy.dart`, `server/lib/server.dart`, `server/test/proxy_test.dart`
 - **What:** `GET /endpoint`; the three routes (target fixed to the active endpoint), the diagnostics headers (timing taken around the token read, the API call and the whole request), the query allow-list, body relay with the size limit, the outbound `Authorization` header, relay of status, `Content-Type` and body, mapping of connection failures to 502 `api_unreachable`, a missing token to 401 `token_missing`.
 - **Verify:** tests against a stub API started inside the test (a local `HttpServer`): relays 200, 400, 401, 503 and 500 unchanged; drops unknown query keys; sends the bearer header; every proxy reply carries the two diagnostics headers with the expected phases and no token; the stub's received request is the only place the token appears; a stopped stub gives 502; a stub with a self-signed certificate reached over `https` gives 502; a missing token file gives 401 before any outbound call; wrong method gives 405.
-
-### Step 3: Notes route
-
-- **Files:** `server/lib/notes.dart`, `server/test/notes_test.dart`
-- **What:** `POST /notes` validation (screen list, length, token refusal, JSON content type), one-line formatting, create the file with its heading on first use, append otherwise.
-- **Verify:** tests with a temporary directory: line format, heading once, newline and control characters replaced, 400 for bad screen / empty / too long / text containing the token, the written file never contains the token.
 
 ### Step 4: Static files and not-found
 
@@ -227,9 +201,9 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 
 ### Step 5: Page skeleton, API client, error display
 
-- **Files:** `app/pubspec.yaml`, `app/lib/main.dart`, `app/lib/api_client.dart`, `app/lib/models.dart`, `app/lib/error_display.dart`, `app/lib/notes_field.dart`, `app/test/error_display_test.dart`, `app/test/api_client_test.dart`
-- **What:** three-tab shell with a banner showing the endpoint name and address (from `GET /endpoint`); `ApiClient` (same-origin relative URLs through `package:http`); an `ApiResult` that is a success body or a defined error (status, code, message / sentence); the error widget implementing the PRD's Error display, with the sentence chosen by endpoint kind; the notes field widget posting to `/notes`.
-- **Verify:** widget tests: each of 400, 503, 500, 401, 502 renders the defined text (the 401 and 502 sentences for both `local` and `cloud`) and leaves the form usable; the banner shows name and address and has no input or control that changes the endpoint; a notes submit calls `/notes` with the screen name.
+- **Files:** `app/pubspec.yaml`, `app/lib/main.dart`, `app/lib/api_client.dart`, `app/lib/models.dart`, `app/lib/error_display.dart`, `app/test/error_display_test.dart`, `app/test/api_client_test.dart`
+- **What:** three-tab shell with a banner showing the endpoint name and address (from `GET /endpoint`); `ApiClient` (same-origin relative URLs through `package:http`); an `ApiResult` that is a success body or a defined error (status, code, message / sentence); the error widget implementing the PRD's Error display, with the sentence chosen by endpoint kind.
+- **Verify:** widget tests: each of 400, 503, 500, 401, 502 renders the defined text (the 401 and 502 sentences for both `local` and `cloud`) and leaves the form usable; the banner shows name and address and has no input or control that changes the endpoint.
 
 ### Step 6: Bundle batch screen
 
@@ -279,23 +253,22 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 - **What:** the one steps table (Step, Who, Status, Directory, Command, Expected, If it differs) from nothing to a result on screen, including the timing check in the browser's developer tools and what to do when a check fails.
 - **Verify:** every command in the table exists; every expected line matches the script's real output.
 
-### Step 14: Owner test and the gaps file
+### Step 14: Owner test
 
-- **Files:** `projects/web-test-server/API-GAPS.md` (written by the tool as the owner uses it)
 - **What:** the owner follows `docs/WEB-TEST.md` against the `local` endpoint (the cloud API does not exist yet; its behavior is covered by the automated tests and a second run once it is deployed); the PRD's live criteria are checked by hand (timing, token absent from browser requests, unreachable API, expired token).
-- **Verify:** the table in `docs/WEB-TEST.md` is green; `API-GAPS.md` holds the owner's notes.
+- **Verify:** the table in `docs/WEB-TEST.md` is green; the owner's list of what the API lacked is written.
 
 ### Step 15: HTTPS to the catalog
 
-- **Files:** `server/lib/config.dart`, `server/lib/proxy.dart`, `web-test.sh`, `web-test.conf`, `app/lib/error_display.dart`, `server/test/{guards,proxy,notes,static}_test.dart`, `app/test/*_test.dart` (addresses and texts), `../tests/web-test.test.sh`
+- **Files:** `server/lib/config.dart`, `server/lib/proxy.dart`, `web-test.sh`, `web-test.conf`, `app/lib/error_display.dart`, `server/test/{guards,proxy,static}_test.dart`, `app/test/*_test.dart` (addresses and texts), `../tests/web-test.test.sh`
 - **What:** the address rule accepts `https` only, in the server and the launcher, with the message `endpoint address must be https`. The empty `ENDPOINT_local_URL` resolves to `HTTPS_URL` of `cat-ctl.conf`. For `local` the launcher makes one request to `<address>/bundle-versions` with `curl` and no token, limited by `HTTPS_TIMEOUT_SECONDS`: a 401 proves the front, the catalog and the certificate; anything else fails with `local: the catalog does not answer at <address> over trusted HTTPS: run cat-ctl.sh status all`. The proxy maps an upstream 502 or 504 to `api_unreachable`. The local unreachable sentence names `cat-ctl.sh status all`. The use of `API_BIND` is removed from the launcher.
 - **Verify:** `guards_test.dart`: `http://127.0.0.1` and `http://localhost` are refused. `proxy_test.dart`: the stub API runs over HTTPS with a certificate made for the test and trusted only by the test's client; an untrusted certificate gives 502 and the stub sees no request; an upstream 502 and 504 with an empty body give `api_unreachable`; 500 and 503 are relayed unchanged. `error_display_test.dart`: the new sentence. `web-test.test.sh` with a fake `curl`: 401 passes; 502, no answer and a certificate failure each stop the start; no argument of `curl` is the token.
 
 ### Step 16: Robot search route
 
-- **Files:** `server/lib/proxy.dart`, `server/lib/config.dart`, `server/lib/server.dart`, `server/lib/notes.dart`, `web-test.conf`, `web-test.sh`, `server/test/{proxy,notes,guards}_test.dart`
-- **What:** the route `POST /proxy/robots/search`; each route carries its own body limit; the new limit is a required option, `--proxy-search-body-max-bytes`; `robot-search` joins the screens a note can name.
-- **Verify:** the body reaches the stub byte for byte with the token; a body between the two limits passes on the search route and gets 413 on the batch route; a body over the search limit gets 413; `GET` gives 405; a note from `robot-search` is saved.
+- **Files:** `server/lib/proxy.dart`, `server/lib/config.dart`, `server/lib/server.dart`, `web-test.conf`, `web-test.sh`, `server/test/{proxy,guards}_test.dart`
+- **What:** the route `POST /proxy/robots/search`; each route carries its own body limit; the new limit is a required option, `--proxy-search-body-max-bytes`.
+- **Verify:** the body reaches the stub byte for byte with the token; a body between the two limits passes on the search route and gets 413 on the batch route; a body over the search limit gets 413; `GET` gives 405.
 
 ### Step 17: Robot search screen
 
@@ -309,6 +282,18 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 - **What:** both documents start from the installed catalog (`cat-ctl.sh status all`) instead of `api-run.sh`; the search tab is in the tables of screens and inputs; the failure steps use `cat-ctl.sh stop server`, `stop https` and the matching `start`. The robot search is tested with the mock robots: `robot-mock.sh generate` and `load` before, `remove` after, because no real robot reports a bundle until it runs ghost 6.1.6 build 207 or later. `TEST-LAPTOP-WEB-APP.md` is the owner's run; `WEB-TEST.md` is the reference.
 - **Verify:** every command exists; every expected line matches the real output; the owner's run passes against the installed catalog.
 
+### Step 19: Help on the tabs, version and dates
+
+- **Files:** `app/lib/widgets/help_tab_bar.dart`, `app/lib/widgets/about_line.dart`, `app/lib/{main,models}.dart`, `server/lib/{config,server}.dart`, `package/{package.conf,unit.in}`, `web-test.sh`, `lib/web-package.sh`, `app/test/shell_test.dart`
+- **What:** a help text per tab, shown while the mouse is on the tab. The last line of the page shows version, build time and, on the host, install time, from `GET /endpoint`. The version is `WEB_BASE_VERSION`, `MAJOR.MINOR.PATCH` with `-rcN` until the owner's test has passed; the package writes `~rcN`, so that Debian sorts it before the final version. The rule for raising it is in `WEB-TEST.md`, "Version".
+- **Verify:** widget tests for the help on the edge and the middle of each tab and for the last line; server tests for the dates; script tests for the version in the package name and unit, and for a version of another form being refused.
+
+### Step 20: Page API
+
+- **Files:** `app/web/openapi.json`, `app/lib/api_description.dart`, `app/lib/screens/api_page.dart`, `app/lib/download{,_none,_web}.dart`, `app/lib/main.dart`, `server/lib/server.dart`, `app/test/api_page_test.dart`, `server/test/api_file_test.dart`
+- **What:** the link API in the title bar opens the route `/api`, built from `openapi.json` (OpenAPI 3.0.3), the one description of the four endpoints. The server sends that file with `Content-Disposition: attachment; filename="catalog-openapi.json"`, and the download button opens it. No ready-made viewer: its "try it" needs the token in the browser.
+- **Verify:** the file describes exactly the routes and query keys of the proxy, and every reference in it resolves; widget tests for the link, the cards, the download and a file that cannot be read.
+
 ## Test Plan
 
 ### Unit Tests
@@ -317,7 +302,6 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 |------|------|---------------|
 | Config parser, token reader, host guard, endpoint address rules, token-file mode | `server/test/guards_test.dart` | token not in log, `Host` check, bad address refuses to start |
 | Proxy relays 200/400/401/503/500 unchanged; query allow-list; bearer header; 502 when stopped; 401 `token_missing`; 405; `GET /endpoint`; target fixed, never taken from a request | `server/test/proxy_test.dart` | 400 reply display, 503/500 reply display, API unreachable, token refused, cannot change catalog data |
-| Notes validation, format, token refusal | `server/test/notes_test.dart` | gap note criterion, no token in files |
 | Static files and 404 | `server/test/static_test.dart` | token appears in no served file |
 | Log lines hold no token, query or body | `server/test/log_test.dart` | token not in log output |
 | Stats on known sets; checkboxes show and hide their parts; no token value in the details | `app/test/diagnostics_test.dart` | Timing, Request details and Statistics criteria |
@@ -329,7 +313,6 @@ Steps 12 and 13 (launcher, steps document) and the `Host` check have no acceptan
 | HTTPS only, untrusted certificate, 502 and 504 from the front | `server/test/guards_test.dart`, `server/test/proxy_test.dart` | HTTPS address, untrusted certificate, stopped catalog behind the front |
 | SBOM parts and licences; the panel on the four screens, its texts, errors and retry | `app/test/bundle_content_test.dart`, `app/test/content_panel_test.dart` | SBOM and release notes criterion |
 | Same-origin URLs and the result types of `ApiClient` (the diagnostics headers are parsed and tested in Step 10) | `app/test/api_client_test.dart` | all error criteria |
-| Notes field posts with the screen name | `app/test/error_display_test.dart` (notes group) | gap note criterion |
 
 ### Integration Tests
 
@@ -375,22 +358,16 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 21 | 2 | Self-signed certificate for the TLS test | Generated with `openssl` into a temporary folder at test time and deleted; no key file committed; the test is skipped when `openssl` is missing | user | 2026-12-10 |
 | 22 | 2 | Fixed texts of the prototype's own errors | 401 "The token file is missing or empty."; 405 "Method not allowed."; 413 "Request body too large."; 502 "The API server cannot be reached."; 404 "No such page." | user | 2026-12-10 |
 | 23 | 2 | A repeated allowed query key | Every occurrence is forwarded as received; `query=` lists each key name once | user | 2026-12-10 |
-| 24 | 3 | Status for a missing or wrong `Content-Type` on `POST /notes` | 400 `invalid_input`, the same code as a body that is not JSON | user | 2026-12-10 |
-| 25 | 3 | Trimming and length of the note text | Trim leading and trailing whitespace, then check for empty; the length counts characters, not bytes; a note over `NOTE_MAX_CHARS` is refused, not cut | user | 2026-12-10 |
 | 26 | 3 | Extra keys, and a `screen` or `text` that is missing or not a string | Extra keys are ignored; a missing or non-string `screen` or `text` gives 400 `invalid_input` | user | 2026-12-10 |
-| 27 | 3 | Folder of `API-GAPS.md` missing | Created | user | 2026-12-10 |
-| 28 | 3 | Token check when the token file is missing or empty | Skipped; the note is saved | user | 2026-12-10 |
 | 29 | 3 | `application/json; charset=utf-8` | Accepted: `application/json` with any parameters | user | 2026-12-10 |
-| 30 | 3 | File layout | Heading, a blank line, then one line per note, each ending with a newline | user | 2026-12-10 |
 | 31 | 4 | Web root missing at start | The server refuses to start with `error: web root is missing: <path>`; the handler itself tolerates a missing folder and answers 404 | user | 2026-12-10 |
 | 32 | 4 | Methods answered for static files | `GET` and `HEAD` only; any other method on a static path gives 405 `method_not_allowed` with `allow: GET, HEAD` | user | 2026-12-10 |
 | 33 | 4 | Caching of static files | `Cache-Control: no-store` | user | 2026-12-10 |
-| 34 | 4 | Reserved paths | `/endpoint`, `/notes` and everything under `/proxy/` are never served from the web root; an unknown `/proxy/...` is a 404 | user | 2026-12-10 |
+| 34 | 4 | Reserved paths | `/endpoint` and everything under `/proxy/` are never served from the web root; an unknown `/proxy/...` is a 404 | user | 2026-12-10 |
 | 35 | 5 | How the web scaffold is made | `flutter create --no-pub --platforms=web --project-name web_test_app .` once in `app/`; the counter app, its test and `analysis_options.yaml` are removed; `web/` and `.metadata` are kept | user | 2026-12-10 |
 | 36 | 5 | The web test server cannot be reached by the page | "The web test server cannot be reached; check that it is still running." | user | 2026-12-10 |
 | 37 | 5 | A reply that is not the expected JSON | `HTTP <status>` and "The reply was not the expected JSON." | user | 2026-12-10 |
-| 38 | 5 | Tab labels and content until Steps 6 to 8 | "Bundle batch", "Bundle list", "Robots"; each shows "This screen is added in a later step." and the notes field | user | 2026-12-10 |
-| 39 | 5 | Notes field after a save or a failure | A save clears the field and shows "Note saved."; a failure keeps the text and shows the error as defined | user | 2026-12-10 |
+| 38 | 5 | Tab labels and content until Steps 6 to 8 | "Bundle batch", "Bundle list", "Robots"; each shows "This screen is added in a later step." | user | 2026-12-10 |
 | 40 | 5 | Banner format | `Endpoint: local (https://localhost)`; a `remote` endpoint uses an orange banner | user | 2026-12-10 |
 | 41 | 5 | Material library for the page | `material_ui` (the supported package; `package:flutter/material.dart` is deprecated in Flutter 3.50.0); added to the page packages | user | 2026-12-10 |
 | 42 | 5 | Package versions | The latest, even where the PRD and TRD name none: the owner owns the project and has told the agent not to stall on package choices | user | 2026-12-10 |
@@ -409,7 +386,7 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 55 | 9 | Panel form | A collapsed expansion tile `SBOM and release notes`; the content is asked for when opened | user | 2026-12-10 |
 | 56 | 10 | Checkbox defaults | All three off when the page opens | user | 2026-12-10 |
 | 57 | 10 | Where the panel sits | One panel in the shell below the tabs, visible on every screen, sharing one session list | user | 2026-12-10 |
-| 58 | 10 | How lookups are recorded | The recorder lives on `ApiClient`; a screen records its lookup after the frame that draws the result; notes posts are not lookups | user | 2026-12-10 |
+| 58 | 10 | How lookups are recorded | The recorder lives on `ApiClient`; a screen records its lookup after the frame that draws the result | user | 2026-12-10 |
 | 59 | 10 | Line formats | Lookups newest first, numbered; timing `browser 12.3 ms; token 0.1, api 9.4, total 9.9 ms`; details `sent: <X-Upstream-Request>; reply: <status> <content type> <n> bytes`; `no reply` when none came; `-` for a missing value | user | 2026-12-10 |
 | 60 | 11 | How a record opens | Tapping the `bundle:version` line on the batch, list and robots screens; a robot bundle with `record: null` is not tappable | user | 2026-12-10 |
 | 61 | 11 | Record dialog content | Every key of the record in received order as `key: value`; `null` shown as `null`; lists and objects as compact JSON on one line | user | 2026-12-10 |
@@ -424,6 +401,9 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | 70 | 15 | HTTPS for the page itself | No: the page stays at `http://127.0.0.1:8490/`; only the connection to the catalog is HTTPS | user | 2026-12-28 |
 | 71 | 15 | Sign-in | None: the page opens only from the laptop | user | 2026-12-28 |
 | 72 | 16, 17 | Robot search | Added as the fourth lookup | user | 2026-12-28 |
+| 73 | 19 | Help | A bubble on hover over each tab | user | 2026-12-31 |
+| 74 | 19 | Version | The usual pattern with `-rc1`, visible at the bottom with the dates | user | 2026-12-31 |
+| 75 | 20 | API description | A page in the app and a download for Postman, from one OpenAPI file; the API stays internal | user | 2026-12-31 |
 
 ## Traceability Matrix
 
@@ -449,11 +429,13 @@ Automated browser tests are out of scope (PRD Non-Goals); the owner's manual run
 | SBOM and release notes, or a text that there is none | 9 | `content_panel_test.dart` |
 | Token in no browser request or served file | 1, 2, 4 | `static_test.dart`, `proxy_test.dart`, manual network tab |
 | Active endpoint's name and address shown on every screen | 2, 5, 12 | `proxy_test.dart` (`/endpoint`), `error_display_test.dart`, `web-test.test.sh` |
+| Help text on every tab | 19 | `shell_test.dart` |
+| The endpoints with parameters, errors and examples, and the download | 20 | `api_page_test.dart`, `api_file_test.dart` |
+| Version, build time and install time in the last line | 19 | `shell_test.dart`, `static_test.dart`, `cat-ctl.test.sh`, `web-test.test.sh` |
 | Bad or empty endpoint address refuses to start | 1, 12, 15 | `guards_test.dart`, `web-test.test.sh` |
 | No endpoint change from the page; no lookup to another address | 1, 2, 5 | `proxy_test.dart` (target fixed; request cannot name one), `error_display_test.dart` (banner read-only) |
 | A token goes only to its own endpoint | 1, 2, 12 | `proxy_test.dart`, `web-test.test.sh` |
-| Token not in server log, command line or written file | 1, 3, 12 | `log_test.dart`, `notes_test.dart`, `web-test.test.sh` |
+| Token not in server log, command line or written file | 1, 12 | `log_test.dart`, `web-test.test.sh` |
 | Tool cannot create, change or delete catalog data | 2 | `proxy_test.dart` (only four routes, fixed methods; other paths 404/405) |
-| A note is added to `API-GAPS.md` with text, screen and time | 3, 5 | `notes_test.dart`, `error_display_test.dart` |
 | P1: open a record's full fields | 11 | `record_dialog` test |
 | P2: raw JSON on demand | 11 | `raw_json` test |

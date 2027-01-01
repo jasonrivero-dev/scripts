@@ -39,9 +39,6 @@ class ApiClient {
     ),
   );
 
-  Future<ApiResult> postNote(String screen, String text) =>
-      post('/notes', jsonEncode({'screen': screen, 'text': text}));
-
   Future<ApiResult> _send(Future<http.Response> Function() request) async {
     final http.Response response;
     try {

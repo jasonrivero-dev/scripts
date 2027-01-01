@@ -71,7 +71,7 @@ or a missing item, 2 on a wrong command or option.
   config    writes the AWS profile file from the PROFILE rows, then checks that every profile gives credentials
   token     signs a token on this laptop (valid $HOST_TOKEN_TTL_SECONDS seconds) and sends it to the web test app; keeps a valid one, --new always signs
   start, stop, restart   act on server, https, sync, web (the web test app) or all (default all); the exit code of catalog-ctl is returned
-  purge     removes the packages and keeps the data and the notes; --database removes the data and the notes too
+  purge     removes the packages and keeps the data; --database removes the data too, and notes left by earlier web test apps
   logs      prints the last N journal lines (default 100) of the services through catalog-ctl; --follow keeps printing until Ctrl-C
   status    shows catalog-ctl status, version, config mode, the account and limits of the server, timer, bucket access, the result of one sync run and the web test app
 

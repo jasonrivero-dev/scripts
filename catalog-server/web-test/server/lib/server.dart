@@ -8,7 +8,6 @@ import 'package:shelf_static/shelf_static.dart';
 import 'config.dart';
 import 'guards.dart';
 import 'log.dart';
-import 'notes.dart';
 import 'proxy.dart';
 import 'token.dart';
 
@@ -17,6 +16,20 @@ String endpointKind(Config config) {
   return loopbackHosts.contains(config.apiUrl.host) ? 'local' : 'remote';
 }
 
+Map<String, String> pageDates(Config config) {
+  final page = File('${config.webRoot}/$pageFile').statSync();
+  if (page.type == FileSystemEntityType.notFound) return const {};
+  String utc(DateTime time) => time.toUtc().toIso8601String();
+  return {
+    'built': utc(page.modified),
+    // A package keeps the build time of a file; "changed" is when it was put on this machine.
+    if (endpointKind(config) == 'host') 'installed': utc(page.changed),
+  };
+}
+
+const pageFile = 'index.html';
+const apiFile = 'openapi.json';
+const apiFileName = 'catalog-openapi.json';
 const staticMethods = 'GET, HEAD';
 
 void checkWebRoot(String path) {
@@ -28,7 +41,7 @@ void checkWebRoot(String path) {
 Handler staticHandler(String webRoot) {
   Response notFound() => errorReply(404, 'not_found', messageNotFound);
   if (!Directory(webRoot).existsSync()) return (request) => notFound();
-  final files = createStaticHandler(webRoot, defaultDocument: 'index.html');
+  final files = createStaticHandler(webRoot, defaultDocument: pageFile);
   return (request) async {
     if (request.method != 'GET' && request.method != 'HEAD') {
       return errorReply(
@@ -39,7 +52,13 @@ Handler staticHandler(String webRoot) {
     }
     final response = await files(request);
     if (response.statusCode == 404) return notFound();
-    return response.change(headers: {'cache-control': 'no-store'});
+    return response.change(
+      headers: {
+        'cache-control': 'no-store',
+        if (request.url.path == apiFile)
+          'content-disposition': 'attachment; filename="$apiFileName"',
+      },
+    );
   };
 }
 
@@ -59,13 +78,6 @@ Handler buildHandler(
     timeout: Duration(seconds: config.apiTimeoutSeconds),
   );
   final files = staticHandler(config.webRoot);
-  final notes = Notes(
-    file: config.notesFile,
-    maxChars: config.noteMaxChars,
-    maxBodyBytes: config.noteBodyMaxBytes,
-    token: token,
-    clock: clock,
-  );
 
   Future<Response> route(Request request) async {
     final path = request.requestedUri.path;
@@ -82,11 +94,12 @@ Handler buildHandler(
           'name': config.endpointName,
           'address': config.apiUrl.toString(),
           'kind': endpointKind(config),
+          'version': config.appVersion,
+          ...pageDates(config),
         }),
         headers: {'content-type': 'application/json'},
       );
     }
-    if (path == '/notes') return notes.handle(request);
     final target = proxyRoutes[path];
     if (target != null) return proxy.handle(request, target);
     if (path == '/proxy' || path.startsWith('/proxy/')) {

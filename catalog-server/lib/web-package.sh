@@ -4,19 +4,21 @@
 [ -n "${SCRIPT_DIR:-}" ] || { echo "lib/web-package.sh must be sourced from cat-ctl.sh" >&2; return 1 2>/dev/null || exit 1; }
 
 WEB_DIR="$SCRIPT_DIR/web-test"
-WEB_LIMIT_KEYS=(NOTE_MAX_CHARS NOTE_BODY_MAX_BYTES PROXY_BODY_MAX_BYTES PROXY_SEARCH_BODY_MAX_BYTES API_TIMEOUT_SECONDS)
+WEB_LIMIT_KEYS=(PROXY_BODY_MAX_BYTES PROXY_SEARCH_BODY_MAX_BYTES API_TIMEOUT_SECONDS)
 WEB_SOURCES=(server/bin server/lib server/pubspec.yaml server/pubspec.lock app/lib app/web app/pubspec.yaml app/pubspec.lock package web-test.conf)
 WEB_HASH_CHARS=12
+WEB_VERSION_FORM='^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$'
 
 web_version() { # base version plus a hash of every source, so a changed app always has another version
   local hash
   hash="$(cd "$WEB_DIR" && find "${WEB_SOURCES[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)" || return 1
-  printf '%s+%s' "$WEB_BASE_VERSION" "${hash:0:$WEB_HASH_CHARS}"
+  # Debian sorts 1.1.0~rc1 before 1.1.0, but 1.1.0-rc1 after it.
+  printf '%s+%s' "${WEB_BASE_VERSION/-rc/\~rc}" "${hash:0:$WEB_HASH_CHARS}"
 }
 
 web_render() { # template target mode: replaces @KEY@; a name left over is an error
   local k args=()
-  for k in "${WEB_KEYS[@]}" "${WEB_LIMIT_KEYS[@]}" WEB_STATE_NAME VERSION ARCH; do args+=(-e "s|@$k@|${!k}|g"); done
+  for k in "${WEB_KEYS[@]}" "${WEB_LIMIT_KEYS[@]}" VERSION ARCH; do args+=(-e "s|@$k@|${!k}|g"); done
   sed "${args[@]}" "$1" >"$2" && chmod "$3" "$2" || return 1
   ! grep -qE '@[A-Z_]+@' "$2" || { error "web package: $(basename "$1") names an unknown setting"; return 1; }
 }
@@ -47,9 +49,9 @@ check_web_tree() { # no file named like a key, token or env file, and no key tex
 }
 
 build_web_package() {
-  local VERSION ARCH WEB_STATE_NAME deb root k old
+  local VERSION ARCH deb root k old
   load_web_conf
-  WEB_STATE_NAME="${WEB_STATE_DIR#/var/lib/}"
+  [[ "$WEB_BASE_VERSION" =~ $WEB_VERSION_FORM ]] || { error "web package: WEB_BASE_VERSION must be like 1.1.0 or 1.1.0-rc1"; return 1; }
   VERSION="$(web_version)" && ARCH="$(dpkg --print-architecture)" || { error "web package: cannot work out the version"; return 1; }
   deb="$SCRIPT_DIR/$WEB_DEB_DIR/${WEB_PACKAGE_NAME}_${VERSION}_$ARCH.deb"
   if [ -f "$deb" ]; then log "package: already built $deb"; return 0; fi

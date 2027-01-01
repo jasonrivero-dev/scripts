@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -50,15 +48,6 @@ void main() {
       expect(seen.single.method, 'POST');
       expect(seen.single.headers['content-type'], contains('application/json'));
       expect(seen.single.body, '{"robots":[]}');
-    });
-
-    test('postNote sends the screen and the text to /notes', () async {
-      await client.postNote('robots', 'text');
-      expect(seen.single.url.path, '/notes');
-      expect(jsonDecode(seen.single.body), {
-        'screen': 'robots',
-        'text': 'text',
-      });
     });
 
     test('no request carries an authorization header', () async {
@@ -158,7 +147,7 @@ void main() {
       for (final result in [
         await client.getEndpoint(),
         await client.get('/proxy/bundle-versions'),
-        await client.post('/notes', '{}'),
+        await client.post('/proxy/robots/batch', '{}'),
       ]) {
         expect(result, isA<ApiFailure>());
         expect((result as ApiFailure).kind, ApiFailureKind.serverUnreachable);
