@@ -10,7 +10,7 @@
 |---|-------|--------|----------|--------|
 | A1 | terminal 2 | press Ctrl+C if the page's server still runs | the prompt is back | [ ] |
 | A2 | terminal 1 | `cd ~/dev/scripts/catalog-server` | no output | [ ] |
-| A3 | terminal 1, asks for sudo | `./cat-ctl.sh status all` | `https://localhost: answers 401 without a token`<br>unit stopped: run `./cat-ctl.sh start all`, repeat this step | [ ] |
+| A3 | terminal 1, asks for sudo | `./cat-ctl.sh start all`<br>`./cat-ctl.sh status all` | last line: `https://localhost: answers 401 without a token` | [ ] |
 | A4 | terminal 1 | `./api-token.sh --new` | `token: created`<br>valid one hour; `the token was refused` later: repeat this step | [ ] |
 | A5 | terminal 1 | `./robot-mock.sh generate` | `generate: 200 reports written` or `generate: already generated` | [ ] |
 | A6 | terminal 1 | `./robot-mock.sh load` | `load: created 200 robot(s)` or `already loaded 200` | [ ] |
@@ -20,6 +20,13 @@
 | A10 | browser | `http://127.0.0.1:8490/`<br>reload: Ctrl+Shift+R | green banner `Endpoint: local (https://localhost)`<br>four tabs: Bundle batch, Bundle list, Robots, Robot search<br>no control to change the endpoint | [ ] |
 | A11 | browser, Diagnostics at the bottom | look at Timing, Request details, Statistics | all three off | [ ] |
 | A12 | browser, Diagnostics at the bottom | tick all three; leave them on | all three on | [ ] |
+| A13 | browser, tabs | rest the mouse on each of the four tabs, left to right | a help bubble per tab, first lines:<br>`Check bundle versions you already know.`<br>`Browse the bundle versions of the catalog.`<br>`See what is installed on robots you already know.`<br>`Find the robots that have a bundle.`<br>it goes away when the mouse leaves | [ ] |
+| A14 | browser, last line of the page | look at the line under Diagnostics | `Version 1.1.0-rc2, built <date and time>`<br>the time of the last build that said `created` in A7 | [ ] |
+| A15 | browser, top right | click API | a page `Catalog API: endpoints` | [ ] |
+| A16 | page Catalog API | scroll down once | four cards:<br>`POST /bundle-versions/batch`<br>`GET /bundle-versions`<br>`POST /robots/batch`<br>`POST /robots/search`<br>each with Parameters and Errors | [ ] |
+| A17 | page Catalog API, first card | open Example request, then Example reply | a request with `novarc-bundle-3rd`, a reply with `found` and `not_found` | [ ] |
+| A18 | page Catalog API, top | press Download for Postman (OpenAPI) | the file `catalog-openapi.json` is downloaded; the page stays open | [ ] |
+| A19 | page Catalog API | press the back arrow, top left | the four tabs, as you left them | [ ] |
 
 ## B. Tab Bundle batch
 
@@ -34,7 +41,6 @@
 | B7 | tab Bundle batch | empty the box<br>press Look up | `HTTP 400 bad_request: the list must hold at least one entry` | [ ] |
 | B8 | terminal 1 | `seq -f 'novarc-bundle-3rd:1.1.%g' 201 \| xclip -selection clipboard` | no output; 201 lines are copied | [ ] |
 | B9 | tab Bundle batch | click in the box, Ctrl+V<br>press Look up | `HTTP 400 bad_request: the list holds too many distinct pairs` | [ ] |
-| B10 | tab Bundle batch, note field | `test note batch`<br>press Add note | `Note saved.` | [ ] |
 
 ## C. Tab Bundle list
 
@@ -46,7 +52,6 @@
 | C4 | tab Bundle list | per_page: empty<br>bundle: `novarc-bundle-3rd`<br>stage: `prod`<br>released: click true<br>press Search | `novarc-bundle-3rd:1.1.0` in the list<br>every item: stage prod, released true | [ ] |
 | C5 | tab Bundle list, Diagnostics | note the count of `GET /proxy/bundle-versions`<br>press Search again | the count is one higher<br>errors, min, avg, p95, max on the same line | [ ] |
 | C6 | tab Bundle list | stage: `nope`<br>press Search | `HTTP 400 bad_request: stage must be unstable, staging or prod` | [ ] |
-| C7 | tab Bundle list, note field | `test note list`<br>press Add note | `Note saved.` | [ ] |
 
 ## D. Tab Robots
 
@@ -58,22 +63,20 @@
 | D4 | tab Robots | `novarc-data-us-west-2-swr-test:SWR-1915`<br>press Look up | found; outcome `malformed`; snapshot none; Bundles (0); Other packages (0) | [ ] |
 | D5 | tab Robots | `novarc-data-us-west-2-novai-test:NO-SUCH-ROBOT`<br>press Look up | Found (0); Not found (1) | [ ] |
 | D6 | tab Robots | empty the box<br>press Look up | `HTTP 400 bad_request: the list must hold at least one entry` | [ ] |
-| D7 | tab Robots, note field | `test note robots`<br>press Add note | `Note saved.` | [ ] |
 
 ## E. Tab Robot search
 
 | # | Where | Action | Expected | Status |
 |---|-------|--------|----------|--------|
-| E1 | tab Robot search | bundle: `novarc-bundle-3rd`<br>press Search | total 50 or more; items `synthetic-mock:MOCK-...` | [ ] |
+| E1 | tab Robot search | bundle: `novarc-bundle-3rd`<br>press Search | total 50 or more; items `synthetic-mock:SWR-...` and `synthetic-mock:NovAI-...` | [ ] |
 | E2 | tab Robot search | click an item, then Close | every field of the item | [ ] |
 | E3 | tab Robot search | per_page: `20`<br>press Search, Next to the last page, Previous | 3 pages or more; the same total on each | [ ] |
 | E4 | tab Robot search | per_page: empty<br>version: `1.1.0`<br>stage: `prod`<br>buckets: `synthetic-mock`<br>press Search | every item: `novarc-bundle-3rd:1.1.0`, stage prod | [ ] |
-| E5 | tab Robot search | version, stage, buckets: empty<br>robots: `synthetic-mock:MOCK-0051`<br>press Search | `Total: 1, page 1` | [ ] |
+| E5 | tab Robot search | version, stage, buckets: empty<br>robots: `synthetic-mock:SWR-0051`<br>press Search | `Total: 1, page 1` | [ ] |
 | E6 | tab Robot search | robots: empty<br>buckets: `novarc-data-us-west-2-novai-test`<br>press Search | `Total: 0, page 1`<br>`No robot matches.`<br>no real robot reports a bundle yet | [ ] |
 | E7 | tab Robot search | buckets: empty<br>version: `9.9.9`<br>press Search | `Total: 0, page 1`<br>`No robot matches.` | [ ] |
 | E8 | tab Robot search | version: empty<br>bundle: `3rd`<br>press Search | `HTTP 400 bad_request: bundle must be bundle-prefixed text of limited length without control characters` | [ ] |
 | E9 | tab Robot search | bundle: empty<br>press Search | `HTTP 400 bad_request: the body does not have the expected fields` | [ ] |
-| E10 | tab Robot search, note field | `test note search`<br>press Add note | `Note saved.` | [ ] |
 
 ## F. Break and recover
 
@@ -106,15 +109,13 @@
 |---|-------|--------|----------|--------|
 | G1 | terminal 1 | `grep -rlF -f ~/.config/novarc-catalog-api/test-token.jwt web-test/app/build/web` | no output | [ ] |
 | G2 | terminal 1 | `ps -eo args \| grep -c -F -f ~/.config/novarc-catalog-api/test-token.jwt` | `0` | [ ] |
-| G3 | terminal 1 | `grep -c -F -f ~/.config/novarc-catalog-api/test-token.jwt ../projects/web-test-server/API-GAPS.md` | `0` | [ ] |
-| G4 | terminal 1 | `tail -n 4 ../projects/web-test-server/API-GAPS.md` | four lines `- <time> [<screen>] test note ...`<br>screens: bundle-batch, bundle-list, robots, robot-search | [ ] |
-| G5 | terminal 1 | `./web-test/web-test.sh run --endpoint bogus` | `unknown endpoint: bogus (choose from local,cloud)` | [ ] |
-| G6 | terminal 1 | `./web-test/web-test.sh run --endpoint cloud` | `endpoint cloud: no address set in web-test.conf` | [ ] |
-| G7 | terminal 2 | press Ctrl+C: stops the page's server | the prompt is back | [ ] |
-| G8 | terminal 1 | `./robot-mock.sh remove` | `remove: removed 200 robot(s)` | [ ] |
-| G9 | terminal 1 | `./robot-mock.sh remove` | `remove: already removed` | [ ] |
-| G10 | terminal 1 | `./cat-ctl.sh status all` | `https://localhost: answers 401 without a token` | [ ] |
-| G11 | the session | send what the page or the API lacked; "nothing" is an answer | the list is written | [ ] |
+| G3 | terminal 1 | `./web-test/web-test.sh run --endpoint bogus` | `unknown endpoint: bogus (choose from local,cloud)` | [ ] |
+| G4 | terminal 1 | `./web-test/web-test.sh run --endpoint cloud` | `endpoint cloud: no address set in web-test.conf` | [ ] |
+| G5 | terminal 2 | press Ctrl+C: stops the page's server | the prompt is back | [ ] |
+| G6 | terminal 1 | `./robot-mock.sh remove` | `remove: removed 200 robot(s)` | [ ] |
+| G7 | terminal 1 | `./robot-mock.sh remove` | `remove: already removed` | [ ] |
+| G8 | terminal 1 | `./cat-ctl.sh status all` | `https://localhost: answers 401 without a token` | [ ] |
+| G9 | the session | send what the page or the API lacked; "nothing" is an answer | the list is written | [ ] |
 
 ## Not covered here
 

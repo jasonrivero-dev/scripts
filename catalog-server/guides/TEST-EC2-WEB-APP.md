@@ -19,7 +19,7 @@
 |---|-------|--------|----------|--------|
 | B1 | terminal | `cd ~/dev/scripts/catalog-server` | no output | [ ] |
 | B2 | terminal | `getent hosts catalog-dev` | the public address of the host in EC2, then `catalog-dev`<br>another address: correct that line in `/etc/hosts` | [ ] |
-| B3 | terminal, takes minutes | `./cat-ctl.sh deploy --env dev` | last line: `web test app: started, open http://catalog-dev/` | [ ] |
+| B3 | terminal, takes minutes | `./cat-ctl.sh deploy --env dev` | `package novarc-catalog-web-test: installed 1.1.0~rc2+... (created)`<br>last line: `web test app: already running` or `web test app: started, open http://catalog-dev/` | [ ] |
 | B4 | terminal | `./catalog-host.sh install` | `web test app: already running`<br>every line of the three packages, the token and the app says `already` | [ ] |
 | B5 | terminal, takes minutes: runs a sync | `./catalog-host.sh status; echo "exit $?"` | `http://catalog-dev/ opens from this laptop`<br>`https://localhost answers on the host with a trusted certificate`<br>`exit 0` | [ ] |
 
@@ -31,6 +31,8 @@
 | C2 | phone, Wi-Fi off | type the address of B2 after `http://` | the page does not open | [ ] |
 | C3 | browser, new tab | type the address of B2 after `http://`<br>close the tab | the same page | [ ] |
 | C4 | browser, Diagnostics at the bottom | tick Timing, Request details, Statistics | all three on | [ ] |
+| C5 | browser, tabs | rest the mouse on each of the four tabs, left to right | a help bubble per tab, first lines:<br>`Check bundle versions you already know.`<br>`Browse the bundle versions of the catalog.`<br>`See what is installed on robots you already know.`<br>`Find the robots that have a bundle.`<br>it goes away when the mouse leaves | [ ] |
+| C6 | browser, last line of the page | look at the line under Diagnostics | `Version 1.1.0-rc2, built <date and time>, installed <date and time>`<br>both are the time of B3 | [ ] |
 
 ## D. Tab Bundle batch
 
@@ -39,7 +41,6 @@
 | D1 | tab Bundle batch | `novarc-bundle-3rd:1.1.0`<br>`novarc-bundle-3rd:9.9.9`<br>press Look up | 1.1.0 found; 9.9.9 not found | [ ] |
 | D2 | tab Bundle batch, Diagnostics | read the newest lookup | `sent: POST /bundle-versions/batch ... auth=present; reply: 200 ...` | [ ] |
 | D3 | tab Bundle batch | empty the box<br>press Look up | `HTTP 400 bad_request: the list must hold at least one entry` | [ ] |
-| D4 | tab Bundle batch, note field | `host note batch`<br>press Add note | `Note saved.` | [ ] |
 
 ## E. Tab Bundle list
 
@@ -99,10 +100,19 @@ Stay on this tab. The host has no mock robots, and no real robot reports a bundl
 | I3 | browser | reload: Ctrl+Shift+R | the page does not open | [ ] |
 | I4 | terminal | `exec_server catalog-dev 'sudo ls -d /usr/local/share/ca-certificates/novarc-catalog-https.crt /var/lib/novarc-catalog-https'` | two lines, each ending in `No such file or directory` | [ ] |
 | I5 | terminal | `./catalog-host.sh install` | last line: `web test app: started, open http://catalog-dev/` | [ ] |
-| I6 | terminal | `exec_server catalog-dev 'sudo tail -n 1 /var/lib/novarc-catalog-web-test/API-GAPS.md'` | a line ending in `[bundle-batch] host note batch` | [ ] |
-| I7 | terminal | `./catalog-host.sh status; echo "exit $?"` | `exit 0` | [ ] |
+| I6 | terminal | `./catalog-host.sh status; echo "exit $?"` | `exit 0` | [ ] |
+
+## J. Page API
+
+| # | Where | Action | Expected | Status |
+|---|-------|--------|----------|--------|
+| J1 | browser, top right | click API | a page `Catalog API: endpoints` | [ ] |
+| J2 | page Catalog API | scroll down once | four cards:<br>`POST /bundle-versions/batch`<br>`GET /bundle-versions`<br>`POST /robots/batch`<br>`POST /robots/search`<br>each with Parameters and Errors | [ ] |
+| J3 | page Catalog API, first card | open Example request, then Example reply | a request with `novarc-bundle-3rd`, a reply with `found` and `not_found` | [ ] |
+| J4 | page Catalog API, top | press Download for Postman (OpenAPI) | the file `catalog-openapi.json` is downloaded; the page stays open | [ ] |
+| J5 | page Catalog API | press the back arrow, top left | the four tabs, as you left them | [ ] |
 
 ## Not covered here
 
-- Removing the data and the notes (`purge --database`): automated tests.
+- Removing the data (`purge --database`): automated tests.
 - A token that reaches its 12-hour end: the page shows the same message as G8.
