@@ -18,7 +18,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `./robot-verify.sh` | Compares every robot's report on S3 with what the catalog stored for it; reads only. | [guides/TEST-LAPTOP-ROBOT-DATA.md](guides/TEST-LAPTOP-ROBOT-DATA.md) |
 | `./api-e2e.sh` | Restarts the packaged read API service, reads the synthetic robot through `POST /robots/batch` and removes the robot. | [docs/E2E-RUN.md](docs/E2E-RUN.md), phase 16 |
 | `./robot-seed.sh` | Seeds one synthetic robot, proves the bundle mapping on the robot views, removes it. | [docs/DATABASE.md](docs/DATABASE.md), section 5 |
-| `./robot-mock.sh` | Generates mock robot reports of every kind (one bundle, three bundles, no bundle, distro only) and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
+| `./robot-mock.sh` | Generates mock robot reports of every kind (one bundle, three bundles, no bundle, distro only, Windows) and loads them into the bucket `synthetic-mock`; `show`, `verify`, `remove`. | [docs/DATABASE.md](docs/DATABASE.md), section 6 |
 | `./api-keys.sh`, `./api-token.sh` | Create the signing key pair and the signed test token for the catalog read API. | [docs/API.md](docs/API.md) |
 | `./api-run.sh`, `./api-client.sh` | Run the read API server as `novarc`; call its three routes with the test token. | [docs/API.md](docs/API.md), section 2 |
 | `./web-test/web-test.sh` | Builds and runs the web test server and page for the read API; `--check` reports what is missing. | [web-test/docs/WEB-TEST.md](web-test/docs/WEB-TEST.md) |
@@ -43,7 +43,7 @@ Run all commands from `~/dev/scripts/catalog-server`.
 | `report.conf` | `./catalog-report.sh` |
 | `robot-verify.conf` | `./robot-verify.sh` |
 | `robot-seed.conf` | `./robot-seed.sh` |
-| `robot-mock.conf`, `robot-mock.words` | `./robot-mock.sh` (the words file feeds the generated package names) |
+| `robot-mock.conf`, `robot-mock.words`, `robot-mock.windows` | `./robot-mock.sh` (the words file feeds the generated package names; the Windows file is the program list of a Windows robot) |
 
 ## Which document when
 

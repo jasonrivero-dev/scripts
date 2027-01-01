@@ -13,12 +13,12 @@
 catalog database (read: bundle_version, bundle_component)
         |
         v
-robot-mock.sh generate --(jq)--> catalog-server/.robot-mock/MOCK-0001.json ... MOCK-NNNN.json + manifest.tsv
+robot-mock.sh generate --(jq)--> catalog-server/.robot-mock/SWR-0001.json, NovAI-0002.json ... + manifest.tsv
                                               |
 robot-mock.sh load  --(psql, one transaction per robot)--> robot, robot_snapshot, robot_snapshot_entry
         |                                      (bucket synthetic-mock, marker rule of robot-seed.sh)
         v
-catalog read API / catalog-report.sh --robot synthetic-mock[:MOCK-0001]   <-- show, verify read the views
+catalog read API / catalog-report.sh --robot synthetic-mock[:SWR-0001]   <-- show, verify read the views
 robot-mock.sh remove --(DELETE ... WHERE bucket AND report_etag = marker)--> only the mock robots
 ```
 
@@ -35,7 +35,7 @@ Facts it relies on, from the repository and from CATALOG HUB-111's answers (Clar
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
 | Language | Bash, psql, jq | Owner's decision (Clarification #2); jq is the formatter the NovSync producer uses, so indent and key order match the spec |
-| Target | database `catalog`, bucket `synthetic-mock`, ids `MOCK-0001` and up | Owner's decision (Clarification #1); same isolation as `robot-seed.sh` |
+| Target | database `catalog`, bucket `synthetic-mock`, ids `SWR-<n>` and `NovAI-<n>` in turn (`SWR-0001`, `NovAI-0002`, ...) | Owner's decision (Clarification #1); same isolation as `robot-seed.sh` |
 | Marker | the value of `MOCK_MARKER` in `report_etag`; the bucket never starts with `novarc-data-` | Same rule as `robot-seed.sh` (`SEED_BUCKET`, `SEED_MARKER`) |
 | Settings | `catalog-server/robot-mock.conf`, `KEY=value`, read by a loop like `robot-seed.sh`; `--robots` and `--packages` override two keys | Repository style; no magic numbers in the script |
 | Generated files | `catalog-server/.robot-mock/<ROBOT_ID>.json` and `manifest.tsv`, git-ignored | Owner's decision (Clarification #3) |
@@ -78,11 +78,13 @@ COMMIT;
 |-----|---------|---------|
 | `MOCK_BUCKET` | `synthetic-mock` | bucket of every mock robot; refused when it starts with `novarc-data-` |
 | `MOCK_MARKER` | `synthetic-mock` | value in `report_etag` |
-| `MOCK_ID_PREFIX`, `MOCK_ID_DIGITS` | `MOCK-`, `4` | robot id `MOCK-0001` |
+| `MOCK_ID_PREFIXES`, `MOCK_ID_DIGITS` | `SWR-,NovAI-`, `4` | robot i takes prefix `(i-1) mod count`: `SWR-0001`, `NovAI-0002` |
 | `MOCK_ROBOTS` | `200` | N |
 | `MOCK_PACKAGES_MIN`, `MOCK_PACKAGES_MAX` | `50`, `2000` | range of the total entries per report |
 | `MOCK_COUNT_STEP` | `7919` | spreads the counts between min and max |
-| `MOCK_SHARE_ONE`, `MOCK_SHARE_THREE`, `MOCK_SHARE_NOBUNDLE`, `MOCK_SHARE_DISTRO` | `1`, `1`, `1`, `1` | weights of the four kinds |
+| `MOCK_SHARE_ONE`, `MOCK_SHARE_THREE`, `MOCK_SHARE_NOBUNDLE`, `MOCK_SHARE_DISTRO` | `1`, `1`, `1`, `1` | weights of the four Linux kinds |
+| `MOCK_WINDOWS_ROBOTS`, `MOCK_WINDOWS_ID_PREFIX` | `4`, `SWR-` | Windows robots, taken from the end of the distro-only block, and their id prefix |
+| `MOCK_WINDOWS_FILE` | `robot-mock.windows` | program list of a Windows robot: name, version, publisher, tab-separated; relative to `catalog-server/` |
 | `MOCK_SEED` | `1` | seed of the generated content |
 | `MOCK_INFRA_BUNDLE`, `MOCK_3RD_BUNDLE` | `infrastructure`, `3rd` | bundles of the three-bundle kind |
 | `MOCK_SOFTWARE_BUNDLES` | `novai-7,novai-7-miller,tig-8` | software bundles; robot k uses entry `(k-1) mod count` |
@@ -100,7 +102,8 @@ COMMIT;
 - **Three bundles:** `MOCK_INFRA_BUNDLE` and `MOCK_3RD_BUNDLE` at their highest released version and one software bundle from `MOCK_SOFTWARE_BUNDLES`, each with its bundle package and components.
 - **No bundle:** a pool entry chosen as for one bundle; its components, no bundle package, and the first component by name at `version + MOCK_VERSION_SUFFIX`.
 - **Distro only:** nothing else.
-- **Distro packages:** every robot has a target total of entries: `MOCK-0001` gets `MOCK_PACKAGES_MAX`; robot i gets `MIN + (i * MOCK_COUNT_STEP) mod (MAX - MIN + 1)`. The generated distro packages fill the target total after the bundle and component entries (at least 0), so no report holds more than `MOCK_PACKAGES_MAX` entries and `MOCK-0001` holds exactly that many. Names are `<prefix><word>-<n>` from the words file and a fixed prefix list, never starting with `novarc-`, `n` making each name unique; versions and install dates come from the seed and the entry number.
+- **Windows:** the last `MOCK_WINDOWS_ROBOTS` robots of the distro-only block (the whole block when it is smaller). The report is the program list of `MOCK_WINDOWS_FILE` with generated install dates; no distro packages, so the range of `MOCK_PACKAGES_MIN` and `MOCK_PACKAGES_MAX` does not apply.
+- **Distro packages:** every robot except the Windows ones has a target total of entries: `SWR-0001` gets `MOCK_PACKAGES_MAX`; robot i gets `MIN + (i * MOCK_COUNT_STEP) mod (MAX - MIN + 1)`. The generated distro packages fill the target total after the bundle and component entries (at least 0), so no report holds more than `MOCK_PACKAGES_MAX` entries and `SWR-0001` holds exactly that many. Names are `<prefix><word>-<n>` from the words file and a fixed prefix list, never starting with `novarc-`, `n` making each name unique; versions and install dates come from the seed and the entry number.
 - **Entries:** deduplicated on (name, version); order by name (as `dpkg-query` does); keys in the order `name`, `version`, `publisher`, `install_date`; written by `jq` (2-space indent, one trailing newline).
 - **Manifest** (`manifest.tsv`, one line per robot): robot id, kind, entries, bundle packages, installed component rows, other packages, SHA-256 of the file. Installed component rows = for each bundle package, its components with a pinned version, summed over the bundles. Other packages = entries − bundle packages − distinct (name, version) pairs of those components.
 
@@ -114,8 +117,8 @@ robot-mock.sh -h | --help
 
 | Command | Does | Output (log lines) | Exit |
 |---------|------|--------------------|------|
-| `generate` | writes N reports and the manifest into `MOCK_OUT_DIR`; deletes `MOCK-*.json` files beyond N | `generate: N reports written` (created), `generate: already generated (N reports)`, `generate: removed K stale file(s)` | 0, 1 |
-| `load` | inserts every generated report | `load: created R robot(s), already loaded A`; per failing robot an error line | 0, 1 |
+| `generate` | writes N reports and the manifest into `MOCK_OUT_DIR`; deletes every other `<letters>-<digits>.json` file | `generate: N reports written` (created), `generate: already generated (N reports)`, `generate: removed K stale file(s)` | 0, 1 |
+| `load` | removes the mock robots that are not in the manifest, inserts every generated report | `load: removed K robot(s) that are not in the reports`, `load: created R robot(s), already loaded A`; per failing robot an error line | 0, 1 |
 | `show` | counts mock robots in the database and the kinds seen | a table: robots, with 1 bundle, with 3 bundles, no bundle with Novarc packages, no bundle without | 0, 1 |
 | `verify` | compares `v_robot_bundle`, `v_robot_component`, `v_robot_other_package` of every mock robot with the manifest | `verify: PASS ...` or `verify: FAIL <robot> <what>` | 0, 1 |
 | `remove` | deletes the mock robots | `remove: removed R robot(s)`, `remove: already removed` | 0, 1 |
@@ -168,7 +171,7 @@ Refusals (exit 1, nothing written): `MOCK_BUCKET` starts with `novarc-data-`; a 
 ### Step 6: Owner test
 
 - **Files:** none
-- **What:** the owner follows the new section of `docs/DATABASE.md` against the live `catalog` database: `generate`, `load`, `verify`, a look through `catalog-report.sh --robot synthetic-mock:MOCK-0001` and, with the API running, through `api-client.sh robots`, then `remove`.
+- **What:** the owner follows the new section of `docs/DATABASE.md` against the live `catalog` database: `generate`, `load`, `verify`, a look through `catalog-report.sh --robot synthetic-mock:SWR-0001` and, with the API running, through `api-client.sh robots`, then `remove`.
 - **Verify:** `verify` ends with PASS for every robot; after `remove` the real robot counts of section 8 of `catalog-report.sh` are as before (216 robots; five buckets).
 
 ## Test Plan
@@ -199,7 +202,7 @@ All in `catalog-server/tests/robot-mock.test.sh`, with a fake `psql` on a privat
 
 | Scenario | Tool | PRD Criterion |
 |----------|------|---------------|
-| `generate`, `load`, `verify` on the live `catalog` database; counts through `catalog-report.sh --robot synthetic-mock:MOCK-0001` and `api-client.sh robots` for one robot per kind | the owner, step 6 | 9, 11 |
+| `generate`, `load`, `verify` on the live `catalog` database; counts through `catalog-report.sh --robot synthetic-mock:SWR-0001` and `api-client.sh robots` for one robot per kind | the owner, step 6 | 9, 11 |
 | `remove`, then section 8 of `catalog-report.sh` shows the earlier robot counts and the `robot-seed.sh` robot is unchanged | the owner, step 6 | 12 |
 | `load` a second time and `remove` a second time | the owner, step 6 | 10, 12 |
 
@@ -216,7 +219,7 @@ All in `catalog-server/tests/robot-mock.test.sh`, with a fake `psql` on a privat
 
 | # | Step | Question | Answer | Source | Date |
 |---|------|----------|--------|--------|------|
-| 1 | Design | Which database and bucket | database `catalog`, bucket `synthetic-mock`, robot ids `MOCK-0001` and up, marker rule of `robot-seed.sh` | owner, via COORDINATOR HUB-111 | 2026-12-11 |
+| 1 | Design | Which database and bucket | database `catalog`, bucket `synthetic-mock`, robot ids `SWR-<n>` and `NovAI-<n>` in turn (`SWR-0001`, `NovAI-0002`, ...), marker rule of `robot-seed.sh` | owner, via COORDINATOR HUB-111 and CATALOG HUB-111 | 2026-12-31 |
 | 2 | Design | Language | jq in bash | owner, via COORDINATOR HUB-111 | 2026-12-11 |
 | 3 | Design | Where the generated files go | `catalog-server/.robot-mock/`, git-ignored | owner, via COORDINATOR HUB-111 | 2026-12-11 |
 | 4 | Design | How the sync stores a report | `name`, `version`, `publisher`, `install_date` as reported, nothing stripped; primary key (`snapshot_id`, `name`, `version`); snapshots and entries cascade from `robot`; `latest_snapshot_id` is set after the snapshot exists | CATALOG HUB-111 | 2026-12-11 |
@@ -225,14 +228,15 @@ All in `catalog-server/tests/robot-mock.test.sh`, with a fake `psql` on a privat
 | 7 | Design | Cohort shares | not fixed by CATALOG's fixtures; a setting, default equal weights | CATALOG HUB-111, me | 2026-12-11 |
 | 8 | Design | Which bundles are "software" | not tagged in the catalog; a setting with default `novai-7,novai-7-miller,tig-8`, the released product bundles CATALOG named | me, from CATALOG HUB-111 | 2026-12-11 |
 | 9 | Design | Version order of "highest released" | the order of `catalog-report.sh` section 3 (integers, `X.Y.Z-rcN` below `X.Y.Z`), not `sort -V` | me | 2026-12-11 |
-| 10 | Design | Which robot gets the maximum report size | `MOCK-0001`, so one report always reaches `MOCK_PACKAGES_MAX` | me | 2026-12-11 |
+| 10 | Design | Which robot gets the maximum report size | `SWR-0001`, so one report always reaches `MOCK_PACKAGES_MAX` | me | 2026-12-11 |
 | 11 | Design | Kinds as blocks | consecutive robot ids per kind, so a tester knows a robot's kind from its id and `show` and `verify` stay simple | me | 2026-12-11 |
-| 12 | Design | `verify` and stale files | `verify` is not in the PRD's command list: it is how criterion 11 is checked. `generate` deletes `MOCK-*.json` beyond N so that the folder holds exactly N report files (criterion 1 after a change of N). There is no `all` command | me | 2026-12-11 |
+| 12 | Design | `verify` and stale files | `verify` is not in the PRD's command list: it is how criterion 11 is checked. `generate` deletes every other `<letters>-<digits>.json` file so that the folder holds exactly N report files (criterion 1 after a change of N). There is no `all` command | me | 2026-12-11 |
 | 13 | Step 1 | Commands before their step | `generate`, `load`, `show`, `verify` and `remove` exist in step 1 as stubs that print `<command>: not implemented yet` and exit 1, so the checks that run before any database work (options, settings, bucket refusal, secrets file) are tested at once; steps 2 to 4 replace the stubs | me | 2026-12-11 |
 | 14 | Step 2 | Script constants and name prefixes | The hash is Park-Miller (multiplier 48271, modulus 2147483647), so values stay below 2^53 in jq; generated versions use major 1-9, minor 0-29, patch 0-19 and the tail `-0ubuntu1`; a day is 86400 seconds; these are named constants at the top of `robot-mock.sh`. The distro name prefixes are the setting `MOCK_NAME_PREFIXES` (default `lib,python3-,fonts-,gir1.2-,node-,golang-,ruby-,perl-`), none may start with `novarc` | me | 2026-12-11 |
-| 15 | Step 3 | How `load` sends reports and what it refuses | The report goes to psql on stdin as a dollar-quoted literal (`$mock$`) into a temporary table, never as a command-line value (size limit, visible in `ps`); a report holding `$mock$` is refused. Before any insert `load` refuses a whole run when any robot in `MOCK_BUCKET` has another marker, or a loaded mock robot has another hash; robots with our marker that are not in the manifest are left for `remove`. `load` needs `manifest.tsv` and the report files (otherwise: run `generate` first). A failing robot prints an error line, the others continue, exit 1 at the end | me | 2026-12-11 |
+| 15 | Step 3 | How `load` sends reports and what it refuses | The report goes to psql on stdin as a dollar-quoted literal (`$mock$`) into a temporary table, never as a command-line value (size limit, visible in `ps`); a report holding `$mock$` is refused. Before any insert `load` refuses a whole run when any robot in `MOCK_BUCKET` has another marker, or a loaded mock robot has another hash; robots with our marker that are not in the manifest are removed before the inserts. `load` needs `manifest.tsv` and the report files (otherwise: run `generate` first). A failing robot prints an error line, the others continue, exit 1 at the end | me | 2026-12-11 |
 | 16 | Step 4 | What `verify` compares and how `show` prints | `verify` reads once, read-only, per mock robot (bucket and marker): rows of `v_robot_bundle`, rows of `v_robot_component` with `installed` true, rows of `v_robot_other_package`, and `entry_count`, and compares them with manifest columns 4, 5, 6 and 3. A manifest robot that is not loaded, and a loaded robot with the marker that is not in the manifest, are FAIL lines; any FAIL gives exit 1, otherwise one `verify: PASS <n> robot(s) match the manifest ...` line. `show` prints plain table rows (not log lines): robots, with 1 bundle, with 3 bundles, no bundle with Novarc packages, no bundle without (Novarc = `is_novarc` of `v_robot_other_package`) | me | 2026-12-11 |
 | 17 | Step 5 | `jq` check | `generate` checks that `jq` is installed and prints `jq is not installed (sudo apt install jq)` otherwise; `jq` is not added to `prerequisites.conf` (that is a decision for the owner) and is named in the documentation instead | me | 2026-12-11 |
+| 18 | Windows robots | How many, which ids, what they hold | a few, added to the set (owner). 4 by default, ids `SWR-` because the real Windows robots are `SWR`; 15 programs with names, versions and publishers as in the real reports; every value is text, while a real report also has empty versions and publishers | owner, me | 2026-12-31 |
 
 ## Traceability Matrix
 

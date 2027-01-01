@@ -147,7 +147,7 @@ The seeded snapshot holds `novarc-bundle-<name>` at the chosen version (default:
 
 ## 6. Test with mock robots of every kind
 
-Generate, load and verify mock robot reports for all four robot kinds, then remove them.
+Generate, load and verify mock robot reports for all five robot kinds, then remove them.
 
 **Needs**
 
@@ -159,31 +159,32 @@ Generate, load and verify mock robot reports for all four robot kinds, then remo
 
 Yes. It writes files under `.robot-mock/` and writes only mock robots of `synthetic-mock` with the marker; removal deletes only those robots.
 
-No real robot lists a `novarc-bundle-*` package, so the robot views, `./catalog-report.sh --robot` and the read API have nothing to show for a robot with bundles. `./robot-mock.sh` never fills the catalog: it reads the bundle versions that are already there and writes only the mock robots of `synthetic-mock`. It generates reports in the format of the NovSync software version report (a JSON array of `name`, `version`, `publisher` and `install_date`, all strings) in four kinds:
+No real robot lists a `novarc-bundle-*` package, so the robot views, `./catalog-report.sh --robot` and the read API have nothing to show for a robot with bundles. `./robot-mock.sh` never fills the catalog: it reads the bundle versions that are already there and writes only the mock robots of `synthetic-mock`. It generates reports in the format of the NovSync software version report (a JSON array of `name`, `version`, `publisher` and `install_date`, all strings) in five kinds:
 
 | Kind | Robots (default 200) | Holds |
 |------|----------------------|-------|
-| One bundle | `MOCK-0001` to `MOCK-0050` | one `novarc-bundle-*` package and its components at their pinned versions |
-| Three bundles | `MOCK-0051` to `MOCK-0100` | infrastructure, 3rd and one software bundle, each at its highest released version, with their components |
-| No bundle | `MOCK-0101` to `MOCK-0150` | no bundle package; one Novarc component at another version |
-| Distro only | `MOCK-0151` to `MOCK-0200` | distro packages only |
+| One bundle | `SWR-0001` to `NovAI-0050` | one `novarc-bundle-*` package and its components at their pinned versions |
+| Three bundles | `SWR-0051` to `NovAI-0100` | infrastructure, 3rd and one software bundle, each at its highest released version, with their components |
+| No bundle | `SWR-0101` to `NovAI-0150` | no bundle package; one Novarc component at another version |
+| Distro only | `SWR-0151` to `NovAI-0196` | distro packages only |
+| Windows | `SWR-0197` to `SWR-0200` | the Windows programs of `robot-mock.windows` only |
 
-`MOCK-0001` has the longest list (`--packages`, default `MOCK_PACKAGES_MAX`, 2000); the others have between `MOCK_PACKAGES_MIN` and that many. The same settings in `robot-mock.conf` give the same files. The files go to `.robot-mock/` (git-ignored); `manifest.tsv` there holds what each robot must show in the views.
+`SWR-0001` has the longest list (`--packages`, default `MOCK_PACKAGES_MAX`, 2000); the others have between `MOCK_PACKAGES_MIN` and that many, except the Windows robots, which have 15. The same settings in `robot-mock.conf` give the same files. The files go to `.robot-mock/` (git-ignored); `manifest.tsv` there holds what each robot must show in the views.
 
-`./robot-mock.sh load` writes the robots into the database `catalog`, bucket `synthetic-mock`, ids `MOCK-0001` and up, each with the marker in `report_etag`. `./robot-mock.sh remove` deletes only robots with that bucket and marker. A bucket that starts with `novarc-data-` is refused by every command, so no real robot is read or changed. `./robot-mock.sh --help` lists the commands.
+`./robot-mock.sh load` writes the robots into the database `catalog`, bucket `synthetic-mock`, ids `SWR-<n>` and `NovAI-<n>` in turn, each with the marker in `report_etag`. It first removes the mock robots that are not among the generated reports. `./robot-mock.sh remove` deletes only robots with that bucket and marker. A bucket that starts with `novarc-data-` is refused by every command, so no real robot is read or changed. `./robot-mock.sh --help` lists the commands.
 
 | Step | Who | Status | Command | Expected | If it differs |
 |------|-----|--------|---------|----------|---------------|
-| 1 | Owner | [ ] | `./robot-mock.sh generate` | `generate: 200 reports written to .robot-mock (...) (created)`; exit `0` | `jq is not installed`: run `sudo apt install jq`, then this step again. `no released bundle version with components`: run `./cat-ctl.sh ingest --force`, then this step again. `bundle <name> has no released version`: a name in `MOCK_SOFTWARE_BUNDLES` of `robot-mock.conf` is not in the catalog; send the line to the catalog-server session |
+| 1 | Owner | [ ] | `./robot-mock.sh generate` | `generate: 200 reports written to .robot-mock (...) (created)`, or `already generated` when nothing changed; exit `0` | `jq is not installed`: run `sudo apt install jq`, then this step again. `no released bundle version with components`: run `./cat-ctl.sh ingest --force`, then this step again. `bundle <name> has no released version`: a name in `MOCK_SOFTWARE_BUNDLES` of `robot-mock.conf` is not in the catalog; send the line to the catalog-server session |
 | 2 | Owner | [ ] | `./robot-mock.sh generate` | `generate: already generated (200 reports in .robot-mock)`; exit `0` | A `created` or `removed` line: the files changed between the two runs; stop and send the output |
 | 3 | Owner | [ ] | `./robot-mock.sh load` | `load: created 200 robot(s), already loaded 0`; exit `0` | `have another marker`: a robot in `synthetic-mock` is not a mock robot and nothing was changed; stop and send the line. `is loaded with a different report`: run `./robot-mock.sh remove`, then this step again. `<id> failed: ...`: send the line |
 | 4 | Owner | [ ] | `./robot-mock.sh load` | `load: created 0 robot(s), already loaded 200`; exit `0` | Any other count: send the output |
 | 5 | Owner | [ ] | `./robot-mock.sh show` | Five rows: `robots 200`, `with 1 bundle 50`, `with 3 bundles 50`, `no bundle, with Novarc packages 50`, `no bundle, without Novarc packages 50` | Other counts: compare with the `MOCK_SHARE_*` keys of `robot-mock.conf` and send the output |
 | 6 | Owner | [ ] | `./robot-mock.sh verify` | `verify: PASS 200 robot(s) match the manifest (entries, bundles, installed components, other packages)`; exit `0` | `verify: FAIL <robot> <what>`: send all FAIL lines |
-| 7 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock:MOCK-0001` | Under `== Robot`: `entries` 2000. Under `== Bundles installed`: one row with `in_catalog` `t`. Under `== Components of the matched bundles`: rows with `installed` `t`. Under `== Other software`: the other packages | `(0 rows)` under `== Robot`: step 3 did not run or did not finish |
-| 8 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock:MOCK-0051` | Under `== Bundles installed`: three rows, the bundles infrastructure, 3rd and one software bundle | Fewer rows: send the output |
-| 9 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock --limit 200` | Under `== Robots of the bucket (limit 200)`: 200 rows; `bundles` is `1` for `MOCK-0001` to `MOCK-0050`, `3` for `MOCK-0051` to `MOCK-0100` and `0` for the rest | Other counts or fewer rows: send the output |
-| 10 | Owner | [ ] | `./api-client.sh robots synthetic-mock:MOCK-0001 synthetic-mock:MOCK-0051 synthetic-mock:MOCK-0101` (optional; needs the read API running, see [API.md](API.md), section 2) | `HTTP 200` and a JSON reply that names `MOCK-0001`, `MOCK-0051` and `MOCK-0101` | `Connection refused`: the API is not running; skip this step or start it as [API.md](API.md), section 2 describes |
+| 7 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock:SWR-0001` | Under `== Robot`: `entries` 2000. Under `== Bundles installed`: one row with `in_catalog` `t`. Under `== Components of the matched bundles`: rows with `installed` `t`. Under `== Other software`: the other packages | `(0 rows)` under `== Robot`: step 3 did not run or did not finish |
+| 8 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock:SWR-0051` | Under `== Bundles installed`: three rows, the bundles infrastructure, 3rd and one software bundle | Fewer rows: send the output |
+| 9 | Owner | [ ] | `./catalog-report.sh --robot synthetic-mock --limit 200` | Under `== Robots of the bucket (limit 200)`: 200 rows; `bundles` is `1` for `SWR-0001` to `NovAI-0050`, `3` for `SWR-0051` to `NovAI-0100` and `0` for the rest | Other counts or fewer rows: send the output |
+| 10 | Owner | [ ] | `./api-client.sh robots synthetic-mock:SWR-0001 synthetic-mock:SWR-0051 synthetic-mock:SWR-0101` (optional; needs the read API running, see [API.md](API.md), section 2) | `HTTP 200` and a JSON reply that names `SWR-0001`, `SWR-0051` and `SWR-0101` | `Connection refused`: the API is not running; skip this step or start it as [API.md](API.md), section 2 describes |
 | 11 | Owner | [ ] | `./robot-mock.sh remove` | `remove: removed 200 robot(s)`; exit `0` | `have another marker`: nothing was deleted; stop and send the line |
 | 12 | Owner | [ ] | `./robot-mock.sh remove` | `remove: already removed`; exit `0` | Any other line: send the output |
 | 13 | Owner | [ ] | `./catalog-report.sh` | `== 8. Robots per bucket` lists no `synthetic-mock` row | A `synthetic-mock` row: run `./robot-mock.sh remove` again; if the row stays, send the output |

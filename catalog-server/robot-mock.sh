@@ -11,23 +11,25 @@ source "$SCRIPT_DIR/protected-lib.sh"
 DB_CONF="$SCRIPT_DIR/database.conf"
 MOCK_CONF="$SCRIPT_DIR/robot-mock.conf"
 DB_ROLE=""; DB_NAME=""; DB_HOST=""; DB_PORT=""; SECRETS_FILE=""
-MOCK_BUCKET=""; MOCK_MARKER=""; MOCK_ID_PREFIX=""; MOCK_ID_DIGITS=""
+MOCK_BUCKET=""; MOCK_MARKER=""; MOCK_ID_PREFIXES=""; MOCK_ID_DIGITS=""
 MOCK_ROBOTS=""; MOCK_PACKAGES_MIN=""; MOCK_PACKAGES_MAX=""; MOCK_COUNT_STEP=""
 MOCK_SHARE_ONE=""; MOCK_SHARE_THREE=""; MOCK_SHARE_NOBUNDLE=""; MOCK_SHARE_DISTRO=""
 MOCK_SEED=""; MOCK_INFRA_BUNDLE=""; MOCK_3RD_BUNDLE=""; MOCK_SOFTWARE_BUNDLES=""; MOCK_VERSION_SUFFIX=""
 MOCK_NOVARC_PUBLISHER=""; MOCK_DISTRO_PUBLISHER=""; MOCK_DATE_START=""; MOCK_DATE_DAYS=""
-MOCK_REPORT_MAX_BYTES=""; MOCK_OUT_DIR=""; MOCK_WORDS_FILE=""; MOCK_NAME_PREFIXES=""
+MOCK_REPORT_MAX_BYTES=""; MOCK_OUT_DIR=""; MOCK_WORDS_FILE=""; MOCK_WINDOWS_FILE=""; MOCK_WINDOWS_ROBOTS=""; MOCK_WINDOWS_ID_PREFIX=""; MOCK_NAME_PREFIXES=""
 ROBOTS_GIVEN=0; PACKAGES_GIVEN=0; PASSWORD=""; PGPASS=""
 
-MOCK_KEYS="MOCK_BUCKET MOCK_MARKER MOCK_ID_PREFIX MOCK_ID_DIGITS MOCK_ROBOTS MOCK_PACKAGES_MIN MOCK_PACKAGES_MAX MOCK_COUNT_STEP
+MOCK_KEYS="MOCK_BUCKET MOCK_MARKER MOCK_ID_PREFIXES MOCK_ID_DIGITS MOCK_ROBOTS MOCK_PACKAGES_MIN MOCK_PACKAGES_MAX MOCK_COUNT_STEP
   MOCK_SHARE_ONE MOCK_SHARE_THREE MOCK_SHARE_NOBUNDLE MOCK_SHARE_DISTRO MOCK_SEED MOCK_INFRA_BUNDLE MOCK_3RD_BUNDLE
   MOCK_SOFTWARE_BUNDLES MOCK_VERSION_SUFFIX MOCK_NOVARC_PUBLISHER MOCK_DISTRO_PUBLISHER MOCK_DATE_START MOCK_DATE_DAYS
-  MOCK_REPORT_MAX_BYTES MOCK_OUT_DIR MOCK_WORDS_FILE MOCK_NAME_PREFIXES"
+  MOCK_REPORT_MAX_BYTES MOCK_OUT_DIR MOCK_WORDS_FILE MOCK_NAME_PREFIXES
+  MOCK_WINDOWS_ROBOTS MOCK_WINDOWS_ID_PREFIX MOCK_WINDOWS_FILE"
 NUMBER_KEYS="MOCK_ID_DIGITS MOCK_ROBOTS MOCK_PACKAGES_MIN MOCK_PACKAGES_MAX MOCK_COUNT_STEP MOCK_SHARE_ONE MOCK_SHARE_THREE
-  MOCK_SHARE_NOBUNDLE MOCK_SHARE_DISTRO MOCK_SEED MOCK_DATE_DAYS MOCK_REPORT_MAX_BYTES"
+  MOCK_SHARE_NOBUNDLE MOCK_SHARE_DISTRO MOCK_WINDOWS_ROBOTS MOCK_SEED MOCK_DATE_DAYS MOCK_REPORT_MAX_BYTES"
 NAME_PATTERN='^[A-Za-z0-9._-]+$'
 BUNDLE_PATTERN='^[A-Za-z0-9._+-]+$'
 REAL_BUCKET_PREFIX='novarc-data-'
+REPORT_FILE_PATTERN='^[A-Za-z]+-[0-9]+[.]json$'
 HASH_MUL=48271
 HASH_MOD=2147483647
 SECONDS_PER_DAY=86400
@@ -35,7 +37,7 @@ VERSION_RANGE_MAJOR=9
 VERSION_RANGE_MINOR=30
 VERSION_RANGE_PATCH=20
 DISTRO_VERSION_TAIL=-0ubuntu1
-KIND_NAMES=(one-bundle three-bundles no-bundle distro-only)
+KIND_NAMES=(one-bundle three-bundles no-bundle distro-only windows)
 TMPWORK=""
 
 usage() {
@@ -45,14 +47,16 @@ Usage: $(basename "$0") generate [--robots N] [--packages MAX]
        $(basename "$0") -h | --help
 
 Mock robots for the catalog database: reports in the NovSync software_version.json format, built from the real bundle versions
-and components of the catalog, loaded as synthetic robots (bucket $MOCK_BUCKET, ids from ${MOCK_ID_PREFIX}$(printf "%0${MOCK_ID_DIGITS:-4}d" 1),
-settings in $(basename "$MOCK_CONF")). Four kinds of robot: one bundle, three bundles (infrastructure, software, 3rd), no bundle
-(a component at a modified version), distro packages only. Every robot also holds ordinary distro packages. Real robots are never
+and components of the catalog, loaded as synthetic robots (bucket $MOCK_BUCKET, ids ${MOCK_ID_PREFIXES//,/<n> and }<n>,
+settings in $(basename "$MOCK_CONF")). Five kinds of robot: one bundle, three bundles (infrastructure, software, 3rd), no bundle
+(a component at a modified version), distro packages only, Windows programs only
+(MOCK_WINDOWS_ROBOTS of them). Every other robot also holds ordinary distro packages. Real robots are never
 read or changed: every statement is limited to the mock bucket and the marker, and the mock bucket never starts with $REAL_BUCKET_PREFIX.
 
   generate   writes N reports and a manifest into $MOCK_OUT_DIR (git-ignored); the same settings and catalog give the same files.
              Prints 'already generated' when nothing changes.
   load       stores every generated report as a robot with one snapshot. Prints 'already loaded' for a robot that is there.
+             Removes the mock robots that are loaded but no longer among the generated reports.
   show       counts the mock robots in the database by kind.
   verify     compares the bundles, components and other software the robot views show for every mock robot with the manifest;
              PASS or FAIL per check, exit 1 when one fails.
@@ -92,7 +96,8 @@ validate_conf() {
   local b
   [[ "$MOCK_BUCKET" =~ $NAME_PATTERN && "$MOCK_MARKER" =~ $NAME_PATTERN ]] || { error "MOCK_BUCKET and MOCK_MARKER may hold letters, digits, . _ - only"; exit 1; }
   case "$MOCK_BUCKET" in "$REAL_BUCKET_PREFIX"*) error "MOCK_BUCKET $MOCK_BUCKET looks like a real robot bucket: refused"; exit 1 ;; esac
-  [[ "$MOCK_ID_PREFIX" =~ ^[A-Za-z0-9._-]*$ ]] || { error "MOCK_ID_PREFIX may hold letters, digits, . _ - only"; exit 1; }
+  [[ "$MOCK_ID_PREFIXES" =~ ^[A-Za-z]+-(,[A-Za-z]+-)*$ ]] || { error "MOCK_ID_PREFIXES must be letters and a dash, separated by commas"; exit 1; }
+  [[ "$MOCK_WINDOWS_ID_PREFIX" =~ ^[A-Za-z]+-$ ]] || { error "MOCK_WINDOWS_ID_PREFIX must be letters and a dash"; exit 1; }
   [ "$MOCK_ID_DIGITS" -ge 1 ] && [ "$MOCK_ID_DIGITS" -le 9 ] || { error "MOCK_ID_DIGITS must be between 1 and 9"; exit 1; }
   [ "$MOCK_ROBOTS" -ge 1 ] || { error "MOCK_ROBOTS must be at least 1"; exit 1; }
   [ "$MOCK_PACKAGES_MIN" -le "$MOCK_PACKAGES_MAX" ] || { error "MOCK_PACKAGES_MIN must not be above MOCK_PACKAGES_MAX"; exit 1; }
@@ -104,6 +109,7 @@ validate_conf() {
   [[ "$MOCK_DATE_START" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { error "MOCK_DATE_START must be YYYY-MM-DD"; exit 1; }
   [[ "$MOCK_OUT_DIR" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "$MOCK_OUT_DIR" != *..* ]] || { error "MOCK_OUT_DIR must be a relative path without .."; exit 1; }
   [[ "$MOCK_WORDS_FILE" =~ ^[A-Za-z0-9._-]+$ ]] || { error "MOCK_WORDS_FILE must be a file name"; exit 1; }
+  [[ "$MOCK_WINDOWS_FILE" =~ ^[A-Za-z0-9._-]+$ ]] || { error "MOCK_WINDOWS_FILE must be a file name"; exit 1; }
   [[ "$MOCK_NAME_PREFIXES" =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ && "$MOCK_NAME_PREFIXES" != novarc* && "$MOCK_NAME_PREFIXES" != *,novarc* ]] \
     || { error "MOCK_NAME_PREFIXES must be lowercase prefixes separated by commas, none starting with novarc"; exit 1; }
 }
@@ -156,9 +162,9 @@ ORDER BY c.bundle_version_id, c.package_name;
 SQL
 }
 
-kind_counts() { # the four block sizes: floor(N * share / total), the rest one robot each to kinds with a share, in order
+kind_counts() { # block sizes: floor(N * share / total), the rest one robot each to kinds with a share, in order; then Windows
   local shares=("$MOCK_SHARE_ONE" "$MOCK_SHARE_THREE" "$MOCK_SHARE_NOBUNDLE" "$MOCK_SHARE_DISTRO")
-  local counts=(0 0 0 0) total=0 assigned=0 rest i
+  local counts=(0 0 0 0) windows total=0 assigned=0 rest i
   for i in 0 1 2 3; do total=$((total + shares[i])); done
   for i in 0 1 2 3; do counts[i]=$((MOCK_ROBOTS * shares[i] / total)); assigned=$((assigned + counts[i])); done
   rest=$((MOCK_ROBOTS - assigned))
@@ -167,32 +173,28 @@ kind_counts() { # the four block sizes: floor(N * share / total), the rest one r
       if [ "$rest" -gt 0 ] && [ "${shares[i]}" -gt 0 ]; then counts[i]=$((counts[i] + 1)); rest=$((rest - 1)); fi
     done
   done
-  echo "${counts[0]} ${counts[1]} ${counts[2]} ${counts[3]}"
+  windows=$((MOCK_WINDOWS_ROBOTS < counts[3] ? MOCK_WINDOWS_ROBOTS : counts[3]))
+  echo "${counts[0]} ${counts[1]} ${counts[2]} $((counts[3] - windows)) $windows"
 }
 
 has_bundle() { awk -F'|' -v b="$1" '$2 == b { f = 1 } END { exit !f }' <<<"$2"; }
 
-report_name() { printf '%s%0*d.json' "$MOCK_ID_PREFIX" "$MOCK_ID_DIGITS" "$1"; }
-
-is_report_file() { # a file name of the form <prefix><digits>.json
-  local mid="${1#"$MOCK_ID_PREFIX"}"
-  [[ "$1" == "$MOCK_ID_PREFIX"*.json ]] || return 1
-  mid="${mid%.json}"
-  [[ "$mid" =~ ^[0-9]+$ ]]
-}
+is_report_file() { [[ "$1" =~ $REPORT_FILE_PATTERN ]]; } # any robot id, so reports under earlier prefixes are removed too
 
 JQ_REPORTS='
 ($pool | split("\n") | map(select(length > 0) | split("|") | {id: .[0], bundle: .[1], version: .[2]})) as $P
 | ($comps | split("\n") | map(select(length > 0) | split("|") | {bv: .[0], name: .[1], version: .[2]})
    | group_by(.bv) | map({key: .[0].bv, value: map({name, version})}) | from_entries) as $C
 | ($words | split("\n") | map(select(length > 0))) as $W
+| ($windows | split("\n") | map(select(length > 0) | split("\t") | {name: .[0], version: .[1], publisher: .[2]})) as $WIN
 | ($cfg.prefixes | split(",")) as $PREFIX
+| ($cfg.idprefixes | split(",")) as $IDPREFIX
 | ($cfg.software | split(",")) as $SOFT
 | def mix($a; $b): ((($a % $cfg.mod) * $cfg.mul + $b + 1) % $cfg.mod);
   def highest($name): [$P[] | select(.bundle == $name)] | last;
   def bundle_entry($b): {name: ("novarc-bundle-" + $b.bundle), version: $b.version};
   def comps_of($b): ($C[$b.id] // []);
-  def locate($i): reduce range(0; 4) as $j ({rest: $i, kind: null};
+  def locate($i): reduce range(0; $cfg.counts | length) as $j ({rest: $i, kind: null};
     if .kind == null then (if .rest <= $cfg.counts[$j] then .kind = $j else .rest -= $cfg.counts[$j] end) else . end);
   def pad($n): ($n | tostring) as $s | ([range(0; $cfg.digits - ($s | length)) | "0"] | join("")) + $s;
   def day($h): ($cfg.start + (mix($h; 6) % $cfg.days) * $cfg.secday) | strftime("%Y-%m-%d");
@@ -206,7 +208,7 @@ JQ_REPORTS='
      elif $kind == 2 then ([($nbc[0] | .version += $cfg.suffix)] + $nbc[1:])
      else [] end | unique_by([.name, .version])) as $nv
   | (if $i == 1 then $cfg.max else $cfg.min + (($i * $cfg.step) % ($cfg.max - $cfg.min + 1)) end) as $target
-  | ([$target - ($nv | length), 0] | max) as $dcount
+  | (if $kind == 4 then 0 else [$target - ($nv | length), 0] | max end) as $dcount
   | mix($cfg.seed; $i) as $hi
   | ([range(1; $dcount + 1) as $n | mix($hi; $n) as $h
       | {name: ($PREFIX[mix($h; 1) % ($PREFIX | length)] + $W[mix($h; 2) % ($W | length)] + "-" + ($n | tostring)),
@@ -214,18 +216,20 @@ JQ_REPORTS='
          publisher: $cfg.distropub, install_date: day($h)}]) as $dist
   | ([$nv | to_entries[] | .key as $j | mix($hi; $cfg.max + $j + 1) as $h
       | {name: .value.name, version: .value.version, publisher: $cfg.novarcpub, install_date: day($h)}]) as $nov
-  | (($nov + $dist) | sort_by(.name, .version) | map({name, version, publisher, install_date})) as $report
+  | ([if $kind == 4 then $WIN | to_entries[] else empty end | mix($hi; .key + 1) as $h | .value + {install_date: day($h)}]) as $win
+  | (($nov + $dist + $win) | sort_by(.name, .version) | map({name, version, publisher, install_date})) as $report
   | ($bs | map(comps_of(.) | length) | add // 0) as $installed
   | ($bs | map(comps_of(.)[]) | unique_by([.name, .version]) | length) as $distinct
-  | {id: ($cfg.prefix + pad($i)), kind: $cfg.kinds[$kind], entries: ($report | length), bundles: ($bs | length),
+  | {id: ((if $kind == 4 then $cfg.winprefix else $IDPREFIX[($i - 1) % ($IDPREFIX | length)] end) + pad($i)), kind: $cfg.kinds[$kind], entries: ($report | length), bundles: ($bs | length),
      installed: $installed, other: (($report | length) - ($bs | length) - $distinct), report: $report}
 '
 
 cmd_generate() {
-  local out="$SCRIPT_DIR/$MOCK_OUT_DIR" words="$SCRIPT_DIR/$MOCK_WORDS_FILE" pool comps counts c b start cfg line id sha size
+  local out="$SCRIPT_DIR/$MOCK_OUT_DIR" words="$SCRIPT_DIR/$MOCK_WORDS_FILE" windows="$SCRIPT_DIR/$MOCK_WINDOWS_FILE" pool comps counts c b start cfg line id sha size
   local f name changed=0 stale=0 written=0 largest=0
   command -v jq >/dev/null 2>&1 || { error "generate: jq is not installed (sudo apt install jq)"; return 1; }
   [ -f "$words" ] || { error "generate: words file not found: $words"; return 1; }
+  [ -f "$windows" ] || { error "generate: Windows program list not found: $windows"; return 1; }
   start="$(date -u -d "$MOCK_DATE_START" +%s 2>/dev/null)" || { error "generate: MOCK_DATE_START is not a date: $MOCK_DATE_START"; return 1; }
   pool="$(read_pool)" || { error "generate: cannot read the catalog (has ./cat-ctl.sh migrate and ./cat-ctl.sh ingest been done?)"; return 1; }
   read -r -a counts <<<"$(kind_counts)"
@@ -244,14 +248,14 @@ cmd_generate() {
     --argjson digits "$MOCK_ID_DIGITS" --argjson mul "$HASH_MUL" --argjson mod "$HASH_MOD" --argjson secday "$SECONDS_PER_DAY" \
     --argjson vmaj "$VERSION_RANGE_MAJOR" --argjson vmin "$VERSION_RANGE_MINOR" --argjson vpat "$VERSION_RANGE_PATCH" \
     --argjson counts "$(printf '%s\n' "${counts[@]}" | jq -s .)" --argjson kinds "$(printf '%s\n' "${KIND_NAMES[@]}" | jq -R . | jq -s .)" \
-    --arg prefix "$MOCK_ID_PREFIX" --arg infra "$MOCK_INFRA_BUNDLE" --arg third "$MOCK_3RD_BUNDLE" --arg software "$MOCK_SOFTWARE_BUNDLES" \
+    --arg idprefixes "$MOCK_ID_PREFIXES" --arg winprefix "$MOCK_WINDOWS_ID_PREFIX" --arg infra "$MOCK_INFRA_BUNDLE" --arg third "$MOCK_3RD_BUNDLE" --arg software "$MOCK_SOFTWARE_BUNDLES" \
     --arg suffix "$MOCK_VERSION_SUFFIX" --arg prefixes "$MOCK_NAME_PREFIXES" --arg novarcpub "$MOCK_NOVARC_PUBLISHER" \
     --arg distropub "$MOCK_DISTRO_PUBLISHER" --arg vtail "$DISTRO_VERSION_TAIL" \
     '{robots: $robots, min: $min, max: $max, step: $step, seed: $seed, days: $days, start: $start, digits: $digits, mul: $mul, mod: $mod,
-      secday: $secday, vmaj: $vmaj, vmin: $vmin, vpat: $vpat, counts: $counts, kinds: $kinds, prefix: $prefix, infra: $infra,
+      secday: $secday, vmaj: $vmaj, vmin: $vmin, vpat: $vpat, counts: $counts, kinds: $kinds, idprefixes: $idprefixes, winprefix: $winprefix, infra: $infra,
       third: $third, software: $software, suffix: $suffix, prefixes: $prefixes, novarcpub: $novarcpub, distropub: $distropub, vtail: $vtail}')" \
     || { error "generate: cannot build the settings for jq"; return 1; }
-  jq -n -c --argjson cfg "$cfg" --arg pool "$pool" --arg comps "$comps" --rawfile words "$words" "$JQ_REPORTS" >"$TMPWORK/robots.jsonl" \
+  jq -n -c --argjson cfg "$cfg" --arg pool "$pool" --arg comps "$comps" --rawfile words "$words" --rawfile windows "$windows" "$JQ_REPORTS" >"$TMPWORK/robots.jsonl" \
     || { error "generate: jq failed while building the reports"; return 1; }
   : >"$TMPWORK/manifest.tsv"
   while IFS= read -r line; do
@@ -288,7 +292,7 @@ cmd_generate() {
   cp -f "$TMPWORK/manifest.tsv" "$out/manifest.tsv"
   [ "$stale" -eq 0 ] || log "generate: removed $stale stale file(s)"
   largest="$(cut -f3 "$out/manifest.tsv" | sort -n | tail -n 1)"
-  log "generate: $written reports written to $MOCK_OUT_DIR (one-bundle ${counts[0]}, three-bundles ${counts[1]}, no-bundle ${counts[2]}, distro-only ${counts[3]}; largest $largest entries) (created)"
+  log "generate: $written reports written to $MOCK_OUT_DIR (one-bundle ${counts[0]}, three-bundles ${counts[1]}, no-bundle ${counts[2]}, distro-only ${counts[3]}, windows ${counts[4]}; largest $largest entries) (created)"
 }
 read_existing() { # robot_id|marker|snapshot hash of every robot in the mock bucket
   sql_ro -v mb="$MOCK_BUCKET" <<'SQL'
@@ -327,11 +331,21 @@ SQL
   } | sql -v mb="$MOCK_BUCKET" -v rid="$1" -v marker="$MOCK_MARKER" -v sha="$2" >/dev/null
 }
 
+remove_unlisted() { # ids, comma separated: deletes the mock robots with none of these ids; prints how many
+  sql -v mb="$MOCK_BUCKET" -v marker="$MOCK_MARKER" -v ids="$1" <<'SQL'
+-- robot-mock: unlisted
+WITH d AS (DELETE FROM robot WHERE bucket = :'mb' AND report_etag = :'marker'
+           AND robot_id <> ALL (string_to_array(:'ids', ',')) RETURNING 1)
+SELECT count(*) FROM d;
+SQL
+}
+
 cmd_load() {
-  local i out="$SCRIPT_DIR/$MOCK_OUT_DIR" existing foreign id sha cur created=0 already=0 failed=0 line
+  local i out="$SCRIPT_DIR/$MOCK_OUT_DIR" existing foreign id sha cur created=0 already=0 failed=0 line gone
   local -a ids=() shas=()
   [ -f "$out/manifest.tsv" ] || { error "load: no reports in $MOCK_OUT_DIR (run ./robot-mock.sh generate first)"; return 1; }
   while IFS=$'\t' read -r id _ _ _ _ _ sha; do ids+=("$id"); shas+=("$sha"); done <"$out/manifest.tsv"
+  [ "${#ids[@]}" -gt 0 ] || { error "load: the manifest in $MOCK_OUT_DIR is empty (run ./robot-mock.sh generate first)"; return 1; }
   for id in "${ids[@]}"; do
     [ -f "$out/$id.json" ] || { error "load: $id.json is missing in $MOCK_OUT_DIR (run generate)"; return 1; }
     ! grep -qF '$mock$' "$out/$id.json" || { error "load: $id.json contains the text \$mock\$"; return 1; }
@@ -345,6 +359,8 @@ cmd_load() {
       error "load: ${ids[$i]} is loaded with a different report; run ./robot-mock.sh remove first; nothing was changed"; return 1
     fi
   done
+  gone="$(remove_unlisted "$(IFS=,; echo "${ids[*]}")")" || { error "load: cannot remove the mock robots that are not in the reports"; return 1; }
+  [ "$gone" -eq 0 ] || log "load: removed $gone robot(s) that are not in the reports"
   for i in "${!ids[@]}"; do
     id="${ids[$i]}"
     if awk -F'|' -v id="$id" '$1 == id { f = 1 } END { exit !f }' <<<"$existing"; then already=$((already + 1)); continue; fi
